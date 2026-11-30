@@ -164,7 +164,7 @@
       "executable": false
     },
     "deploy.json": {
-      "sha256": "74f99a949cdc5de17dc3b3cfd484d00f8e4a39a76aadeac526cf9238fb12eaa9",
+      "sha256": "c8ce2e7e18ac86dac0ac3245d10142dc7910e9697c4086ff2e1adc4421c4cea4",
       "executable": false
     },
     "docs/agent-access.md": {
