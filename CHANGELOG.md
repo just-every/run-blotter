@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 — 2026-11-30
+
+Release carries the site bundle for the Run Edit Run catalogue.
+
 ## 0.1.0 — 2026-11-26
 
 The first release. Blotter is practice management for a small bookkeeping and accounting firm, and it runs in your own Cloudflare account.
