@@ -57,13 +57,27 @@ export async function authorizeInvoiceEntitlement(db: D1Database, actor: Actor, 
   return { id: eid, sourceKey, amountCents, currency: 'USD' };
 }
 
+/** Record the additional fee inside the batch that files the completed signed amendment. */
+export function signedAmendmentEntitlement(db: D1Database, requestId: string) {
+  return stmt(db, `INSERT INTO b_invoice_entitlements
+    (id,client_id,job_id,kind,reference,description,amount_cents,source_key,authorized_by,authorized_at,authorization)
+    SELECT s.id,j.client_id,s.job_id,'milestone','engagement-amendment:'||s.id,'Signed scope amendment: '||s.title,
+      json_extract(p.terms,'$.feeCents'),'engagement-amendment:'||s.id,p.created_by,s.completed_at,
+      '/api/blotter/signatures/'||s.id||'/files/signed'
+    FROM b_engagement_proposals p JOIN b_signatures s ON s.id=p.id JOIN b_jobs j ON j.id=s.job_id
+    WHERE p.id=? AND s.status='completed' AND json_extract(p.terms,'$.amends.id') IS NOT NULL`, requestId);
+}
+
+const currentEntitlementSql = `(e.source_key NOT LIKE 'engagement-amendment:%' OR EXISTS(
+  SELECT 1 FROM b_signatures s WHERE s.id=e.id AND s.job_id=e.job_id AND s.status='completed' AND s.erased_at IS NULL))`;
+
 /** The same reservation key is used for exports and invoices, even for a fixed fee authorized before sign-off. */
 export async function availableInvoiceSources(db: D1Database, jobId?: string) {
   const reserved = new Set((await rows(db, 'SELECT source_key FROM b_invoice_sources')).map(s => s.source_key));
   const native = await rows(db, `SELECT e.id entitlement_id,e.source_key,e.kind,e.id source_id,e.job_id,e.authorized_at date,e.authorized_by person,
     e.description,e.amount_cents,e.currency,e.authorization,e.reference,e.retainer_id,e.period,j.title job,j.period_label,c.name client
     FROM b_invoice_entitlements e JOIN b_jobs j ON j.id=e.job_id JOIN b_clients c ON c.id=e.client_id
-    WHERE NOT EXISTS(SELECT 1 FROM b_invoice_sources s WHERE s.source_key=e.source_key)
+    WHERE ${currentEntitlementSql} AND NOT EXISTS(SELECT 1 FROM b_invoice_sources s WHERE s.source_key=e.source_key)
     AND NOT EXISTS(SELECT 1 FROM b_export_sources s WHERE s.source_key=e.source_key) ORDER BY e.authorized_at,e.id`);
   return [...native, ...(await unbilled(db)).filter(l => l.kind !== 'fee' && !reserved.has(l.source_key))]
     .filter(l => l.currency === 'USD' && (!jobId || l.job_id === jobId));
@@ -72,7 +86,7 @@ export async function availableInvoiceSources(db: D1Database, jobId?: string) {
 /** Source approval is checked again in the batch that reserves or issues a document. */
 export function invoiceSourceGuards(db: D1Database, lines: Data[]) {
   return lines.flatMap(l => {
-    const sql = l.entitlement_id ? 'EXISTS(SELECT 1 FROM b_invoice_entitlements WHERE id=? AND source_key=? AND amount_cents=?)'
+    const sql = l.entitlement_id ? `EXISTS(SELECT 1 FROM b_invoice_entitlements e WHERE e.id=? AND e.source_key=? AND e.amount_cents=? AND ${currentEntitlementSql})`
       : l.kind === 'time' ? "EXISTS(SELECT 1 FROM b_time t JOIN b_time_status s ON s.entry_id=t.id WHERE t.id=? AND s.status='approved' AND t.billable=1 AND t.amount_cents=?)"
       : l.kind === 'adjustment' ? "EXISTS(SELECT 1 FROM b_time_adjustments a JOIN b_time t ON t.id=a.entry_id JOIN b_time_status s ON s.entry_id=t.id WHERE a.id=? AND s.status='approved' AND t.billable=1 AND a.amount_cents=?)"
       : "EXISTS(SELECT 1 FROM b_expenses WHERE id=? AND status='approved' AND billable=1 AND charge_cents=?)";
