@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signWith } from 'node:crypto';
+import { chromium, expect } from '@playwright/test';
 import { harness } from './harness.mjs';
 import { mobileTimeJourney, mobileTaskJourney } from './mobile-ui.mjs';
 
@@ -1846,6 +1847,76 @@ test('WORK-006 plans, boards and calendars: plan a preparer’s week from the ov
   assert.deepEqual(load, [[monday(day(-3)), 240], [monday(day(8)), -240]].sort((a, b) => a[0].localeCompare(b[0])));
   await h.json('/bulk/reassign', { jobIds: [soon.id], dueDate: move.dueDate, dueNote: move.dueNote, fingerprint: preview.fingerprint }, h.owner);
   assert.deepEqual((await h.json(`/calendar?${range}&workType=${type}&client=`, undefined, h.owner)).days.find(d => d.date === day(-1)).jobs.map(j => j.id), [soon.id]);
+});
+
+test('WORK-006 document blockers: a named request moves from missing to staff review and clears on acceptance; unauthorized staff never see it', async t => {
+  const h = await harness();
+  t.after(() => h.close());
+  for (const role of ['reviewer', 'preparer']) {
+    const email = `${role}@example.test`;
+    await h.json('/team', { email, name: role, role }, h.owner);
+    await h.json('/team/invite', { email }, h.owner);
+  }
+  const reviewer = await h.login('reviewer@example.test');
+  const preparer = await h.login('preparer@example.test');
+  const client = await h.json('/clients', { name: 'Board Document Client', contactName: 'Alex Client', contactEmail: 'board-documents@example.test' }, h.owner);
+  const missing = 'January payroll register', other = 'Year-end trial balance';
+  const template = await h.json('/templates', { name: 'Board document review', recurrence: 'annual', steps: 'Prepare the return', requests: `${missing}\n${other}` }, h.owner);
+  const job = await h.json('/jobs', { clientId: client.id, templateId: template.id, periodStart: '2026-01-01', dueDate: '2027-04-15', dueNote: 'Firm filing schedule', preparerEmail: 'reviewer@example.test', reviewerEmail: 'owner@example.test' }, h.owner);
+  const route = `/board?client=${client.id}`;
+  const checkBoard = async expected => {
+    const visible = await h.json(route, undefined, reviewer);
+    const [card] = visible.columns.flatMap(c => c.jobs);
+    assert.equal(card.id, job.id);
+    assert.equal(card.blocked, false, 'The document list also appears while the job has ready work');
+    assert.deepEqual(card.documentBlockers.map(r => [r.label, r.status]), expected);
+    const hidden = await h.json(route, undefined, preparer);
+    assert.deepEqual(hidden.columns.flatMap(c => c.jobs), []);
+    assert.ok(!JSON.stringify(hidden).includes(missing));
+  };
+  await checkBoard([[missing, 'requested'], [other, 'requested']]);
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    await context.addCookies(h.owner.split('; ').map(cookie => {
+      const at = cookie.indexOf('=');
+      return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
+    }));
+    const page = await context.newPage();
+    await page.goto(h.origin + '/app');
+    if (new URL(page.url()).pathname === '/setup') {
+      await page.getByRole('checkbox').check();
+      await page.getByRole('button', { name: 'Finish setup' }).click();
+    }
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
+    const showBoard = page.getByRole('button', { name: 'Show board', exact: true });
+    const showList = page.getByRole('button', { name: 'Show list', exact: true });
+    const refreshBoard = async () => { await showList.click(); await showBoard.click(); };
+    await showBoard.click();
+    const card = page.getByRole('article').filter({ has: page.getByRole('button', { name: /^Board Document Client · Board document review/ }) });
+    const waiting = card.getByText('Waiting on client', { exact: true }).locator('..');
+    const staffReview = card.getByText('Awaiting staff review', { exact: true }).locator('..');
+    await expect(waiting.getByRole('listitem')).toHaveText([missing, other]);
+    await expect(staffReview).toHaveCount(0);
+
+    await h.json(`/jobs/${job.id}/reminders`, {}, reviewer);
+    const token = portalToken(h.mails.at(-1));
+    const { requests } = await h.json(`/portal/${token}`);
+    const request = requests.find(r => r.label === missing);
+    await h.json(`/portal/${token}/requests/${request.id}`, { name: 'payroll.csv', mime: 'text/csv', contentBase64: b64('payroll register') });
+    await checkBoard([[missing, 'received'], [other, 'requested']]);
+    await refreshBoard();
+    await expect(waiting.getByRole('listitem')).toHaveText([other]);
+    await expect(staffReview.getByRole('listitem')).toHaveText([missing]);
+
+    await h.json(`/requests/${request.id}/decide`, { decision: 'accept' }, reviewer);
+    await checkBoard([[other, 'requested']]);
+    await refreshBoard();
+    await expect(waiting.getByRole('listitem')).toHaveText([other]);
+    await expect(staffReview).toHaveCount(0);
+    await expect(card.getByText(missing, { exact: true })).toHaveCount(0);
+  } finally { await browser.close(); }
 });
 
 test('BASE-001 / ACCESS-004 enforced MFA: enroll before any client, TOTP and recovery-code step-up, owner reset revokes sessions, agent keys follow, enrollment report', async () => {

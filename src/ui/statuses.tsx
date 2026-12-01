@@ -3,6 +3,7 @@ import { api, Empty, Field, Form, when, type Row, type Run, day } from './common
 import { FilterBar, JobFlags, NO_FILTERS, PRIORITY } from './filters';
 
 const OPEN = ['planned', 'ready', 'in_progress', 'waiting'];
+const DOCUMENT_GROUPS = [['requested', 'Waiting on client'], ['received', 'Awaiting staff review']] as const;
 const hours = (m: number) => `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 const allowed = (sub: Row, workTypeId: string) => !sub.work_types.length || sub.work_types.includes(workTypeId);
 /** "Waiting – on client documents" for a stage and sub-status. */
@@ -63,6 +64,13 @@ export function Board({ state, open, run, tick }: { state: Row; open: (id: strin
       {c.jobs.map((j: Row) => <article key={j.id} className="record" style={{ borderLeftColor: j.color }}>
         <button className="quiet text-action" onClick={() => open(j.id)}>{j.client_name} · {j.title} · {j.period_label}</button>
         <small className="muted"> {j.work_type}{j.sub_status && ` · ${j.sub_status}`} · due {day(j.due_date)}</small> <JobFlags job={j} />
+        {DOCUMENT_GROUPS.map(([status, label]) => {
+          const requests = j.documentBlockers.filter((r: Row) => r.status === status);
+          return requests.length > 0 && <div key={status}>
+            <strong>{label}</strong>
+            <ul>{requests.map((r: Row) => <li key={r.id}>{r.label}</li>)}</ul>
+          </div>;
+        })}
         {j.status !== 'signed_off' && <MoveTo model={model} job={j} run={run} />}
       </article>)}</div>)}</div>
   </section>;

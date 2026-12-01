@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## WORK-006 — Personal plans boards and calendars
+
+Status: **done**.
+
+Evidence: `src/blotter/planner.ts`; `src/blotter/filters.ts`; `src/blotter/statuses.ts`; `migrations/core/0041_plans_boards.sql`; `src/ui/plan.tsx`; `src/ui/calendar.tsx`; `src/ui/statuses.tsx`; `tests/blotter/flows.test.mjs` (plans, boards and calendars, and document blockers)
+
+Gap:
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

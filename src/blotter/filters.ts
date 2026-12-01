@@ -66,3 +66,19 @@ export async function listJobs(db: D1Database, actor: Actor, f: Filters) {
   }
   return listed;
 }
+
+/** Add active, outstanding document requests to the filtered jobs on the board. */
+export async function listBoardJobs(db: D1Database, actor: Actor, f: Filters): Promise<Data[]> {
+  const jobs = await listJobs(db, actor, f);
+  if (!jobs.length) return jobs;
+  const requests = await rows(db, `SELECT job_id,id,label,status FROM b_requests
+    WHERE job_id IN (SELECT value FROM json_each(?)) AND organizer_active=1 AND status IN ('requested','received')
+    ORDER BY job_id,ordinal`, JSON.stringify(jobs.map(j => j.id)));
+  const byJob = new Map<string, Data[]>();
+  for (const { job_id, ...request } of requests) {
+    const outstanding = byJob.get(job_id) ?? [];
+    outstanding.push(request);
+    byJob.set(job_id, outstanding);
+  }
+  return jobs.map(j => ({ ...j, documentBlockers: byJob.get(j.id) ?? [] }));
+}
