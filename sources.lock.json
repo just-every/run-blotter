@@ -132,7 +132,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "793245a376f88dd2cb35f70e5f9f8817067073fc61e0db413c0ebc3334911e6b",
+      "sha256": "ee3ca4ec717a441f98b7ab28156e3fe3987ae79fc6dbc1e347d6b1f4449bb1fb",
       "executable": false
     },
     "API.md": {
@@ -5904,7 +5904,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "2a90d48817ef4ddefcc287e5dd90026068f4c4850cffdeba06975325ce9989a2",
+      "sha256": "aa1d31ae2addc375cce7aac1d319d9c025b86d309d5b2176737b518f841ca190",
       "executable": false
     },
     "tests/agent-door/activity.mjs": {
@@ -6368,7 +6368,7 @@
       "executable": false
     },
     "tests/blotter/taxdome-accounts.test.mjs": {
-      "sha256": "8218581ea68999503e6170d97cf41cb8d15c3608c70ab8f2054aa238336ba365",
+      "sha256": "4b8b1f0b0f68f17e68387d5b8e9aab794e9c63e867d22294453ac81a047a6eaf",
       "executable": false
     },
     "tests/blotter/transaction-questions.test.mjs": {

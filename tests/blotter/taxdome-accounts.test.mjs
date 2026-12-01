@@ -209,3 +209,34 @@ test('MIGRATE-002 / BASE-001 / ERASURE-002: matched TaxDome accounts keep native
   await restored.json('/import/undo', { id: job.id }, restored.owner);
   assert.ok(!(await restored.json('/state', undefined, restored.owner)).clients.some(client => client.id === peer.id));
 });
+
+test('Erasure withdraws Karbon and TaxDome origins for a client tied to both', async t => {
+  const h = await harness();
+  t.after(() => h.close());
+  const post = (url, data) => h.json(url, data, h.owner);
+  const commit = async data => {
+    const preview = await post('/import/preview', data);
+    assert.deepEqual(preview.summary.errors, []);
+    return (await post('/import/commit', { ...data, fingerprint: preview.fingerprint })).job;
+  };
+  const workbook = await readFile(new URL('../../fixtures/karbon-contacts.xlsx', import.meta.url), 'base64');
+  const karbon = await commit({ format: 'karbon-contacts', workbook, filename: 'contacts.xlsx' });
+  const name = 'Wattle & Co., "The Studio" Pty Ltd';
+  const client = (await post('/state')).clients.find(row => row.name === name);
+  assert.ok(client);
+  const taxdome = await commit({
+    filename: 'accounts.csv', mapping: {}, decisions: { 'taxdome:account:123': { action: 'match', clientId: client.id } },
+    csv: 'id,Account Name,Account Type,State\r\n123,"Wattle & Co., ""The Studio"" Pty Ltd",company,online\r\n',
+  });
+  const path = '/clients/' + client.id;
+  const detail = await post(path + '/detail');
+  await post(path + '/lifecycle', { lifecycle: 'archived', revision: detail.revision });
+  const preview = await post(path + '/erasure/preview');
+  assert.ok(preview.eligible);
+  await post(path + '/erasure', { planHash: preview.planHash, confirm: name, reason: 'Client requested erasure' });
+  for (const job of [karbon, taxdome]) {
+    const status = await post('/import/status', { id: job.id });
+    assert.equal(status.job.erasedRecords, 1);
+    assert.equal(status.originals[0].original.status, 'unavailable');
+  }
+});
