@@ -12,7 +12,7 @@ You can also [bring in a client list](/docs/move-in) from a CSV.
 
 Under **Job templates → Add a template**, set the name, recurrence, checklist steps, document requests and fixed fee. Each checklist step and document request goes on its own line. The prefilled **Quarterly sales-tax return** template is a starting point; check it against how your practice works before saving.
 
-Choose the fee's currency (USD; AUD remains for records from the first release) and enter the fixed fee in integer cents; use `0` for no fixed fee. Monthly, quarterly and annual recurrences describe the job's period. Due dates are recorded by a person, or calculated from one of the client's deadline obligations (a firm-approved sourced rule or a firm-defined rule) when the job starts from it.
+Choose USD or AUD and enter the fixed fee in integer cents. Use `0` for no fixed fee. USD is the default for a new installation. Monthly, quarterly and annual recurrences describe the job's period. Due dates are recorded by a person, calculated from a client deadline obligation, or set by an approved recurrence rule.
 
 ### Tasks with owners and dates
 
@@ -28,7 +28,7 @@ When tasks are listed, they replace the checklist steps text.
 
 ### Recurring work
 
-Under **Clients & templates → Recurring work**, a principal or reviewer approves a rule for a client and template: the first period (a fiscal year starts in its first month), an optional last period, optional months for a custom schedule, how many months ahead to create each job, the due date as days after the period ends, a time budget and the people. The rule shows its schedule. Blotter creates each period's job once, hourly, with fresh document requests; **Run now** runs it at once. You can pause and resume a rule (missed periods are created on the next run), skip a period with a reason, or claim an existing job for a period. Changing one job's due date is done on the job and is never undone by the rule.
+Under **Clients & templates → Recurring work → Approve a rule**, a principal or reviewer chooses a client and template, the first period (a fiscal year starts in its first month), and optionally a last period or specific months. Set how many months ahead to create each job, the due date in calendar days after the period ends, its source and the people who prepare and review the work. Select **Preview rule** to check the creation and due dates, then **Approve rule**. Blotter creates each period's job once on its hourly schedule with fresh document requests. **Run now** runs it at once. You can pause and resume a rule, skip a period with a reason, or claim an existing job for a period. Changing one job's due date is done on the job and survives future scheduler runs.
 
 ### Dependencies, branches and exceptions
 

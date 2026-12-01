@@ -23,6 +23,9 @@ rer dev
 Without `rer` on PATH, install it once with the installer script, which brings its own Node when there is none:
 `curl -fsSL https://runeditrun.com/install.sh | sh`. With Node 22 or later already installed, `npx -y @runeditrun/rer cli install` does the same.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
+If toolchain acquisition fails, use the exact pinned versions in
+[first-run toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery)
+and retry `rer dev` from the same checkout.
 
 ## Run it locally
 
@@ -97,6 +100,9 @@ flags, private state, deployment inputs and remote limitations.
 `rer build` builds the real Worker and assets.
 
 ## Work on Blotter
+
+For a business adaptation, read [ADAPTING.md](ADAPTING.md) for the settings,
+HTTP doors and local verification path before editing source.
 
 Blotter is the practice workflow for small US bookkeeping and
 accounting firms; ACCEPTANCE.md is the first release. Product source is in

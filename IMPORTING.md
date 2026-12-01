@@ -44,6 +44,21 @@ whole file: the dry run lists every problem with its row number.
 [fixtures/client-list.csv](fixtures/client-list.csv) is a complete example with
 an extra `practice_notes` column.
 
+### Bring in a Blotter client profiles export
+
+A client profiles CSV contains names, source IDs and custom fields. Use a
+practice archive for contacts, permissions, tags, jobs or other records. Before
+importing into a different installation, define the same custom field keys,
+types and choices. Move in preselects the matching columns, warns about any
+unmapped columns and validates each value against the destination's rules.
+Source IDs identify the imported records in the journal. The destination assigns
+its own client IDs.
+
+Upload the original download. Keep the `blotter_profile_csv_v1` column, which
+lets Move in decode the spreadsheet-safe quoting and recover the saved values.
+For a file above the 2,000-row or 1 MB import limit, split it into smaller
+files and keep the full header in each one.
+
 ## Steps
 
 1. **Move in → Client list file:** choose the CSV (or paste it), then choose each source column in Map CSV columns.

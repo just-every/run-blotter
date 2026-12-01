@@ -12,6 +12,7 @@
 // keeps its own due date and sign-off once created: changing the rule never
 // alters an existing job.
 import { jobDeadline, obligationDue } from './deadlines';
+import { clientScopeParams, clientScopeSql } from './access-sql';
 import { runtimeBindings, type Bindings } from '../auth.server';
 import { advance } from './flow';
 import { addMonths, createStatements, eligible, eligibleGuard, nextPeriod, periodLabel } from './jobs';
@@ -37,7 +38,9 @@ export const dueFor = (start: string, recurrence: Recurrence, days: number) => s
 
 /** A rule's schedule: periods from last period on (and any earlier one not yet held), with what holds each or when it will be created. */
 function schedule(rule: Data, recurrence: Recurrence, held: Data[], today: string, dueOf: (start: string) => string, count = 12) {
-  const recent = addMonths(today, -STEP[recurrence]), until = addMonths(addMonths(today, rule.lead_months), STEP[recurrence] * count);
+  const recent = addMonths(today, -STEP[recurrence]);
+  const horizonStart = rule.first_period > today ? rule.first_period : today;
+  const until = addMonths(horizonStart, rule.lead_months + STEP[recurrence] * count);
   return periods(rule, recurrence, until).filter(p => p >= recent || !held.some(h => h.period_start === p)).slice(0, count).map(p => {
     const h = held.find(x => x.period_start === p);
     return { periodStart: p, label: periodLabel(p, recurrence), createOn: createOn(p, rule.lead_months), dueDate: dueOf(p),
@@ -116,11 +119,15 @@ export function ruleInsert(db: D1Database, actor: Actor, ruleId: string, rule: D
 
 export async function rules(db: D1Database, actor: Actor) {
   need(actor, 'owner', 'reviewer');
-  const list = await rows(db, `SELECT r.*,c.name client,t.name template,t.recurrence FROM b_recurrence_rules r JOIN b_clients c ON c.id=r.client_id JOIN b_templates t ON t.id=r.template_id ORDER BY c.name,t.name`);
-  const held = await rows(db, 'SELECT * FROM b_rule_periods ORDER BY period_start'), today = day(new Date());
+  const scope = clientScopeSql('r.client_id'), params = clientScopeParams(actor), today = day(new Date());
+  const [list, held, runs] = await Promise.all([
+    rows(db, `SELECT r.*,c.name client,t.name template,t.recurrence FROM b_recurrence_rules r JOIN b_clients c ON c.id=r.client_id JOIN b_templates t ON t.id=r.template_id WHERE ${scope} ORDER BY c.name,t.name`, ...params),
+    rows(db, `SELECT p.* FROM b_rule_periods p JOIN b_recurrence_rules r ON r.id=p.rule_id WHERE ${scope} ORDER BY p.period_start`, ...params),
+    rows(db, `SELECT * FROM b_scheduler_runs WHERE (?='owner' OR NOT EXISTS(SELECT 1 FROM b_access_members WHERE email=?)) ORDER BY finished_at DESC LIMIT 10`, actor.role, actor.email),
+  ]);
   return {
     rules: await Promise.all(list.map(async r => ({ ...r, months: JSON.parse(r.months), schedule: schedule(r, r.recurrence, held.filter(h => h.rule_id === r.id), today, await dueFunction(db, r)) }))),
-    held, runs: await rows(db, 'SELECT * FROM b_scheduler_runs ORDER BY finished_at DESC LIMIT 10'),
+    held, runs,
   };
 }
 

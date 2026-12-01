@@ -753,6 +753,12 @@
     },
     {
       "binding": "DB",
+      "name": "0124_portal_presentation.sql",
+      "sha256": "c08d30972440be07c93f65792a39fc08c7cd546db7b78b2faf3341294ffe8001",
+      "sql": "ALTER TABLE b_portal_branding ADD COLUMN display_name TEXT;\nALTER TABLE b_portal_branding ADD COLUMN welcome_message TEXT;\n"
+    },
+    {
+      "binding": "DB",
       "name": "0124_portal_question_triage.sql",
       "sha256": "938e6929d3efd172637ce38d8da4456fbb9d9581d49f717077e98e65eed4e4a9",
       "sql": "-- Staff triage belongs to the existing portal question and follows its lifecycle.\nALTER TABLE b_portal_items ADD COLUMN snoozed_until TEXT;\nALTER TABLE b_portal_items ADD COLUMN triage_done_at TEXT;\nALTER TABLE b_portal_items ADD COLUMN handoff_note TEXT CHECK(handoff_note IS NULL OR length(handoff_note) BETWEEN 1 AND 1000);\nCREATE INDEX b_portal_questions_owner ON b_portal_items(owner_email,created_at)\n WHERE kind='question' AND status='open' AND triage_done_at IS NULL;\n"

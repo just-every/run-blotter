@@ -24,7 +24,7 @@ export function portalAccountRoutes(api: Hono<{ Bindings: Bindings }>, { as, bod
   api.get(`${P}/portal-policy`, as((a, c) => readPortalPolicy(db(c), a)));
   api.post(`${P}/portal-policy`, as(async (a, c) => setPortalPolicy(db(c), a, await body(c))));
   api.post(`${P}/portal-branding`, as(async (a, c) => setPortalBranding(db(c), a, await body(c))));
-  // The firm's portal logo and accent are meant for clients, so the sign-in page reads them before any session.
+  // The sign-in page reads only the firm's public presentation before any session.
   api.get(`${P}/client/branding`, async c => { sameSite(c.req.raw, c.env); return c.json(await portalBranding(db(c))); });
   api.get(`${P}/client/branding/logo`, async c => { sameSite(c.req.raw, c.env); return brandingLogo(db(c)); });
 

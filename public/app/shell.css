@@ -55,6 +55,8 @@
 .chips button[aria-pressed=true] {background:var(--bl-lilac);border-color:var(--bl-lilac);font-weight:700;}
 .boundary {margin:32px 0 0;color:var(--bl-muted);font-size:13px;text-align:center;}
 .portal .topbar {padding-inline:48px;}
+.portal .topbar .brand {max-width:100%;min-width:0;}
+.portal .topbar .brand span,.portal .eyebrow,.portal-welcome {overflow-wrap:anywhere;}
 @media(max-width:1280px) {
   .topbar {flex-wrap:wrap;padding:10px 24px 0;}
   .topsearch {order:1;}

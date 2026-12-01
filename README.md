@@ -35,6 +35,7 @@ rer dev just-every/run-blotter
 
 Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-blotter`
 does both steps in one line. To start it again later, run `cd run-blotter && rer dev`.
+If you already cloned the repository, run `rer dev` inside that checkout.
 
 `rer dev` installs the locked dependencies, selects pinned Node 22.20.0 and
 pnpm 10.12.4, prepares a local D1 database and starts the app on a free port.
@@ -44,6 +45,9 @@ Open the `RER_OPEN` link on this computer: you are signed in as the principal.
 Confirm **Finish setup**, then open the workspace at `/app`.
 The link is a local credential; keep it private.
 
+If pinned tool downloads or local setup cleanup fail, see
+[first-run toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery).
+
 If `rer dev` says the server limit is reached, stop a server you no longer need
 with the command it prints, or start with `RER_SERVER_LIMIT=8 rer dev`.
 Stop Blotter with `rer dev --stop`.
@@ -51,7 +55,8 @@ Stop Blotter with `rer dev --stop`.
 ### Try the other roles locally
 
 Local mail is suppressed, so team members sign in as local personas instead of
-by email. In **Team & safety**, save `reviewer@dev.localhost` as a reviewer and
+by email. In **Team & safety**, enrol a second factor for staff changes, then
+save `reviewer@dev.localhost` as a reviewer and
 `preparer@dev.localhost` as a preparer. Then stop the app and restart as one of them:
 
 ```sh
@@ -69,9 +74,10 @@ ships as `/docs` and its guide pages in that same static build.
 
 ## Do the first jobs
 
-1. **Team & safety:** set your own hourly rate (in cents, before tax; `15000` is
-   $150.00), add a reviewer and a preparer, and set their rates. On a deployed
-   installation, **Send an invitation** emails them a sign-in link.
+1. In **Team & safety**, enrol a second factor before adding staff or downloading
+   exports. Confirm it when prompted. Set your own hourly rate in cents before
+   tax (`15000` is $150.00), add a reviewer and a preparer, and set their rates.
+   On a deployed installation, **Send an invitation** emails them a sign-in link.
 2. **Clients & templates:** add a client with a contact email, and save the
    prefilled **Quarterly sales-tax return** template (checklist, document
    requests, fixed fee). Under **Start a job**, choose the client, template,
@@ -169,6 +175,12 @@ describe every `rer` command. [OPERATIONS.md](OPERATIONS.md) covers running it.
 
 ## Develop
 
+Start with [Adapting Blotter](ADAPTING.md) to find the settings for branding,
+client fields and recurring work. The [Harbour & Vine example](examples/harbour-and-vine/README.md)
+shows how a two-site business applies them in a fresh installation.
+
 `rer verify` builds the Worker, typechecks, runs the integration flows in
-`tests/` against the built Worker (only the mail provider is faked) and checks
-the hosted output. [SOURCES.md](SOURCES.md) records where the code came from.
+`tests/` against the built Worker and local D1, and checks the hosted output.
+After installing the checkout's dependencies, run
+`pnpm exec playwright install chromium` for the browser checks.
+[SOURCES.md](SOURCES.md) records where the code came from.

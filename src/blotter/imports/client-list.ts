@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import { canonicalJson, sha256, type Diagnostic, type ImportMapping, type SourceBundle, type SourceRecord } from '../../modules/import-kit/src/d1/index';
 import { insist } from '../model';
 import { fieldValue, type FieldDef } from '../profiles';
-import { parseCsv } from './csv';
+import { parseClientCsv } from './csv';
 
 export const NAMESPACE = 'client-list';
 export const MAPPING_VERSION = 'client-list-v1';
@@ -20,7 +20,7 @@ export function clientListSource(raw: unknown, filename: unknown, defs: FieldDef
   insist(bytes.length <= 1_000_000, 'The client list must be at most 1 MB');
   insist(!raw.includes('\0'), 'The CSV contains a NUL character');
   const name = typeof filename === 'string' && filename.trim() ? filename.trim().slice(0, 200) : 'clients.csv';
-  const { headers, rows } = parseCsv(raw);
+  const { headers, rows } = parseClientCsv(raw);
   const missing = REQUIRED.filter(header => !headers.includes(header));
   insist(!missing.length, `The CSV is missing required columns: ${missing.join(', ')}`);
   insist(rows.length > 0 && rows.length <= 2000, 'Import between 1 and 2,000 clients per file');

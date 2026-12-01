@@ -6,6 +6,7 @@ import { ClientBilling } from './client-billing';
 import { PortalUpload } from './portal-upload';
 import { LanguageProvider, useLanguage, useT } from './i18n';
 import type { Language } from '../i18n/catalog';
+import type { PortalBranding } from '../blotter/portal-branding';
 
 const BASE = '/api/blotter/client';
 async function call(path: string, body?: Row) {
@@ -19,7 +20,7 @@ async function call(path: string, body?: Row) {
 export function ClientAccount() {
   const [me, setMe] = useState<Row | null>(), [entity, setEntity] = useState<Row>(), [chosen, setChosen] = useState(''), [link, setLink] = useState<{ kind: 'invite' | 'signin'; token: string }>();
   const [publicLanguage, setPublicLanguage] = useState<Language>('en');
-  const [notice, setNotice] = useState(''), [failure, setFailure] = useState(''), [codes, setCodes] = useState<string[]>([]), [branding, setBranding] = useState<Row>();
+  const [notice, setNotice] = useState(''), [failure, setFailure] = useState(''), [codes, setCodes] = useState<string[]>([]), [branding, setBranding] = useState<PortalBranding>();
   const load = async () => {
     try { const m = await call('/me'); setMe(m); const first = m.entities.find((e: Row) => e.clientId === chosen) ?? m.entities[0]; setChosen(first?.clientId ?? ''); setEntity(first ? await call(`/entities/${first.clientId}`) : undefined); }
     catch (e) { if ((e as { status?: number }).status === 401) { setMe(null); setEntity(undefined); } else setFailure((e as Error).message); }
@@ -29,7 +30,7 @@ export function ClientAccount() {
     setPublicLanguage(query.get('lang') === 'es' ? 'es' : 'en');
     // The token leaves the address bar at once; it is spent only when the client presses the button.
     if (invite || signin) { setLink(invite ? { kind: 'invite', token: invite } : { kind: 'signin', token: signin! }); window.history.replaceState(null, '', '/client'); }
-    load(); call('/branding').then(setBranding).catch(() => undefined);
+    load(); call('/branding').then(value => setBranding(value as PortalBranding)).catch(() => undefined);
   }, []);
   const act = async (work: () => Promise<string | void>) => { setFailure(''); setNotice(''); try { const message = await work(); if (message) setNotice(message); } catch (e) { setFailure((e as Error).message); } };
   const language = (entity?.language ?? me?.language ?? publicLanguage) as Language;
@@ -41,11 +42,12 @@ export function ClientAccount() {
   </LanguageProvider>;
 }
 
-type PageProps = { branding?: Row; me?: Row | null; entity?: Row; chosen: string; link?: { kind: 'invite' | 'signin'; token: string }; notice: string; failure: string; codes: string[]; spend: () => void; choose: (clientId: string) => void;
+type PageProps = { branding?: PortalBranding; me?: Row | null; entity?: Row; chosen: string; link?: { kind: 'invite' | 'signin'; token: string }; notice: string; failure: string; codes: string[]; spend: () => void; choose: (clientId: string) => void;
   act: (work: () => Promise<string | void>) => Promise<void>; load: () => Promise<void>; setCodes: (codes: string[]) => void; setEntity: Dispatch<SetStateAction<Row | undefined>>; setMe: (me: Row | null) => void };
 
 function Page(p: PageProps) {
   const t = useT(), language = useLanguage();
+  const name = p.branding?.displayName || p.me?.firm;
   const errorText = !p.failure || language === 'en' ? p.failure
     : /recovery code/i.test(p.failure) ? t('account.error.recovery')
     : /code is not right|6.digit/i.test(p.failure) ? t('account.error.code')
@@ -54,7 +56,8 @@ function Page(p: PageProps) {
     : t('account.error.request');
   return <div className="portal"><main id="portal-main" className="stack" style={p.branding?.accent ? { borderTop: `6px solid ${p.branding.accent}`, paddingTop: '1rem' } : undefined}>
     {p.branding?.logo && <img src={p.branding.logo} alt={t('account.logo')} style={{ maxHeight: 64, maxWidth: 220, objectFit: 'contain', alignSelf: 'flex-start' }} />}
-    {p.me?.firm && <p className="eyebrow">{p.me.firm}</p>}<h1>{t('account.title')}</h1>
+    {name && <p className="eyebrow">{name}</p>}<h1>{t('account.title')}</h1>
+    {p.branding?.welcomeMessage && <p className="portal-welcome">{p.branding.welcomeMessage}</p>}
     {p.notice && <p className="notice" role="status">{p.notice}</p>}{p.failure && <p className="error" role="alert">{errorText}</p>}
     {p.link ? <section className="panel"><button onClick={p.spend}>{t(p.link.kind === 'invite' ? 'account.accept' : 'account.continue')}</button></section>
       : p.me === undefined ? null : p.me === null ? <SignIn act={p.act} />

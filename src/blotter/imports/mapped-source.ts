@@ -5,7 +5,7 @@ import { contactValues } from '../client-contacts';
 import { fieldValue, type FieldDef } from '../profiles';
 import { insist, type Data } from '../model';
 import { MARKETING_FIELDS, sourceMarketing } from './marketing';
-import { parseCsv } from './csv';
+import { parseClientCsv } from './csv';
 import { importTargetId, NAMESPACE } from './client-list';
 import { TAXDOME_ACCOUNTS, taxDomeAccounts } from './taxdome-accounts';
 import { readKarbonContacts, KARBON_FORMAT } from './karbon';
@@ -20,7 +20,7 @@ type MappedRow = { line: number; sheet?: string; value: Record<string, string> }
 
 function readColumns(csv: unknown, defs: FieldDef[], detectFormat = true) {
   insist(typeof csv === 'string' && Buffer.byteLength(csv) <= 1_000_000, 'Choose a CSV of at most 1 MB');
-  const parsed = parseCsv(csv);
+  const parsed = parseClientCsv(csv);
   const headers = parsed.headers;
   const taxDome = detectFormat ? taxDomeAccounts(headers) : undefined;
   const fields = [...(taxDome ? [] : MAPPED_FIELDS), ...defs.map(d=>'field:'+d.key)];
