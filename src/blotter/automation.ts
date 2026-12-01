@@ -1,17 +1,26 @@
 // AUTOMATE-001: immutable definitions, concrete preview and recorded principal authority.
-import { atomic, audit, digest, guard, human, id, insist, integer, need, now, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, digest, guard, human, id, insist, integer, job, need, now, rows, stmt, text, type Actor, type Data } from './model';
 import { eligible } from './jobs';
 import { previewReminder } from './documents';
 import { STAGES } from './statuses';
+import { finishedFollowupSql, followupDefinition, previewFollowup } from './automation-followup';
 
 export async function automationState(db: D1Database, actor: Actor) {
   human(actor); need(actor, 'owner');
-  const [rules, attempts] = await Promise.all([rows(db,'SELECT * FROM b_automation_rules ORDER BY created_at DESC'),rows(db,'SELECT * FROM b_automation_attempts ORDER BY created_at DESC,id DESC LIMIT 200')]);
+  const [rules, attempts] = await Promise.all([
+    rows(db, `SELECT r.*,c.name recipient_name,c.email recipient_email,
+      (SELECT CASE WHEN a.status='succeeded' THEN 'completed' ELSE a.status END FROM b_automation_attempts a
+       WHERE a.rule_id=r.id AND ${finishedFollowupSql} LIMIT 1) followup_status
+      FROM b_automation_rules r LEFT JOIN b_client_contacts c ON c.id=json_extract(r.definition,'$.action.contactId')
+        AND c.client_id=json_extract(r.definition,'$.clientIds[0]')
+      ORDER BY r.created_at DESC`),
+    rows(db,'SELECT * FROM b_automation_attempts ORDER BY created_at DESC,id DESC LIMIT 200'),
+  ]);
   return { rules: rules.map(r => ({...r,definition:JSON.parse(r.definition)})), attempts };
 }
 export async function previewAutomation(db: D1Database, actor: Actor, body: Data) {
   human(actor); need(actor,'owner');
-  const name = text(body.name,'Rule name',120), budget = integer(body.budget,'Lifetime attempt budget',1,10000);
+  const name = text(body.name,'Rule name',120);
   insist(Array.isArray(body.clientIds) && body.clientIds.length>0 && body.clientIds.length<=100,'Choose 1–100 clients');
   const clientIds = [...new Set(body.clientIds.map(String))].sort();
   for (const c of clientIds) insist(await stmt(db,"SELECT 1 FROM b_clients WHERE id=? AND lifecycle='active' AND merged_into IS NULL",c).first(),'Choose active clients',409);
@@ -23,6 +32,16 @@ export async function previewAutomation(db: D1Database, actor: Actor, body: Data
     if(input.subStatusId) { insist(await stmt(db,'SELECT 1 FROM b_sub_statuses WHERE id=? AND stage=? AND deleted_at IS NULL',String(input.subStatusId),input.stage).first(),'Trigger sub-status is unavailable',409); trigger.subStatusId=String(input.subStatusId); }
   }
   if(input.kind==='due') { insist(typeof input.at==='string' && /Z$|[+-]\d\d:\d\d$/.test(input.at) && Number.isFinite(Date.parse(input.at)),'Due time needs an ISO instant with offset');trigger.at=new Date(input.at).toISOString(); }
+  if (act.kind === 'document_followup') {
+    const action = await followupDefinition(db, actor, act, trigger, clientIds);
+    const definition = { clientIds, trigger, action }, budget = action.templateIds.length;
+    const jobs = await rows(db, 'SELECT j.id,j.title,c.name client,j.revision FROM b_jobs j JOIN b_clients c ON c.id=j.client_id WHERE j.id=?', action.jobId);
+    const previews = await previewFollowup(db, actor, action);
+    return { name, budget, definition, jobs, previews,
+      description: `Up to ${budget} portal reminders for this one job, at least ${action.intervalHours} hours apart. If documents are still missing ${action.intervalHours} hours after the last reminder, the assigned reviewer is alerted.`,
+      fingerprint: await digest(JSON.stringify({ name, budget, definition, jobs, previews })) };
+  }
+  const budget = integer(body.budget,'Lifetime attempt budget',1,10000);
   insist(['status','reminder','assign','request','rollforward'].includes(act.kind),'Choose an available native action');
   const action:Data={kind:act.kind};
   if(act.kind==='status') { insist(STAGES.includes(act.stage),'Choose target stage'); action.stage=act.stage;
@@ -56,8 +75,27 @@ export async function automationStatus(db:D1Database,actor:Actor,ruleId:string,s
   const changes=[check];
   if(status==='active') {
     const {importedJobIds, ...def}=JSON.parse(r.definition);
-    const current=await previewAutomation(db,actor,{...def,name:r.name,budget:r.budget});
-    insist(JSON.stringify(current.definition)===JSON.stringify(def),'Definition dependencies changed; preview and save a new version',409);
+    const followup = def.action.kind === 'document_followup';
+    if (followup) {
+      insist(!await stmt(db, `SELECT 1 FROM b_automation_rules r JOIN b_automation_attempts a ON a.rule_id=r.id
+        WHERE r.id=? AND ${finishedFollowupSql}`, ruleId).first(), 'This reminder sequence has ended. Preview and save a new rule if needed.', 409);
+      changes.push(...guard(db, `EXISTS(SELECT 1 FROM b_jobs j JOIN b_clients c ON c.id=j.client_id
+        WHERE j.id=? AND j.client_id=? AND c.lifecycle='active' AND c.merged_into IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM b_automation_rules r JOIN b_automation_attempts a ON a.rule_id=r.id
+          WHERE r.id=? AND ${finishedFollowupSql})`, def.action.jobId, def.clientIds[0], ruleId));
+    }
+    // Resume at the next step even if an earlier step's template has since
+    // been removed. Execution rechecks live authority and the remaining work.
+    if (!followup || !r.used) {
+      const current = await previewAutomation(db,actor,{...def,name:r.name,budget:r.budget});
+      insist(JSON.stringify(current.definition)===JSON.stringify(def),'Definition dependencies changed; preview and save a new version',409);
+      const problem = followup ? current.previews.find(p => 'error' in p) : undefined;
+      if (problem && 'error' in problem) insist(false, String(problem.error), 409);
+    } else {
+      const j = await job(db, actor, def.action.jobId);
+      insist(j.client_id === def.clientIds[0] && await stmt(db, "SELECT 1 FROM b_clients WHERE id=? AND lifecycle='active' AND merged_into IS NULL", j.client_id).first(),
+        'The approved job and client are no longer available for this sequence', 409);
+    }
     changes.push(stmt(db,"UPDATE b_automation_rules SET status='revoked' WHERE family=? AND id<>? AND status='active'",r.family,r.id),stmt(db,"UPDATE b_automation_rules SET status='active',approved_by=?,principal_id=?,approved_at=?,after_seq=(SELECT COALESCE(MAX(seq),0) FROM b_automation_events) WHERE id=?",actor.email,actor.id,now(),ruleId));
   } else changes.push(stmt(db,'UPDATE b_automation_rules SET status=? WHERE id=?',status,ruleId));
   changes.push(release,audit(db,actor,'automation.'+status,ruleId,`version ${r.version}`));await atomic(db,actor,changes);return {id:ruleId,status};

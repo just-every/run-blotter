@@ -705,6 +705,12 @@
     },
     {
       "binding": "DB",
+      "name": "0124_followup_portal_recipient.sql",
+      "sha256": "98038c6703315fb390660caf4c0bb058d9044cfffdbaceae3e180a241345e7d5",
+      "sql": "-- Scheduled reminders are visible only to the job contact they were composed for.\n-- Existing job-wide portal messages keep their current visibility.\nALTER TABLE b_portal_items ADD COLUMN recipient_contact_id TEXT;\n"
+    },
+    {
+      "binding": "DB",
       "name": "0124_karbon_work_sources.sql",
       "sha256": "740fbc0fc7c6e8578efe46a9c3432268161002158133d0101f7854a21414c2c6",
       "sql": "-- Source identifiers belong to a native job and follow it through client merges.\n-- The digest stays as a replay fence after client erasure drops the source ID.\nCREATE TABLE b_karbon_work_sources(\n source_digest TEXT PRIMARY KEY,\n source_id TEXT,\n row_digest TEXT,\n review_digest TEXT,\n job_id TEXT NOT NULL UNIQUE REFERENCES b_jobs(id),\n CHECK ((source_id IS NULL AND row_digest IS NULL AND review_digest IS NULL)\n     OR (source_id IS NOT NULL AND row_digest IS NOT NULL AND review_digest IS NOT NULL))\n);\n"

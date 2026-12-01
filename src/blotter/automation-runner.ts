@@ -6,6 +6,7 @@ import { eligible, rollForward, submitJob } from './jobs';
 import { moveJob } from './statuses';
 import { sendReminder } from './documents';
 import { pendingStep } from './flow';
+import { runDueDocumentFollowups } from './automation-followup';
 
 async function effect(env:Bindings,actor:Actor,j:Data,action:Data) {
   const db=runtimeBindings(env).DB;
@@ -42,7 +43,8 @@ export async function runAutomation(env:Bindings,at=new Date()) {
   const db=runtimeBindings(env).DB;
   // A previously dispatched outcome may have been accepted before process loss. It is never replayed.
   await stmt(db,"UPDATE b_automation_attempts SET status='held',next_action='Record provider/native outcome with evidence; no automatic retry' WHERE status IN ('dispatching','running')").run();
-  const rules=await rows(db,"SELECT * FROM b_automation_rules WHERE status='active' ORDER BY created_at,id LIMIT 100");
+  const rules=await rows(db,`SELECT * FROM b_automation_rules WHERE status='active'
+    AND json_extract(definition,'$.action.kind')<>'document_followup' ORDER BY created_at,id LIMIT 100`);
   for(const r of rules) {
     const d=JSON.parse(r.definition),t=d.trigger;
     const principal=await stmt(db,"SELECT id,email,display_name FROM oa_operators WHERE id=? AND email=? AND role='owner' AND status='active'",r.principal_id,r.approved_by).first<Data>();
@@ -84,5 +86,5 @@ export async function runAutomation(env:Bindings,at=new Date()) {
       }
     }
   }
-  return {checked:rules.length};
+  return {checked:rules.length + await runDueDocumentFollowups(db, at)};
 }

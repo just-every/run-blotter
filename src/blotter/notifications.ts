@@ -8,12 +8,15 @@ import { notificationDefaults, personalSettings } from './notification-settings'
 import { syncNotificationEvents, dueNotifications } from './notification-events';
 import { deliverDigests } from './notification-digest';
 export type Alert = { kind: string; jobId?: string | null; threadId?: string | null; summary: string };
+export function noticeStatement(db: D1Database, to: string, alert: Alert) {
+  return stmt(db, 'INSERT INTO b_notifications(id,to_email,kind,job_id,thread_id,summary,delivery,created_at) VALUES(?,?,?,?,?,?,?,?)',
+    id(), to, alert.kind, alert.jobId ?? null, alert.threadId ?? null, alert.summary, 'deferred: outside firm notification hours', now());
+}
 // Keep legacy subjects useful, but scrub every nine-digit tax identifier including SSN/EIN punctuation.
 export const safeSubject = (summary:string) => `Blotter: ${summary.replace(/\d(?:[\s-]*\d){8}/g,'[tax identifier hidden]').replace(/[\r\n]/g,' ')}`;
 export function notificationStatements(db: D1Database, recipients: string[], alert: Alert, except = '') {
-  return [...new Set(recipients)].filter(address => address && address !== except).map(to =>
-    stmt(db, 'INSERT INTO b_notifications(id,to_email,kind,job_id,thread_id,summary,delivery,created_at) VALUES(?,?,?,?,?,?,?,?)',
-      id(), to, alert.kind, alert.jobId ?? null, alert.threadId ?? null, alert.summary, 'deferred: outside firm notification hours', now()));
+  return [...new Set(recipients)].filter(address => address && address !== except)
+    .map(to => noticeStatement(db, to, alert));
 }
 export async function notify(env: Bindings, recipients: string[], alert: Alert, except = '') {
   for (const statement of notificationStatements(runtimeBindings(env).DB, recipients, alert, except)) await statement.run();

@@ -138,6 +138,14 @@ Evidence: `src/blotter/imports/taxdome-accounts.ts`; `src/blotter/imports/taxdom
 
 Gap: Separate contact details, workflow and billing history, API extraction and reconciled cutover remain open.
 
+## FOLLOWUP-001 — Automatic document chasing and escalation
+
+Status: **partial**.
+
+Evidence: `src/ui/automation.tsx`, `src/blotter/automation-runner.ts` and `src/blotter/automation-followup.ts` implement capped portal sequences. `tests/blotter/automation.test.mjs` / “FOLLOWUP-001 / MSG-001 / BASE-001: approved portal reminders recheck uploads and current templates, then escalate once” proves principal-only approval, invalid preview and revoked consent refusals, narrower request lists after upload, current template rendering, attributed activity, contact- and entity-scoped messages and files, one reviewer alert across replay, stopping on completion, a named blocked field, archival pause, preserved archive history and attachment bytes, excluded links, erasure and stale-restore refusal. `tests/blotter/automation-ui.mjs` exercises the principal workflow.
+
+Gap: Email and SMS sequences, Twilio and carrier outcomes, chasing organizer answers, signatures and unresolved questions, configurable business hours, and successor-owned sequences remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

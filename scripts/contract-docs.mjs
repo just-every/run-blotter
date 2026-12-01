@@ -3,7 +3,7 @@ import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {parseContract} from '../src/base/seed-contract.mjs';
 const mode=process.argv[2];
 if(!['write','check'].includes(mode))throw Error('Use node scripts/contract-docs.mjs write or check');
-const migrated=['SECURE-001','MOBILE-001','ENGAGE-001','INTEGRATE-008','RESOLVE-001','PAY-002','SMS-001','SIGN-001','MAIL-001','READY-001','AI-003','RESCUE-001','AI-001','INTEGRATE-005','TIME-001','MIGRATE-001','MIGRATE-002'];
+const migrated=['SECURE-001','MOBILE-001','ENGAGE-001','INTEGRATE-008','RESOLVE-001','PAY-002','SMS-001','SIGN-001','MAIL-001','READY-001','AI-003','RESCUE-001','AI-001','INTEGRATE-005','TIME-001','MIGRATE-001','MIGRATE-002','FOLLOWUP-001'];
 let contract=readFileSync('CONTRACT.md','utf8');
 const table=contract.split('\n').filter(line=>line.startsWith('| `')).map(line=>['',...line.trim().slice(1,-1).split(/(?<!\\)\|/).map(cell=>cell.trim())]).map(row=>{row[1]=row[1].replace(/`/g,'');return row;});
 const count=rows=>['done','partial','missing'].map(status=>rows.filter(row=>row[4]===status).length).concat(rows.length);
@@ -16,7 +16,8 @@ let claims='# Generated contract claims\n\nThese clauses use the native contract
 for(const id of migrated) {
  const clause=parsed.clauses.find(clause=>clause.id===id),row=table.find(row=>row[1]===id);
  if(!clause||!row)throw Error(`Missing clause ${id}`);
- const acceptanceText=clause.text.split('**Acceptance evidence:**')[1]?.split('**Inherited BASE-001:**')[0].trim();
+ const primaryEvidence=clause.text.split('**Acceptance evidence:**')[1];
+ const acceptanceText=id === 'FOLLOWUP-001' ? primaryEvidence?.trim() : primaryEvidence?.split('**Inherited BASE-001:**')[0].trim();
  if(!acceptanceText)throw Error(`Missing acceptance evidence for ${id}`);
  // End at the next numbered clause; do not touch any legacy clause's prose.
  const start=new RegExp(`^\\d+\\. \\*\\*${id} — .*`,'m').exec(acceptance);
@@ -24,7 +25,8 @@ for(const id of migrated) {
  const rest=acceptance.slice(start.index+start[0].length),next=/^\d+\. \*\*/m.exec(rest);
  const end=next?start.index+start[0].length+next.index:acceptance.length;
  const number=start[0].match(/^\d+/)[0];
- const generated=`${number}. **${id} — ${clause.title}.** Status: **${clause.status}**. ${acceptanceText} New capabilities, record kinds and doors supply BASE-001 activation evidence before shipping.\n   Current evidence: ${row[5]}\n   Remaining: ${row[6]}\n\n`;
+ const baseGate=id === 'FOLLOWUP-001' ? '' : ' New capabilities, record kinds and doors supply BASE-001 activation evidence before shipping.';
+ const generated=`${number}. **${id} — ${clause.title}.** Status: **${clause.status}**. ${acceptanceText}${baseGate}\n   Current evidence: ${row[5]}\n   Remaining: ${row[6]}\n\n`;
  let projected=generated;
  if(['MOBILE-001','ENGAGE-001','RESOLVE-001','PAY-002','SMS-001','SIGN-001','MAIL-001','READY-001','AI-003','RESCUE-001','AI-001','INTEGRATE-005','TIME-001','MIGRATE-001','MIGRATE-002'].includes(id)) {
   // Keep the inherited obligations and existing browser proof while mirroring
