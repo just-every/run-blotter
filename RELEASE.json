@@ -1,7 +1,7 @@
 {
-  "version": "0.1.1",
-  "previousVersion": "0.1.0",
-  "publicReleaseNotes": "Release carries the site bundle for the Run Edit Run catalogue.",
+  "version": "0.1.2",
+  "previousVersion": "0.1.1",
+  "publicReleaseNotes": "Save the firm’s default currency, time zone and locale independently of its optional US tax profile.",
   "migrations": [],
   "breaking": false,
   "agentUpdateInstructions": "Use the committed deployment specification and setup manifest. Retain the vault key and latest erasure journal when moving an existing practice."

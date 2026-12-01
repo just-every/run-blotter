@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 — 2026-12-01
+
+Firm owners can save their default currency, time zone and locale independently.
+The optional US tax profile has its own save action.
+
 ## 0.1.1 — 2026-11-30
 
 Release carries the site bundle for the Run Edit Run catalogue.

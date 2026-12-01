@@ -8,7 +8,10 @@ export async function api(path: string, body?: unknown) {
   const response = await fetch('/api/blotter' + path, { credentials: 'same-origin', ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   const result: any = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(result.error ?? 'The request could not be completed'), { mfa: result.mfa as string | undefined });
-  if (path === '/state' && result.firm) displayZone = result.firm.timeZone;
+  if (path === '/state' && result.firm) {
+    displayZone = result.firm.timeZone;
+    setUiLocale('en', result.firm.locale);
+  }
   return result;
 }
 /** Exports need a fresh second-factor confirmation: ask once for a code, confirm it, then repeat the same download. */
@@ -31,9 +34,9 @@ export function ExportLink({ href, className, filename, children }: { href: stri
 /** Where a time entry's rate came from (TIME-003 rate cards). */
 export const SOURCE: Record<string, string> = { client_service: 'client and service', client: 'client', service: 'service', staff: 'staff member', role: 'role' };
 /** "USD 1,234.50" as plain text, for labels and options. */
-/** Client screens read in the contact's language (PORTAL-005); staff screens stay US English. */
+/** Client screens use the contact's language (PORTAL-005). Staff screens use the firm’s regional formats. */
 let uiLocale = 'en-US', uiLanguage: Language = 'en';
-export const setUiLocale = (language: Language) => { uiLanguage = language; uiLocale = language === 'es' ? 'es-US' : 'en-US'; };
+export const setUiLocale = (language: Language, locale = language === 'es' ? 'es-US' : 'en-US') => { uiLanguage = language; uiLocale = locale; };
 export const moneyText = (cents: number, currency = 'USD') => new Intl.NumberFormat(uiLocale, { style: 'currency', currency, currencyDisplay: 'code' }).format(Number(cents) / 100);
 /** An amount on one line with tabular figures. */
 export const money = (cents: number, currency = 'USD') => <span className="money">{moneyText(cents, currency)}</span>;
@@ -45,7 +48,7 @@ export const moneyTotalsText = (rows: Row[], key: string) => sums(rows, key).map
 /** A person by name where the app knows it; the email otherwise. */
 export const who = (people: Row[] | undefined, email?: string) => !email ? '' : people?.find(p => p.email === email)?.name || email;
 let displayZone = 'America/New_York';
-/** Firm-local dates and instants, US style; date-only deadlines keep their recorded calendar day. Stored values stay UTC. */
+/** Firm-local dates and instants; date-only deadlines keep their recorded calendar day. Stored values stay UTC. */
 const dateOnly = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const zoned = (value: string) => dateOnly(value) ? { at: new Date(value + 'T12:00:00Z'), timeZone: 'UTC' } : { at: new Date(value), timeZone: displayZone };
 const parts = (d: Date) => Object.fromEntries(new Intl.DateTimeFormat(uiLocale, { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).formatToParts(d).map(p => [p.type, p.value]));
@@ -62,7 +65,7 @@ export const day = (value?: string) => {
 export const clock = (value?: string) => { if (!value) return ''; const text = new Date(value).toLocaleTimeString(uiLocale, { timeZone: displayZone, hour: 'numeric', minute: '2-digit' }); return uiLocale === 'en-US' ? text.replace(/\s?([AP])M/, (_, m: string) => ` ${m.toLowerCase()}m`) : text; };
 /** "Tue Oct 13 · 8:10 am EDT" in the firm's zone; a date-only value prints its day. */
 export const when = (iso?: string) => !iso ? '' : dateOnly(iso) ? day(iso) : `${day(iso)} · ${clock(iso)} ${parts(new Date(iso)).timeZoneName}`;
-/** Server-written text (summaries, reasons, history details) with its ISO dates and instants printed US style. */
+/** Server-written text (summaries, reasons, history details) with its ISO dates and instants formatted for display. */
 export const prose = (text?: string) => String(text ?? '').replace(/\b20\d\d-\d\d-\d\d(T[\d:.]+Z)?\b/g, (iso, time) => time ? when(iso) : day(iso));
 /** "Tue Oct 13" to "Mon Oct 19" for a run of calendar days. */
 export const days = (from?: string, to?: string) => from === to ? day(from) : `${day(from)} to ${day(to)}`;
