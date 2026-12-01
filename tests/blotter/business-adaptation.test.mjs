@@ -18,10 +18,10 @@ test('PORTAL-002 / CRM-002 / SEARCH-001 / WORK-002: Harbour & Vine brands suppli
       await h.json('/team/invite', { email: member.email }, h.owner);
     }
     const [preparer, reviewer] = await Promise.all(staff.map(member => h.login(member.email)));
-    assert.deepEqual(await h.json('/client/branding'), { logo: null, accent: null, displayName: null, welcomeMessage: null });
+    assert.deepEqual(await h.json('/client/branding'), { logo: null, accent: null, displayName: null, welcomeMessage: null, name: null });
     await h.json('/portal-branding', example.portalBranding, reviewer, 403);
     const brand = await h.json('/portal-branding', example.portalBranding, h.owner);
-    assert.deepEqual(await h.json('/client/branding'), { logo: null, ...example.portalBranding, accent: '#6d2948' });
+    assert.deepEqual(await h.json('/client/branding'), { logo: null, ...example.portalBranding, accent: '#6d2948', name: null });
     assert.deepEqual(await h.json('/portal-branding', { removeLogo: true }, h.owner), brand, 'Logo edits preserve presentation');
     await h.json('/firm', { name: brand.displayName }, h.owner);
     const message = await h.json('/messages/templates', example.reminderTemplate, h.owner);
@@ -81,7 +81,7 @@ test('PORTAL-002 / CRM-002 / SEARCH-001 / WORK-002: Harbour & Vine brands suppli
     const sent = await h.json(reminderPath, { templateId: message.id }, preparer);
     const portalPath = new URL(sent.portalUrl).pathname;
     const portal = await h.json(portalPath);
-    assert.deepEqual(portal.branding, brand);
+    assert.deepEqual(portal.branding, { ...brand, name: brand.displayName });
     assert.deepEqual(portal.requests.map(r => r.label), example.template.requests);
     await checkPortalPages(h, portalPath);
     const [statement] = portal.requests;
@@ -120,7 +120,7 @@ test('PORTAL-002 / CRM-002 / SEARCH-001 / WORK-002: Harbour & Vine brands suppli
     assert.ok(audit.some(event => event.actor === staff[1].email && event.action === 'clients.profiles_exported' && event.object_id === 'clients'));
 
     const cleared = await h.json('/portal-branding', { displayName: '', welcomeMessage: '', accent: '' }, h.owner);
-    assert.deepEqual(cleared, { displayName: null, welcomeMessage: null, logo: null, accent: null });
+    assert.deepEqual(cleared, { displayName: null, welcomeMessage: null, logo: null, accent: null, name: brand.displayName, uploadNote: '' });
   } finally {
     await h.close();
   }
@@ -216,7 +216,7 @@ test('CRM-002 / IMPORT-001: client profiles preserve source IDs and typed values
     const csv = await (await source.request('/api/blotter/clients/profiles.csv', undefined, source.owner)).text();
     assert.ok(csv.includes('"\'=Yarra Table Wines"') && csv.includes('"\'-12.5"') && csv.includes('"\'\'Northbank Cellars"'));
     destination = await harness();
-    assert.deepEqual(await destination.json('/client/branding'), { logo: null, accent: null, displayName: null, welcomeMessage: null });
+    assert.deepEqual(await destination.json('/client/branding'), { logo: null, accent: null, displayName: null, welcomeMessage: null, name: null });
     const owner = destination.owner;
     let columns = await destination.json('/import/columns', { csv }, owner);
     const missing = await destination.json('/import/preview', { csv, mapping: columns.defaults }, owner);

@@ -5996,7 +5996,7 @@
       "executable": false
     },
     "tests/blotter/business-adaptation.test.mjs": {
-      "sha256": "0b408bc6925f5a322f1bba817f6fee93c03a21af5d7fd3fb9f94da20313fe8a4",
+      "sha256": "f1888bbd2d36b37121e97e781b52f506d3a92a2cabd6f7f6e6dbe7c9ab471039",
       "executable": false
     },
     "tests/blotter/calendar-consent-ui.mjs": {
