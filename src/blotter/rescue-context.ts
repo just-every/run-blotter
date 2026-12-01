@@ -20,6 +20,10 @@ function rescueSelection(query: Data) {
   return { week, end, clientIds };
 }
 
+const erasedDocuments = (jobId: string) => `EXISTS(SELECT 1 FROM b_requests r JOIN b_files f ON f.request_id=r.id
+  WHERE r.job_id=${jobId} AND r.organizer_active=1 AND f.erased_at IS NOT NULL)`;
+const erasedDocumentsMessage = 'A selected job has erased document sources; inspect its retained records separately';
+
 export async function rescueContext(db: D1Database, actor: Actor, query: Data) {
   principal(actor);
   const { week, end, clientIds } = rescueSelection(query);
@@ -42,9 +46,7 @@ export async function rescueContext(db: D1Database, actor: Actor, query: Data) {
   for (const j of jobs) {
     const href = `/api/blotter/jobs/${j.id}`;
     // An erased source is never reinterpreted as a newly missing document.
-    insist(!await stmt(db, `SELECT 1 FROM b_files f JOIN b_requests r ON r.id=f.request_id
-      WHERE r.job_id=? AND r.organizer_active=1 AND f.erased_at IS NOT NULL LIMIT 1`, j.id).first(),
-    'A selected job has erased document sources; inspect its retained records separately', 409);
+    insist(!await stmt(db, `SELECT 1 WHERE ${erasedDocuments('?')}`, j.id).first(), erasedDocumentsMessage, 409);
     const [rawDeadline, map, tasks] = await Promise.all([deadlineFor(db, j.id), readiness(db, actor, j.id), flowSteps(db, j)]);
     const deadline = rawDeadline as Data | null;
     let obligation: Data | null = null;
@@ -111,7 +113,7 @@ export async function rescueContext(db: D1Database, actor: Actor, query: Data) {
     coverage: { ledger: 'Unavailable: authorized LEDGER-001 context is not connected',
       estimates: 'Insufficient estimates are unknown demand, never zero remaining work. Past-due work is not counted in weekly capacity demand.',
       readiness: 'Native request and dependency context only; document sufficiency and client response history require human judgment.',
-      plan: 'Capacity rebalance uses recorded estimates, skills and leave. Other deadline risks still need a principal’s review.' } };
+      plan: 'A rebalance covers preparation capacity only. Other deadline risks still need a principal’s review.' } };
 }
 
 // Read the rebalance inputs as one snapshot and compare them again inside the
@@ -122,11 +124,11 @@ selected_clients AS (
     AND lifecycle='active' AND merged_into IS NULL AND erased_at IS NULL ORDER BY id
 ), candidates AS (
   SELECT j.id,j.revision,j.client_id,j.preparer_email,j.reviewer_email,j.partner_email,j.due_date,
-    j.title,j.period_label,c.name client,w.name work_type
+    j.title,j.period_label,c.name client,w.name work_type,${erasedDocuments('j.id')} erased_documents,
+    EXISTS(SELECT 1 FROM b_job_deadlines d WHERE d.job_id=j.id AND d.filing_file_id IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM b_files f WHERE f.id=d.filing_file_id AND f.job_id=j.id AND f.erased_at IS NULL)) unavailable_filing
   FROM b_jobs j JOIN selected_clients c ON c.id=j.client_id JOIN b_work_types w ON w.id=j.work_type_id CROSS JOIN selection
   WHERE j.status='open' AND j.preparer_email=selection.preparer AND j.due_date BETWEEN selection.week AND selection.week_end
-    AND NOT EXISTS(SELECT 1 FROM b_requests r JOIN b_files f ON f.request_id=r.id
-      WHERE r.job_id=j.id AND r.organizer_active=1 AND f.erased_at IS NOT NULL)
   ORDER BY j.due_date,j.id LIMIT 51
 ), tasks AS (
   SELECT j.id job_id,s.ordinal,s.assignee_role,s.assignee_email,s.estimate_minutes,
@@ -148,7 +150,8 @@ SELECT json_object(
   'clients', (SELECT json_group_array(json_array(id,revision)) FROM selected_clients),
   'jobs', (SELECT json_group_array(json_object('id',id,'revision',revision,'client_id',client_id,
     'preparer_email',preparer_email,'reviewer_email',reviewer_email,'partner_email',partner_email,
-    'due_date',due_date,'title',title,'period_label',period_label,'client',client,'work_type',work_type)) FROM candidates),
+    'due_date',due_date,'title',title,'period_label',period_label,'client',client,'work_type',work_type,
+    'erased_documents',erased_documents,'unavailable_filing',unavailable_filing)) FROM candidates),
   'work', (SELECT json_group_array(json_array(job_id,due,estimate_minutes))
     FROM (SELECT * FROM tasks WHERE assignee_role='preparer' AND assignee_email IS NULL
       AND job_id IN (SELECT id FROM candidates) ORDER BY job_id,ordinal)),
@@ -216,6 +219,18 @@ function describeMoves(from: Load, moves: Move[]) {
   return { lines, workloads };
 }
 
+function overloadedAlternative(moves: Move[]): Move[] {
+  const minutes = moves.reduce((sum, m) => sum + m.candidate.minutes, 0);
+  const shared = moves[0]?.candidate.recipients.find(p => p.demandMinutes + minutes > p.availableMinutes &&
+    moves.every(m => m.candidate.recipients.includes(p)));
+  if (shared) return moves.map(({ candidate }) => ({ candidate, recipient: shared }));
+  for (const { candidate } of moves) {
+    const recipient = candidate.recipients.find(p => p.demandMinutes + candidate.minutes > p.availableMinutes);
+    if (recipient) return [{ candidate, recipient }];
+  }
+  return [];
+}
+
 async function rebalance(db: D1Database, actor: Actor, query: Data) {
   principal(actor);
   const { week, end, clientIds } = rescueSelection(query), person = email(query.person, 'Preparer');
@@ -225,6 +240,8 @@ async function rebalance(db: D1Database, actor: Actor, query: Data) {
   const source = JSON.parse(snapshot) as RebalanceInputs;
   insist(source.clients.length === clientIds.length, 'Select only current active, unerased clients', 404);
   insist(source.jobs.length <= 50, 'This selection exceeds 50 open jobs; select fewer clients', 409);
+  insist(!source.jobs.some(j => j.erased_documents), erasedDocumentsMessage, 409);
+  insist(!source.jobs.some(j => j.unavailable_filing), 'A selected job has an unavailable filing source', 409);
   const people = source.people.map(([email, name, weekly, skills, demandMinutes, unknown]) => {
     const blocks = source.blocks.filter(b => b[1] === email).map(([id, , kind, startsOn, endsOn, minutesPerDay]) =>
       ({ id, kind, startsOn, endsOn, starts_on: startsOn, ends_on: endsOn, minutes_per_day: minutesPerDay }));
@@ -249,10 +266,8 @@ async function rebalance(db: D1Database, actor: Actor, query: Data) {
   const excess = from.demandMinutes - from.availableMinutes;
   const moves = excess > 0 ? bestMoves(candidates, excess) : [];
   const recommended = describeMoves(from, moves);
-  const total = moves.reduce((sum, m) => sum + m.candidate.minutes, 0);
-  const blocked = moves[0]?.candidate.recipients.find(p => p.demandMinutes + total > p.availableMinutes &&
-    moves.every(m => m.candidate.recipients.includes(p)));
-  const alternative = blocked ? describeMoves(from, moves.map(({ candidate }) => ({ candidate, recipient: blocked }))) : null;
+  const blocked = overloadedAlternative(moves);
+  const alternative = blocked.length ? describeMoves(from, blocked) : null;
   const result = { weekStart: week, weekEnd: end, clientIds, person, recommended, alternative };
   const fingerprint = await digest(JSON.stringify([actor.id, actor.accessRevision, snapshot, result]));
   const checks = [

@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8ef71de6912ec51ab11e9e554e61adf8c7a1e1aa0cd013fc20f7567d76fe55f1",
+      "sha256": "57531f9cb60708ccfa2201bd4c1b50a04993055bb78169a9af11c1ff9e8f9241",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "f0b3f1b04b2be6b3073e05ef471452d9d99d7e94c9dfc3710fd6d7111b64751c",
+      "sha256": "41cb32c070bf9fa90da02f3188bae5c2ece9eb2e11197ca65ac983e2f26fb771",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "f03116afaa55de04647ebec5d166275ddcee6cd9f64835e5d3eb22879dfc844a",
+      "sha256": "230019c63a54900fb6e4b0cfd725bdd2ccd168a9f1b66cd0a330ba64d3674b94",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -1896,7 +1896,7 @@
       "executable": false
     },
     "src/blotter/access-gate.ts": {
-      "sha256": "9c2db070475848f90105c8f59c983689b5897c500fe9b15efefae62e769cd4b7",
+      "sha256": "7cff2ac2cb73175e198cc9aa4b0576c8124725e07ad3c74d0156eb43174d516a",
       "executable": false
     },
     "src/blotter/access-sql.ts": {
@@ -2616,7 +2616,7 @@
       "executable": false
     },
     "src/blotter/rescue-context.ts": {
-      "sha256": "5ab9a0583c1a52b22134b65d2bc85639810c4461a8e60100b90cfbac5ad952cd",
+      "sha256": "b7ec54952581fb908e7944098b23c86d8d9c3938fc09b03cb4cde8491879c6eb",
       "executable": false
     },
     "src/blotter/resolution-cases.ts": {
@@ -5644,7 +5644,7 @@
       "executable": false
     },
     "src/ui/rescue-context.tsx": {
-      "sha256": "70cbfcd6bed76d32b73dc6201a9a5f932cab3cc3b1c724261266ba7a2143a36a",
+      "sha256": "0b26e96b20b5a5d54240a86ba5941bba8e82b37b98d4380e28d78b8ebb5c71a6",
       "executable": false
     },
     "src/ui/resolution-cases.tsx": {
@@ -6104,7 +6104,7 @@
       "executable": false
     },
     "tests/blotter/rescue-context.test.mjs": {
-      "sha256": "90cfc9f6e6dd264be42181f45dde277383abf3dcd44f35835d0b1371ba0d1536",
+      "sha256": "69b984320654b2632b7f2d2b1e29fc1f4b92935f9313da33ef89151f1a76647d",
       "executable": false
     },
     "tests/blotter/resolution-cases-ui.mjs": {

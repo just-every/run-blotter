@@ -41,6 +41,8 @@ test('Principal inspects live source-linked deadline risks without execution, wi
     const leave = await h.json('/capacity/blocks', { email: people.preparerEmail, kind: 'leave', startsOn: week, endsOn: '2026-10-16', label: 'Recorded absence' }, h.owner);
     const door = ids => '/rescue-context?' + new URLSearchParams({ week, clients: ids.join(',') });
     const selectedDoor = door(clients.map(c => c.id));
+    const rebalanceSelection = { week, clients: clients.map(c => c.id).join(','), person: people.preparerEmail };
+    const rebalanceDoor = '/rescue-context/rebalance?' + new URLSearchParams(rebalanceSelection);
     const read = (who = h.owner, expected = 200, extra = {}) => h.json(selectedDoor, undefined, who, expected, extra);
     await h.json('/rescue-context?week=' + week, undefined, h.owner, 400);
     await h.json('/rescue-context?' + new URLSearchParams({ week: '2026-10-13', clients: clients[0].id }), undefined, h.owner, 400);
@@ -74,7 +76,7 @@ test('Principal inspects live source-linked deadline risks without execution, wi
     }
     const p = view.people.find(p => p.email === people.preparerEmail);
     assert.deepEqual([p.weeklyMinutes, p.availableMinutes, p.leaveMinutes, p.demandMinutes, p.skills], [600, 0, 600, 240, ['1040']]);
-    assert.match(view.coverage.ledger, /Unavailable/); assert.match(view.coverage.estimates, /unknown demand/); assert.match(view.coverage.plan, /Other deadline risks/);
+    assert.match(view.coverage.ledger, /Unavailable/); assert.match(view.coverage.estimates, /unknown demand/); assert.match(view.coverage.plan, /covers preparation capacity only/);
     assert.ok(second.risks.some(r => r.code === 'skills_unknown')); assert.ok(second.risks.some(r => r.code === 'capacity_default'));
     assert.deepEqual(sources(await backup(h)), sources(before)); assert.equal(h.mails.length, mails); assert.equal(h.aiCalls.length, ai);
     const audit = archiveRows(await backup(h)).filter(r => r.table === 'b_audit' && r.row.action === 'rescue.context_inspected');
@@ -107,6 +109,7 @@ test('Principal inspects live source-linked deadline risks without execution, wi
     await read(staff.prep, 403); await read(staff.reviewer, 403);
     const key = await h.json('/keys', { label: 'synthetic-blotter-501' }, h.owner);
     await read('', 401, { authorization: 'Bearer ' + key.key });
+    await h.json(rebalanceDoor, undefined, '', 401, { authorization: 'Bearer ' + key.key });
     await h.json('/agent/rescue-context?' + new URLSearchParams({ week, clients: clients[0].id }), undefined, '', 404, { authorization: 'Bearer ' + key.key });
     const factors = await enroll(h, h.owner);
     const integration = await h.json('/integration-keys', { label: 'synthetic-blotter-502', reason: 'Read native metadata', clientIds: [clients[0].id], actions: ['work:read'] }, h.owner);
@@ -114,20 +117,26 @@ test('Principal inspects live source-linked deadline risks without execution, wi
     await h.json(`/keys/${key.id}/revoke`, {}, h.owner); await read('', 401, { authorization: 'Bearer ' + key.key });
     const fresh = await h.login(address('owner'));
     assert.equal((await read(fresh, 403)).mfa, 'verify');
+    assert.equal((await h.json(rebalanceDoor, undefined, fresh, 403)).mfa, 'verify');
+    assert.equal((await h.json('/rescue-context/rebalance/approve', rebalanceSelection, fresh, 403)).mfa, 'verify');
     await h.json('/mfa/verify', { recoveryCode: factors.recovery[0] }, fresh); await read(fresh);
     await h.send('/auth/signout', {}, fresh); await read(fresh, 401);
     await h.json('/team', { email: people.reviewerEmail, name: 'Departed reviewer', role: 'reviewer', active: false }, h.owner); await read(staff.reviewer, 401);
     console.log('PROBE RESCUE-001 authority: staff, agent and integration bearers, unconfirmed factor, signed-out and deactivated sessions -> refused; confirmed principal -> served');
 
     const lifecycle = async value => h.json(`/clients/${clients[1].id}/lifecycle`, { lifecycle: value, revision: (await h.json(`/clients/${clients[1].id}/detail`, undefined, h.owner)).revision }, h.owner);
-    await lifecycle('archived'); await read(h.owner, 404); await lifecycle('active'); await read();
+    await lifecycle('archived'); await read(h.owner, 404); await h.json(rebalanceDoor, undefined, h.owner, 404);
+    await lifecycle('active'); await read();
     const archive = await backup(h), restored = await harness(); copies.push(restored);
     await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     const restoredView = await restored.json(selectedDoor, undefined, restored.owner);
     assert.deepEqual(restoredView, await read()); assert.deepEqual(sources(await backup(restored)), sources(archive));
     console.log('PROBE RESCUE-001 portability: HTTP backup and fresh restore -> exact native source rows and live context equality; no persisted aggregate or authority created');
+    const rebalance = await h.json(rebalanceDoor, undefined, h.owner);
     await h.json(`/files/${file.id}/erase`, { confirm: 'synthetic-blotter-501.txt', reason: 'Source removed at client request' }, h.owner);
     await read(h.owner, 409);
+    assert.match((await h.json(rebalanceDoor, undefined, h.owner, 409)).error, /erased document sources/);
+    assert.match((await h.json('/rescue-context/rebalance/approve', { ...rebalanceSelection, fingerprint: rebalance.fingerprint }, h.owner, 409)).error, /erased document sources/);
     const latest = await backup(h), stale = await harness(); copies.push(stale);
     await stale.json('/restore', { archive, journal: latest, confirm: 'RESTORE' }, stale.owner, 409);
     console.log('PROBE RESCUE-001 erasure: archived client and erased document source -> refused; older archive with newer erasure journal -> stale restore refused');
@@ -210,6 +219,14 @@ test('Principal rebalances two jobs, rejects an overloaded alternative and stale
     assert.equal((await preview()).recommended.lines.length, 1);
     await estimate(booked[1], 2040);
 
+    // The blocked recipient can cover the earlier date, even when leave makes them ineligible for the other move.
+    const laurenLeave = await h.json('/capacity/blocks', { email: lauren, kind: 'leave', startsOn: '2026-10-16', label: 'Friday leave' }, h.owner);
+    const partialAlternative = await preview();
+    assert.equal(partialAlternative.recommended.lines.length, 2);
+    assert.deepEqual(partialAlternative.alternative.lines.map(l => [l.jobId, l.to.preparer]), [[first.id, lauren]]);
+    assert.deepEqual(loads(partialAlternative.alternative), [[prep, 2760, 2550, 2400], [lauren, 2280, 2490, 1920]]);
+    await h.json(`/capacity/blocks/${laurenLeave.id}/delete`, {}, h.owner);
+
     // Approve through the built screen and refuse replay through the HTTP door.
     const fresh = await preview();
     await rebalanceJourney(h, [delgado, brooks], week);
@@ -237,7 +254,19 @@ test('Principal rebalances two jobs, rejects an overloaded alternative and stale
     restored = await harness();
     await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.deepEqual(await restored.json('/coverage', undefined, restored.owner), coverage);
+    for (const [n, j] of [first, second].entries()) {
+      const saved = await restored.json('/jobs/' + j.id, undefined, restored.owner);
+      assert.equal(saved.job.preparer_email, after[n].job.preparer_email);
+      assert.equal(saved.job.reviewer_email, after[n].job.reviewer_email);
+      assert.equal(saved.job.due_date, after[n].job.due_date);
+      assert.equal(saved.job.due_note, after[n].job.due_note);
+      assert.deepEqual(saved.deadline, after[n].deadline);
+    }
     await restored.json(approveDoor, { ...selection, fingerprint: fresh.fingerprint }, restored.owner, 409);
+
+    // Scoped reviewers cannot use the shared history door to enumerate other clients' moves.
+    await h.json('/access/people', { email: reviewer, readOnly: false, clientIds: [other.id] }, h.owner);
+    await h.json('/coverage', undefined, staff.reviewer, 403);
   } finally {
     if (restored) await restored.close();
     await h.close();

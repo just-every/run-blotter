@@ -38,15 +38,17 @@ function Rebalance({ selection, people, preparers, run, open }: {
         <Workloads people={plan.recommended.workloads} />
         {plan.alternative && <>
           <h4>Alternative exceeds capacity</h4>
-          <p>Assigning {plan.alternative.lines.length === 1 ? 'this job' : 'both jobs'} to {who(people, plan.alternative.lines[0].to.preparer)} would overload them.</p>
+          <p>Assigning {plan.alternative.lines.length === 1 ? plan.alternative.lines[0].work : 'both jobs'} to {who(people, plan.alternative.lines[0].to.preparer)} would overload them.</p>
           <Workloads people={plan.alternative.workloads} />
         </>}
-        <button disabled={busy} onClick={() => {
-          setPlan(undefined);
-          return run(async () => {
-            const result = await api('/rescue-context/rebalance/approve', { ...selection, person: plan.person, fingerprint: plan.fingerprint });
-            return result.changed.length === 1 ? '1 preparation move approved' : `${result.changed.length} preparation moves approved`;
-          });
+        <button disabled={busy} onClick={async () => {
+          setPlan(undefined); setBusy(true);
+          try {
+            await run(async () => {
+              const result = await api('/rescue-context/rebalance/approve', { ...selection, person: plan.person, fingerprint: plan.fingerprint });
+              return result.changed.length === 1 ? '1 preparation move approved' : `${result.changed.length} preparation moves approved`;
+            });
+          } finally { setBusy(false); }
         }}>Approve recommended moves</button>
       </div>)}
   </section>;
@@ -54,11 +56,17 @@ function Rebalance({ selection, people, preparers, run, open }: {
 
 export function RescueContext({ state, week, tick, run, open }: { state: Row; week: string; tick: number; run: Run; open: (id: string) => void }) {
   const [selection, setSelection] = useState<Selection>(), [view, setView] = useState<Row>();
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     let current = true;
     setView(undefined);
+    setLoadFailed(false);
     if (selection) api('/rescue-context?' + new URLSearchParams(selection)).then(value => { if (current) setView(value); })
-      .catch(error => { if (current) run(async () => { throw error; }); });
+      .catch(error => {
+        if (!current) return;
+        setLoadFailed(true);
+        run(async () => { throw error; });
+      });
     return () => { current = false; };
   }, [selection, tick]);
   const clientName = (id: string) => view?.clients.find((c: Row) => c.id === id)?.name;
@@ -78,7 +86,7 @@ export function RescueContext({ state, week, tick, run, open }: { state: Row; we
           <label className="check" key={c.id}><input type="checkbox" name="client" value={c.id} />{c.name}</label>)}
       </fieldset>
     </Form>
-    {!view ? <p role="status">{selection ? 'Reading current context…' : 'Choose clients and a Monday to inspect.'}</p> : <div className="stack">
+    {!view ? <p role="status">{loadFailed ? 'Context could not be loaded.' : selection ? 'Reading current context…' : 'Choose clients and a Monday to inspect.'}</p> : <div className="stack">
       <p><strong>{day(view.weekStart)} to {day(view.weekEnd)}</strong> · {view.clients.map((c: Row) => c.name).join(', ')}</p>
       <p>{view.coverage.ledger}. {view.coverage.estimates}</p>
       {selection && <Rebalance selection={selection} people={state.people} run={run} open={open}
