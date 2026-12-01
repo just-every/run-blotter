@@ -9,6 +9,97 @@ import { fileDownload } from './document-downloads';
 import { documentAuthority } from './permissions';
 import { transactionStatementExists, transactionStatementsSql, unclassifiedStatementSql } from './transaction-source';
 
+const bankEvidence = (actor: Actor) => `SELECT f.id,f.name,r.label request_label FROM b_files f
+  JOIN b_requests r ON r.id=f.request_id AND r.job_id=f.job_id
+  WHERE f.job_id=? AND r.organizer_active=1 AND f.erased_at IS NULL AND f.content_base64 IS NOT NULL
+  AND NOT EXISTS(SELECT 1 FROM b_document_packets p WHERE p.previous_file_id=f.id)
+  AND ${documentAuthority(actor, 'f.id')}`;
+const bankFile = (actor: Actor) => `${bankEvidence(actor)} AND f.id=?`;
+const evidenceLink = (id: string, name: string | null) => name === null ? null : { id, name, href: `/api/blotter/files/${id}` };
+const canPrepareBankReconciliation = (actor: Actor, j: Data) =>
+  actor.channel === 'person' && !actor.readOnly && actor.email === j.preparer_email && j.status === 'open';
+
+async function bankWorkpaper(db: D1Database, actor: Actor, j: Data) {
+  const evidence = bankEvidence(actor);
+  const record = await stmt(db, `SELECT w.*,(${documentAuthority(actor, 'w.statement_file_id')}
+    AND ${documentAuthority(actor, 'w.ledger_file_id')}) can_read,
+    s.name statement_name,l.name ledger_name FROM b_bank_reconciliations w
+    LEFT JOIN (${evidence}) s ON s.id=w.statement_file_id
+    LEFT JOIN (${evidence}) l ON l.id=w.ledger_file_id WHERE w.job_id=?`, j.id, j.id, j.id).first<Data>();
+  if (!record) return null;
+  if (record.erased_at) return { status: 'erased' as const };
+  if (!record.can_read) return { status: 'restricted' as const };
+  const statement = evidenceLink(record.statement_file_id, record.statement_name);
+  const ledger = evidenceLink(record.ledger_file_id, record.ledger_name);
+  const adjustedStatementCents = record.statement_cents - record.outstanding_checks_cents + record.deposits_in_transit_cents;
+  const differenceCents = adjustedStatementCents - record.ledger_cents;
+  return {
+    status: !statement || !ledger ? 'evidence_unavailable' as const : differenceCents ? 'mismatch' as const : 'balanced' as const,
+    statement, ledger,
+    currency: j.currency, statementCents: record.statement_cents, ledgerCents: record.ledger_cents,
+    outstandingChecksCents: record.outstanding_checks_cents, depositsInTransitCents: record.deposits_in_transit_cents,
+    adjustedStatementCents, differenceCents, preparedBy: record.prepared_by, preparedAt: record.prepared_at,
+  };
+}
+
+/** Job detail exposes this workpaper to staff with full job access only. */
+export async function bankReconciliation(db: D1Database, actor: Actor, j: Data) {
+  if (actor.channel !== 'person' || j.access !== 'full') return null;
+  const canPrepare = canPrepareBankReconciliation(actor, j);
+  const [workpaper, files] = await Promise.all([
+    bankWorkpaper(db, actor, j),
+    canPrepare ? rows(db, `${bankEvidence(actor)} ORDER BY r.ordinal,f.uploaded_at,f.id`, j.id) : [],
+  ]);
+  return { workpaper, canPrepare, files };
+}
+
+export async function saveBankReconciliation(db: D1Database, actor: Actor, jobId: string, body: Data) {
+  human(actor); need(actor, 'owner', 'reviewer', 'preparer');
+  const j = await job(db, actor, jobId);
+  insist(actor.email === j.preparer_email && actor.channel === 'person' && !actor.readOnly, 'Only the assigned preparer can save the bank reconciliation', 403);
+  insist(j.status === 'open', 'The job must be open to change its bank reconciliation', 409);
+  insist(body.revision === j.revision, 'The job changed. Refresh and try again.', 409);
+  const statementId = text(body.statementFileId, 'Statement evidence', 100);
+  const ledgerId = text(body.ledgerFileId, 'Ledger evidence', 100);
+  insist(statementId !== ledgerId, 'Choose separate statement and ledger files');
+  const limit = 1_000_000_000_000;
+  const statement = integer(body.statementCents, 'Statement balance in cents', -limit, limit);
+  const ledger = integer(body.ledgerCents, 'Ledger balance in cents', -limit, limit);
+  const checks = integer(body.outstandingChecksCents, 'Outstanding checks in cents', 0, limit);
+  const deposits = integer(body.depositsInTransitCents, 'Deposits in transit in cents', 0, limit);
+  const file = bankFile(actor);
+  const allowed = await stmt(db, `SELECT EXISTS(${file}) AND EXISTS(${file}) allowed`,
+    j.id, statementId, j.id, ledgerId).first<number>('allowed');
+  insist(allowed, 'Choose current, available statement and ledger evidence from this job', 404);
+  await atomic(db, actor, [
+    ...guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND status='open' AND revision=?
+      AND preparer_email=? AND ${visibleJobSql}) AND EXISTS(${file}) AND EXISTS(${file})`,
+      j.id, j.revision, actor.email, ...visibleJobParams(actor), j.id, statementId, j.id, ledgerId),
+    stmt(db, `INSERT INTO b_bank_reconciliations(job_id,statement_file_id,ledger_file_id,statement_cents,ledger_cents,
+      outstanding_checks_cents,deposits_in_transit_cents,prepared_by,prepared_at) VALUES(?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(job_id) DO UPDATE SET statement_file_id=excluded.statement_file_id,ledger_file_id=excluded.ledger_file_id,
+        statement_cents=excluded.statement_cents,ledger_cents=excluded.ledger_cents,
+        outstanding_checks_cents=excluded.outstanding_checks_cents,deposits_in_transit_cents=excluded.deposits_in_transit_cents,
+        prepared_by=excluded.prepared_by,prepared_at=excluded.prepared_at`,
+      j.id, statementId, ledgerId, statement, ledger, checks, deposits, actor.email, now()),
+    stmt(db, 'UPDATE b_jobs SET revision=? WHERE id=?', id(), j.id),
+    audit(db, actor, 'readiness.bank_reconciliation_saved', j.id),
+  ]);
+  return { ok: true };
+}
+
+export async function bankReconciliationReviewGuard(db: D1Database, actor: Actor, j: Data) {
+  const workpaper = await bankWorkpaper(db, actor, j);
+  if (!workpaper) return [];
+  insist(workpaper.status !== 'restricted' && workpaper.status !== 'erased' && workpaper.statement && workpaper.ledger,
+    'Both linked bank reconciliation files must be current and available to sign off', 409);
+  insist(actor.email !== workpaper.preparedBy, 'A different person must review the bank reconciliation', 403);
+  insist(workpaper.differenceCents === 0, 'The bank reconciliation difference must be zero before signing off', 409);
+  // The job revision fences concurrent edits. File erasure and access changes can occur independently.
+  const file = bankFile(actor);
+  return guard(db, `EXISTS(${file}) AND EXISTS(${file})`, j.id, workpaper.statement.id, j.id, workpaper.ledger.id);
+}
+
 const sourceSql = {
   request: `SELECT json_object('label',r.label,'status',r.status,'active',r.organizer_active,'updated',r.updated_at,
     'files',(SELECT json_group_array(json_object('id',id,'erased',erased_at)) FROM

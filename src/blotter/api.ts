@@ -25,7 +25,7 @@ import { recurrenceImports, previewRecurrenceImport, commitRecurrenceImport } fr
 import { billingExportPage } from './billing-read';
 import { createClientOnce } from './client-writes';
 import { createTimeOnce } from './time-writes';
-import { readiness, prepareReadiness, decideReadiness, transactionReadiness, recordTransactionQuestion, decideTransactionQuestion, transactionClientLink, transactionReceipt } from './readiness';
+import { readiness, prepareReadiness, decideReadiness, transactionReadiness, recordTransactionQuestion, decideTransactionQuestion, transactionClientLink, transactionReceipt, saveBankReconciliation } from './readiness';
 import { approveRebalance, previewRebalance, rescueContext } from './rescue-context';
 import { readinessScope } from './readiness-scope';
 import { approveBatch, batchDetail, batches, markMisclassified, previewBatch, reviewList, runBatch, scheduleBatch } from './bulk-messages';
@@ -323,6 +323,7 @@ api.post(`${P}/jobs/:id/readiness/transactions/:question/decide`, as(async(a,c)=
 api.post(`${P}/jobs/:id/readiness/transactions/:question/link`, as((a,c)=>transactionClientLink(db(c),a,param(c),param(c,'question'),runtimeBindings(c.env).AUTH_ORIGIN)));
 api.get(`${P}/jobs/:id/readiness/transactions/receipts/:round`, as((a,c)=>transactionReceipt(db(c),a,param(c),param(c,'round'))));
 api.get(`${P}/jobs/:id/readiness/scope`, as((a,c)=>readinessScope(db(c),a,param(c),c.req.query('planId'))));
+api.post(`${P}/jobs/:id/readiness/bank-reconciliation`, as(async(a,c)=>saveBankReconciliation(db(c),a,param(c),await body(c))));
 api.post(`${P}/jobs/:id/readiness/questions`, as(async(a,c)=>prepareReadiness(db(c),a,param(c),await body(c))));
 api.post(`${P}/jobs/:id/readiness/questions/:question/decide`, as(async(a,c)=>decideReadiness(db(c),a,param(c),param(c,'question'),await body(c))));
 api.get(`${P}/agent/jobs/:id/readiness`, asAgent((a,c)=>readiness(db(c),a,param(c))));

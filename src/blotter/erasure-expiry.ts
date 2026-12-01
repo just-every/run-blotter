@@ -37,6 +37,8 @@ function effects(record: Clocked, at: string, today: string): Effect[] {
     { table: 'b_transaction_rounds', label: 'Transaction answers, reviewer notes and receipt bytes (attribution and hashes stay)', where: `question_id IN (SELECT id FROM b_transaction_questions WHERE job_id=${r} AND erased_at IS NULL)`, set: 'prompt=NULL,answer=NULL,decision_note=NULL,receipt_name=NULL,receipt_mime=NULL,receipt_base64=NULL', action: 'redact' },
     { table: 'b_transaction_questions', label: 'Statement line details and transaction drafts (source reference and amount stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `line_ref=NULL,description=NULL,draft=NULL,decline_note=NULL,erased_at=${lit(at)}`, action: 'redact' },
     { table: 'b_readiness_questions', label: 'Readiness decision notes', where: `job_id=${r} AND (decision_note IS NOT NULL OR resolution IS NOT NULL)`, set: 'decision_note=NULL,resolution=NULL', action: 'redact' },
+    { table: 'b_bank_reconciliations', label: 'Bank reconciliation amounts (evidence references and attribution stay)',
+      where: `job_id=${r} AND erased_at IS NULL`, set: `statement_cents=NULL,ledger_cents=NULL,outstanding_checks_cents=NULL,deposits_in_transit_cents=NULL,erased_at=${lit(at)}`, action: 'redact' },
   ];
   if (record.kind === 'engagement') return [
     { table: 'b_engagements', label: 'Signed letter bytes and signer names (title, signed date and SHA-256 stay)', where: `id=${r} AND erased_at IS NULL`, set: `content_base64=NULL,title='${MARK}',signers='["${MARK}"]',erased_at=${lit(at)}`, action: 'redact' },

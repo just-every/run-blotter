@@ -6,7 +6,7 @@ import { rows, type Data } from './model';
 
 /** Classes that hold client data. A hold may name any of them; the first five are retained and have clocks. */
 export const CLIENT_CLASSES = {
-  signed_work: 'Signed-off work: job, status history, checklist outcomes, accepted documents, reviewer and partner notes, sign-off, consumed organizer originals, readiness decisions and transaction evidence',
+  signed_work: 'Signed-off work: job, status history, checklist outcomes, accepted documents, reviewer and partner notes, sign-off, consumed organizer originals, readiness decisions, transaction evidence and bank reconciliation',
   engagement: 'Signed engagements',
   efile_auth: 'IRS e-file authorizations (SIGN-001)',
   signed_documents: 'Signed documents (SIGN-002)',
@@ -33,7 +33,7 @@ const REGISTRY = new Map<string, TableClass>([
   ...by('structure', 'b_ai_requests', 'b_resolution_cases'),
   ...by('firm', 'b_ai_settings'),
   ...by('billing',...INVOICE_BILLING_TABLES),...by('link',...INVOICE_LINK_TABLES),...by('firm',...INVOICE_FIRM_TABLES),
-  ...by('signed_work', 'b_filing_status', 'b_filing_rejections', 'b_files', 'b_document_chunks', 'b_document_packets', 'b_document_annotations', 'b_deliverables', 'b_deliverable_versions', 'b_job_answers', 'b_job_steps', 'b_transaction_questions', 'b_transaction_rounds'),
+  ...by('signed_work', 'b_filing_status', 'b_filing_rejections', 'b_files', 'b_document_chunks', 'b_document_packets', 'b_document_annotations', 'b_deliverables', 'b_deliverable_versions', 'b_job_answers', 'b_job_steps', 'b_transaction_questions', 'b_transaction_rounds', 'b_bank_reconciliations'),
   ...by('signed_documents','b_signatures','b_signature_signers','b_signature_attestations','b_signature_events','b_signature_deliveries','b_authorizations'),
   ...by('engagement', 'b_engagements','b_engagement_proposals'),
   ...by('efile_auth', 'b_efile_authorizations'),
