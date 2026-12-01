@@ -20,8 +20,6 @@ async function registryBlockers(db: D1Database) {
   return missing.length ? [`Unclassified stores hold or may hold client data: ${missing.join(', ')}. The record class registry fails closed (ERASURE-002).`] : [];
 }
 
-export const PROSPECT_CUSTODY_BLOCKER = 'Agent evidence is retained. Erasure requires a way to redact retained decision evidence atomically.';
-
 export async function prospectPlan(db: D1Database, prospectId: string) {
   const prospect = await stmt(db, `SELECT name,stage_since,erased_at,(${LOST_PROSPECT}) eligible FROM b_prospects WHERE id=?`, prospectId).first<Data>();
   insist(prospect, 'Prospect not found', 404);
@@ -31,7 +29,7 @@ export async function prospectPlan(db: D1Database, prospectId: string) {
   ]);
   if (!prospect.eligible) blockers.push(prospect.erased_at ? 'This prospect was already erased' : 'Only a lost, unconverted prospect can be erased');
   if (holds.length) blockers.push('Legal holds must be released before this prospect can be erased');
-  if (custody) blockers.push(PROSPECT_CUSTODY_BLOCKER);
+  if (custody) blockers.push('Agent evidence is retained. Erasure requires a way to redact retained decision evidence atomically.');
 
   const counts = await Promise.all(list.map(async ({ table, action, label, where }) => ({ table, action, label, count: await count(db, table, where) })));
   const subject = { id: prospectId, name: prospect.name };

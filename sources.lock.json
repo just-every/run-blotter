@@ -1996,7 +1996,7 @@
       "executable": false
     },
     "src/blotter/archive.ts": {
-      "sha256": "f3d3dd6ed00fc7b304c4541b2d6bf59b3b764dbe5abed60d40aca0c16270cfc9",
+      "sha256": "918bfd7cb784919c27f8f9eff39eebc6d9aa9017572df6ffe3605e3373ae4f4d",
       "executable": false
     },
     "src/blotter/authorization-pdf.ts": {
@@ -2072,7 +2072,7 @@
       "executable": false
     },
     "src/blotter/client-retention.ts": {
-      "sha256": "eeab47a6a58ba854c3750d8bea748336e47edfb9397cdae1d16f90b9cd7a6514",
+      "sha256": "75222e51457bee4d3d5082f06afbc149b20eb7f80c8ecc6b05efe156fa8f6b43",
       "executable": false
     },
     "src/blotter/client-writes.ts": {
@@ -2220,7 +2220,7 @@
       "executable": false
     },
     "src/blotter/erasure-plan.ts": {
-      "sha256": "52004fca8eaedabb77f2409c1bd83b8c84b639b510e6c797830a4c001dd66190",
+      "sha256": "d6d73d7e0c1c6560b42e60708142095e350577064776795316d4c4bc668bbdb7",
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
@@ -2232,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "ad90f4ff5da3c8369e4e32f31cf628f0bd709d212192b019ce31cf8f9c846e29",
+      "sha256": "3702f37a7be130f21f1f23f7f0b29b4422d3d60062479dca2d6c72d8035210a6",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -6068,7 +6068,7 @@
       "executable": false
     },
     "tests/blotter/prospect-erasure.test.mjs": {
-      "sha256": "a4c04301a82ebcbdf672862fe4eca36a7514828303fbc95a95a360bb7b1c8a88",
+      "sha256": "c1f6335b72c66dab5c86e0a6666c83515704431453f364bb430abefa74175815",
       "executable": false
     },
     "tests/blotter/rate-worktypes-ui.mjs": {

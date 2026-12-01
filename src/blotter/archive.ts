@@ -39,10 +39,10 @@ export async function restore(db: D1Database, actor: Actor, body: Data) {
   insist(body.confirm === 'RESTORE', 'Type RESTORE to confirm an empty-destination restore');
   let journal = body.journal;
   if (typeof journal === 'string' && journal) {
-    const parts = readArchive(new Response(text(journal, 'Later archive', 64_000_000)).body!);
-    try { journal = (await parts.next()).value; }
-    finally { await parts.return(undefined); }
-    insist(journal?.kind === 'manifest', 'Supply a newer practice archive');
+    const later = readArchive(new Response(text(journal, 'Later archive', 64_000_000)).body!);
+    journal = undefined;
+    for await (const record of later) if (record.kind === 'manifest') journal = record;
+    insist(journal, 'Supply a newer practice archive');
   }
   const laterJournal = restoreJournal(journal), acknowledged = requireAcknowledgement(laterJournal, body.acknowledge);
   const source = text(body.archive, 'Archive', 64_000_000), service = await createPortability({ db, policy });

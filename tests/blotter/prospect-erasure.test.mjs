@@ -139,6 +139,7 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     assert.deepEqual(after.find(p => p.id === other.id), other);
     assert.equal(await (await file(other)).text(), 'Keep private upload');
     assert.equal((await file(lost)).status, 404);
+    await h.json(exportPath + '/download', undefined, h.owner, 404);
     await h.json(path + '/stage', { stageId: 'ps-inquiry' }, h.owner, 409);
     await h.json(path + '/win', {}, h.owner, 409);
     await approve(allowed, h.owner, 409);

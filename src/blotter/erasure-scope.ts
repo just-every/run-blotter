@@ -36,7 +36,7 @@ export function prospectSteps(prospectId: string, at: string): Step[] {
     { cls: 'link', table: 'b_document_grants', action: 'delete', label: 'Document grants', where: `file_key IN ${fileKeys}` },
     { cls: 'link', table: 'b_document_access', action: 'delete', label: 'Document access entries', where: `file_key IN ${fileKeys}` },
     { cls: 'link', table: 'b_sensitive_grants', action: 'cascade', label: 'Sensitive document grants', where: `file_key IN ${fileKeys}` },
-    { cls: 'link', table: 'b_sensitive_documents', action: 'delete', label: 'Document classifications and their grants', where: `file_key IN ${fileKeys}` },
+    { cls: 'link', table: 'b_sensitive_documents', action: 'delete', label: 'Document classifications', where: `file_key IN ${fileKeys}` },
     { cls: 'prospect', table: 'b_prospect_files', action: 'delete', label: 'Intake uploads (files and metadata)', where: `prospect_id=${p}` },
     { cls: 'prospect', table: 'b_prospects', action: 'redact', label: 'Prospect identity, contacts, answers and consent',
       where: `id=${p} AND erased_at IS NULL`,

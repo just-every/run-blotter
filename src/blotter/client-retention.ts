@@ -20,7 +20,7 @@ export const directProspectHoldSql = "SELECT 1 FROM b_prospect_holds WHERE prosp
 const firmProspectHold = "kind='hold' AND released_at IS NULL AND scope='class' AND client_id IS NULL AND class='prospect'";
 export const prospectHoldSql = `${directProspectHoldSql} UNION ALL SELECT 1 FROM b_retention_marks WHERE ${firmProspectHold}`;
 export const prospectHolds = (db: D1Database, prospectId: string) =>
-  rows(db, `SELECT id,'prospect' scope,prospect_id target_id,NULL class,'hold' kind,owner,review_date,reason,placed_by FROM b_prospect_holds
+  rows(db, `SELECT id AS id,'prospect' scope,prospect_id target_id,NULL class,'hold' kind,owner,review_date,reason,placed_by FROM b_prospect_holds
     WHERE prospect_id=? AND released_at IS NULL
     UNION ALL SELECT id,scope,target_id,class,kind,owner,review_date,reason,placed_by FROM b_retention_marks WHERE ${firmProspectHold}
     ORDER BY scope,id`, prospectId);
@@ -85,7 +85,7 @@ export async function retentionState(db: D1Database, actor: Actor, clientId: str
 export async function firmHolds(db: D1Database, actor: Actor) {
   human(actor); need(actor, 'owner');
   const today = await firmToday(db);
-  return { today, holds: (await rows(db, `SELECT m.id,m.client_id,c.name client_name,m.scope,m.target_id,m.class,m.owner,m.review_date,m.reason,m.placed_by,m.placed_at
+  return { today, holds: (await rows(db, `SELECT m.id AS id,m.client_id,c.name client_name,m.scope,m.target_id,m.class,m.owner,m.review_date AS review_date,m.reason,m.placed_by,m.placed_at
     FROM b_retention_marks m LEFT JOIN b_clients c ON c.id=m.client_id WHERE m.kind='hold' AND m.released_at IS NULL
     UNION ALL
     SELECT h.id,NULL,p.name,'prospect',h.prospect_id,NULL,h.owner,h.review_date,h.reason,h.placed_by,h.placed_at
