@@ -66,7 +66,7 @@ export function addYears(day: string, years: number) {
 }
 const latest = (days: (string | null | undefined)[]) => days.filter((d): d is string => !!d).sort().at(-1) ?? null;
 
-export type Clocked = { jobId?:string; kind: 'job' | 'engagement' | 'export' | 'invoice' | 'signature'; id: string; cls: RetainedClass; clientIds: string[]; label: string; clock: string; years: number; expiry: string };
+export type Clocked = { jobId?:string; familyCompletedAt?:string; kind: 'job' | 'engagement' | 'export' | 'invoice' | 'signature'; id: string; cls: RetainedClass; clientIds: string[]; label: string; clock: string; years: number; expiry: string };
 
 /** Every retained record with its computed clock and expiry. Records past their date are listed by the expiry module, never erased here. */
 export async function clocks(db: D1Database): Promise<Clocked[]> {

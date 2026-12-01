@@ -2,9 +2,8 @@
 import { revenueAccounting } from './revenue-accounting';
 import { retainerDefinition } from './invoices-retainers';
 import { signedSource } from './onboarding';
-import { revenueWork } from './billing';
 import { revenueCollections } from './invoices-collections';
-import { invoiceAuthority, principalHuman } from './invoices-sources';
+import { currentEntitlementSql, invoiceAuthority, principalHuman, revenueWork } from './invoices-sources';
 import { digest, insist, rows, stmt, text, type Actor, type Data } from './model';
 
 // The same snapshot predicate is checked again in the decision batch.
@@ -16,7 +15,7 @@ export const revenueStampSql = `WITH target AS (SELECT ? id) SELECT json_array(
  (SELECT json_group_array(json_array(id,revision,status)) FROM (SELECT p.* FROM b_onboarding_plans p,target WHERE p.client_id=target.id ORDER BY p.id)),
  (SELECT json_group_array(json_array(id,revision,status)) FROM (SELECT r.* FROM b_invoice_retainers r,target WHERE r.client_id=target.id ORDER BY r.id)),
  (SELECT revision FROM b_invoice_settings WHERE id=1),
- (SELECT json_group_array(json_array(id,amount_cents,source_key)) FROM (SELECT e.* FROM b_invoice_entitlements e,target WHERE e.client_id=target.id ORDER BY e.id)),
+ (SELECT json_group_array(json_array(id,amount_cents,source_key)) FROM (SELECT e.* FROM b_invoice_entitlements e,target WHERE e.client_id=target.id AND ${currentEntitlementSql} ORDER BY e.id)),
  (SELECT json_group_array(json_array(id,amount_cents)) FROM (SELECT w.* FROM b_invoice_writeoffs w JOIN b_invoices i ON i.id=w.invoice_id,target WHERE i.client_id=target.id ORDER BY w.id)),
  (SELECT json_group_array(json_array(id,amount_cents)) FROM (SELECT c.* FROM b_invoice_credits c,target WHERE c.client_id=target.id ORDER BY c.id)),
  (SELECT json_group_array(json_array(id,invoice_id,amount_cents)) FROM (SELECT u.* FROM b_invoice_credit_uses u JOIN b_invoices i ON i.id=u.invoice_id,target WHERE i.client_id=target.id ORDER BY u.id)),
