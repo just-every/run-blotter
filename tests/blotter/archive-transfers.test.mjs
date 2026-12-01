@@ -16,7 +16,8 @@ test('ARCHIVE-002 / BASE-001: interrupted multi-year native export and restore p
  try{
   await h.json('/team',{email:'reviewer@example.test',name:'Rae Reviewer',role:'reviewer'},h.owner);
   await h.json('/team/invite',{email:'reviewer@example.test'},h.owner);const reviewer=await h.login('reviewer@example.test');
-  const c=await h.json('/clients',{name:'Cedar & River LLC',contactName:'Alex Rivera',contactEmail:'alex@example.test'},h.owner);
+  await h.json('/clients/fields',{key:'returns_route',label:'Returns route',type:'choice',choices:['Maine consolidation','Vendor direct'],required:true},h.owner);
+  const c=await h.json('/clients',{name:'Cedar & River LLC',contactName:'Alex Rivera',contactEmail:'alex@example.test',fields:{returns_route:'Maine consolidation'}},h.owner);
   const t=await h.json('/templates',{name:'Monthly close',recurrence:'monthly',steps:'Reconcile cash\nReviewer exceptions',requests:'Bank statement\nLoan support',feeCents:12500,currency:'USD'},h.owner);
   const jobs=[];
   for(let year=2023;year<=2026;year++){
@@ -64,8 +65,21 @@ test('ARCHIVE-002 / BASE-001: interrupted multi-year native export and restore p
   assert.ok(!archive.includes(keys.key)&&!archive.includes(portalToken));
   assert.ok(manifest.excludedTables.includes('b_portal_links')&&manifest.excludedTables.includes('b_agent_keys'));
   assert.ok((await h.json(`/portability/exports/${started.id}/inventory`,undefined,h.owner)).tables.some(t=>t.name==='b_clients'&&t.count===1));
+  await h.db.prepare('DELETE FROM b_access_stepups').run();
+  const inventoryPath=`/portability/exports/${started.id}/inventory`;
+  const clientsPath=`/portability/exports/${started.id}/download?table=b_clients`;
+  for(const path of [inventoryPath,clientsPath]){
+   assert.equal((await h.json(path,undefined,h.owner,403)).mfa,'step-up');
+   await h.stepUp(reviewer);
+   await h.json(path,undefined,reviewer,403);
+  }
   const selected=await(await h.request(`/api/blotter/portability/exports/${started.id}/download?table=b_clients`,undefined,h.owner)).text();
   assert.deepEqual(records(selected).slice(1).map(c=>c.id),[c.id]);assert.equal(records(selected)[0].restorable,false);
+  assert.deepEqual(JSON.parse(records(selected)[1].fields),{returns_route:'Maine consolidation'});
+  const definitions=await(await h.request(`/api/blotter/portability/exports/${started.id}/download?table=b_client_fields`,undefined,h.owner)).text();
+  const [,definition]=records(definitions);
+  assert.equal(definition.key,'returns_route');
+  assert.deepEqual(JSON.parse(definition.choices),['Maine consolidation','Vendor direct']);
   await h.json(`/portability/exports/${started.id}/download?table=oa_sessions`,undefined,h.owner,404);
   target=await harness();
   await target.json('/portability/imports',{manifest,confirm:'NO'},target.owner,400);
@@ -80,6 +94,8 @@ test('ARCHIVE-002 / BASE-001: interrupted multi-year native export and restore p
   for(const part of parts.filter(p=>p.kind==='part'&&p.index!==first.index))await target.json(`/portability/imports/${restored.id}/parts`,{part},target.owner);
   assert.equal((await target.json(`/portability/imports/${restored.id}/finalize`,{archiveHash:closing.archiveHash,contentHash:closing.contentHash,acknowledge: 'erasure history unverified: supply your latest erasure journal'},target.owner)).phase,'complete');
   const rt=await exportAll(target);assert.deepEqual(rowsOf(rt.archive),rowsOf(archive),'Every product record, count, relationship, currency amount and permission survives; new archive action attribution is checked separately');
+  const restoredSegment=await target.json('/clients/segment?field=returns_route&value=Maine+consolidation',undefined,target.owner);
+  assert.deepEqual(restoredSegment.map(c=>c.name),['Cedar & River LLC']);
   assert.ok((await target.json('/team',undefined,target.owner)).audit.some(a=>a.action==='archive.restored'&&a.actor==='owner@example.test'&&a.object_id===restored.id));
   assert.equal(await(await target.request('/api/blotter/files/'+jobs.latestFile,undefined,target.owner)).text(),Buffer.from(file.contentBase64,'base64').toString());
   assert.equal(await(await target.request(`/api/blotter/exports/${billed.id}/csv`,undefined,target.owner)).text(),csv);

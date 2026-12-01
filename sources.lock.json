@@ -176,7 +176,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "8f045013cedca5e050db969f78f22f889228358de97030fd2b59711d3d66851c",
+      "sha256": "2bffb60a147e1c98cd14595bbfd660ecb9b4a393215bb3a839b8e215506d325d",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -224,7 +224,7 @@
       "executable": false
     },
     "examples/saltmarsh-outdoor/README.md": {
-      "sha256": "e1f696a4668e4eac078d0c708a02d10213ba1cd2a4291e5fbb139a75f853310a",
+      "sha256": "8934784e4bab4fe4f1537c8a47e879fed7c691a22ba18ccd531734a7cc22400f",
       "executable": false
     },
     "fixtures/client-list.csv": {
@@ -5400,7 +5400,7 @@
       "executable": false
     },
     "src/ui/archive-transfers.tsx": {
-      "sha256": "05e6d46d5f2aa71c4d898919a39e72d5f0a32b2982584a4e89f4fd5e7485cf70",
+      "sha256": "8ae48edef75eaa2e65a8a821c1810aba36c040a0a5de99e88c909fe259ae02ea",
       "executable": false
     },
     "src/ui/authorization-prepare.tsx": {
@@ -5460,7 +5460,7 @@
       "executable": false
     },
     "src/ui/common.tsx": {
-      "sha256": "92e7b00949e5a2b1dcad5357ccfa61e86ccc6d6cb31e10bf13a1ddc86380468b",
+      "sha256": "7a18e850f8782cba183ee05869e43c7a7f461f55a93b0d80d8b16155bbf26346",
       "executable": false
     },
     "src/ui/coverage.tsx": {
@@ -5804,7 +5804,7 @@
       "executable": false
     },
     "tests/blotter/archive-transfers.test.mjs": {
-      "sha256": "bcf44b158b48fbb782446f9f2bc14bbbc61a3b7aeaacacf5bbbe190128c3fb75",
+      "sha256": "6eabed1159ac46273097ccd13eb5a209379734f7afecb75ab2d2bacd635ced1b",
       "executable": false
     },
     "tests/blotter/automation-fixture.mjs": {

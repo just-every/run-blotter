@@ -4,9 +4,9 @@ A complete practice archive carries native business data and original file bytes
 
 ## Make a complete backup
 
-As the principal, open **Team & safety → Practice archives → Create practice archive**. Confirm your second factor when prompted. When the export finishes, choose **Download complete archive**. If you leave while it builds, come back and choose **Resume export**. Store the resulting `.rer` file in a private backup location. It contains customer records and documents.
+As the principal, open **Team & safety → Client and document permissions → Confirm sensitive access** and enter an authenticator or recovery code. Then choose **Practice archives → Create practice archive**. When it finishes, choose **Download complete archive**. If you leave while it builds, confirm sensitive access again if needed and choose **Resume export**. Store the resulting `.rer` file in a private backup location. It contains customer records and documents.
 
-Under a completed export, **Records to export separately → Download selected records as NDJSON** gives you a machine-readable extract. For custom fields, download both **client fields** (definitions) and **clients** (values in the `fields` JSON column). Join the field keys to the definitions when using the extracts outside Blotter. Use the complete archive to restore.
+Under a completed export, select **Choose records to export**, pick a table in **Records to export separately**, and choose **Download selected records as NDJSON**. Confirm your second factor if prompted. For custom fields, download both **client fields** (definitions) and **clients** (values in the `fields` JSON column). The first line of each file describes the selection. Join the field keys to the definitions when using the extracts outside Blotter. Use the complete archive to restore.
 
 The complete archive includes client data, field definitions and values, templates, jobs, originals, financial records, audit history, practice settings, product staff records and client grants. Keep these alongside it:
 

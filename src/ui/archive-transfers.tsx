@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, Field, Form, type Row, type Run, ExportLink } from './common';
+import { api, confirmExport, Field, Form, type Row, type Run, ExportLink } from './common';
 import { archiveFile } from './archive-transfer-file';
 
 const UNVERIFIED = 'erasure history unverified: supply your latest erasure journal';
@@ -55,7 +55,33 @@ export function ArchiveTransfers({ run, tick }: { run: Run; tick: number }) {
 }
 
 function SelectiveArchive({ id }: { id: string }) {
-  const [inventory,setInventory]=useState<Row>(), [table,setTable]=useState('b_clients'), [error,setError]=useState('');
-  useEffect(()=>{api(`/portability/exports/${id}/inventory`).then(setInventory).catch(e=>setError(e.message));},[id]);
-  return <>{error && <p className="error" role="alert">{error}</p>}{inventory && <><Field label="Records to export separately" name={`selection-${id}`}><select value={table} onChange={e=>setTable(e.target.value)}>{inventory.tables.map((t:Row)=><option value={t.name} key={t.name}>{t.name.replace(/^b_/,'').replaceAll('_',' ')} · {t.count} records</option>)}</select></Field><p><ExportLink href={`/api/blotter/portability/exports/${id}/download?table=${encodeURIComponent(table)}`}>Download selected records as NDJSON</ExportLink> · for analysis; use the complete archive to restore</p></>}</>;
+  const [inventory, setInventory] = useState<Row>(), [table, setTable] = useState('b_clients');
+  const [error, setError] = useState(''), [loading, setLoading] = useState(false);
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    const get = () => api(`/portability/exports/${id}/inventory`);
+    try {
+      const result = await get().catch(async (e: Error & { mfa?: string }) => {
+        if (e.mfa !== 'step-up') throw e;
+        if (await confirmExport()) return get();
+      });
+      if (result) setInventory(result);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <>
+    {error && <p className="error" role="alert">{error}</p>}
+    {inventory ? <>
+      <Field label="Records to export separately" name={`selection-${id}`}>
+        <select value={table} onChange={e => setTable(e.target.value)}>
+          {inventory.tables.map((t: Row) => <option value={t.name} key={t.name}>{t.name.replace(/^b_/, '').replaceAll('_', ' ')} · {t.count} records</option>)}
+        </select>
+      </Field>
+      <p><ExportLink href={`/api/blotter/portability/exports/${id}/download?table=${encodeURIComponent(table)}`}>Download selected records as NDJSON</ExportLink> · for analysis; use the complete archive to restore</p>
+    </> : <button className="quiet" disabled={loading} onClick={load}>Choose records to export</button>}
+  </>;
 }
