@@ -47,6 +47,7 @@ const productReaders = new Set([
   'service-agents.test.mjs',
   'signatures.test.mjs',
   'sms-consent.test.mjs',
+  'timers.test.mjs',
   'us.test.mjs',
   'vault.test.mjs',
   'work-bulk.test.mjs',

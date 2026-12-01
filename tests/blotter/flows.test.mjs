@@ -6,7 +6,7 @@ import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signW
 import { harness } from './harness.mjs';
 import { mobileTaskJourney } from './mobile-ui.mjs';
 
-let h, reviewer, preparer, client, template, job, nextJob, csv, oldArchive, newArchive, erasedFile, keptFile;
+let h, reviewer, preparer, client, template, start, job, nextJob, csv, oldArchive, newArchive, erasedFile, keptFile;
 const b64 = text => Buffer.from(text).toString('base64');
 const portalToken = mail => (mail.text ?? mail.html).match(/\/portal\/(up_[0-9a-f]{64})/)?.[1];
 
@@ -20,6 +20,9 @@ before(async () => {
   preparer = await h.login('preparer@example.test');
   client = await h.json('/clients', { name: 'Harbour Lane Cafe Pty Ltd', abn: '10 000 000 001', contactName: 'Mia Chen', contactEmail: 'mia@harbourlane.example' }, h.owner);
   template = await h.json('/templates', { name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS', requests: 'Bank statements\nSales invoices', feeCents: 33000 }, h.owner);
+  // The reviewer starts the shared Harbour Lane job here, so each BASE-001 journey can run on its own.
+  start = { clientId: client.id, templateId: template.id, periodStart: '2026-07-01', dueDate: '2026-10-28', dueNote: 'ATO lodgement program', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' };
+  job = await h.json('/jobs', start, reviewer);
 });
 after(async () => { await h?.close(); });
 
@@ -36,10 +39,8 @@ test('BASE-001 / sessions, roles and origin checks guard every handler', async (
 });
 
 test('BASE-001 / a job starts from a template and is visible only to its people', async () => {
-  const start = { clientId: client.id, templateId: template.id, periodStart: '2026-07-01', dueDate: '2026-10-28', dueNote: 'ATO lodgement program', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' };
   await h.json('/jobs', { ...start, reviewerEmail: 'preparer@example.test' }, h.owner, 400);
   await h.json('/jobs', { ...start, dueDate: '2026-02-30' }, h.owner, 400);
-  job = await h.json('/jobs', start, reviewer);
   assert.equal(job.period_label, 'Jul–Sep 2026');
   assert.equal(job.fee_cents, 33000);
   await h.json('/jobs', start, h.owner, 409);
@@ -54,7 +55,7 @@ test('BASE-001 / a job starts from a template and is visible only to its people'
   assert.deepEqual(detail.requests.map(r => r.status), ['requested', 'requested']);
 });
 
-test('BASE-001 / a reminder mails a single-use-generation upload link; the client uploads; staff accept', async () => {
+test('BASE-001 / a reminder mails a single-use-generation upload link; the client uploads; staff accept; the assigned reviewer signs off, the preparer cannot, and sign-off closes the upload link', async () => {
   const first = await h.json(`/jobs/${job.id}/reminders`, { message: 'Thanks!' }, preparer);
   const sent = h.mails.at(-1);
   assert.deepEqual(sent.to, ['mia@harbourlane.example']);
@@ -81,17 +82,15 @@ test('BASE-001 / a reminder mails a single-use-generation upload link; the clien
   await h.json(`/jobs/${job.id}/submit`, { revision: detail.job.revision }, preparer, 409);
   for (const r of detail.requests) await h.json(`/requests/${r.id}/decide`, { decision: 'accept' }, preparer);
   for (const s of detail.steps) await h.json(`/jobs/${job.id}/steps`, { ordinal: s.ordinal, done: true }, preparer);
-});
-
-test('BASE-001 / the assigned reviewer signs off; the preparer cannot; sign-off closes the upload link', async () => {
-  let detail = await h.json('/jobs/' + job.id, undefined, preparer);
-  detail = await h.json(`/jobs/${job.id}/submit`, { revision: detail.job.revision }, preparer);
-  assert.equal(detail.job.status, 'review');
-  await h.json(`/jobs/${job.id}/review`, { revision: detail.job.revision, decision: 'signoff', note: 'Self' }, preparer, 403);
-  await h.json(`/jobs/${job.id}/review`, { revision: detail.job.revision, decision: 'signoff' }, reviewer, 400);
-  detail = await h.json(`/jobs/${job.id}/review`, { revision: detail.job.revision, decision: 'signoff', note: 'Reconciled to bank; GST coding checked' }, reviewer);
-  assert.equal(detail.job.status, 'signed_off');
-  assert.equal(detail.job.signed_off_by, 'reviewer@example.test');
+  // Sign-off: only the assigned reviewer, with a note.
+  let review = await h.json('/jobs/' + job.id, undefined, preparer);
+  review = await h.json(`/jobs/${job.id}/submit`, { revision: review.job.revision }, preparer);
+  assert.equal(review.job.status, 'review');
+  await h.json(`/jobs/${job.id}/review`, { revision: review.job.revision, decision: 'signoff', note: 'Self' }, preparer, 403);
+  await h.json(`/jobs/${job.id}/review`, { revision: review.job.revision, decision: 'signoff' }, reviewer, 400);
+  review = await h.json(`/jobs/${job.id}/review`, { revision: review.job.revision, decision: 'signoff', note: 'Reconciled to bank; GST coding checked' }, reviewer);
+  assert.equal(review.job.status, 'signed_off');
+  assert.equal(review.job.signed_off_by, 'reviewer@example.test');
   assert.equal((await h.request('/api/blotter/portal/' + portalToken(h.mails.findLast(portalToken)))).status, 404);
   await h.json(`/jobs/${job.id}/steps`, { ordinal: 1, done: false }, h.owner, 409);
 });

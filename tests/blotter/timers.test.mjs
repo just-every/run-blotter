@@ -1,6 +1,5 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { team } from './erasure-fixture.mjs';
 import { harness } from './harness.mjs';
 import { mobileTimeJourney } from './mobile-ui.mjs';
 
@@ -8,7 +7,12 @@ import { mobileTimeJourney } from './mobile-ui.mjs';
 let h, reviewer, preparer, template;
 before(async () => {
   h = await harness();
-  ({ reviewer, preparer } = await team(h));
+  for (const [email, name, role] of [['reviewer@example.test', 'Riley Reviewer', 'reviewer'], ['preparer@example.test', 'Pat Preparer', 'preparer']]) {
+    await h.json('/team', { email, name, role }, h.owner);
+    await h.json('/team/invite', { email }, h.owner);
+  }
+  reviewer = await h.login('reviewer@example.test');
+  preparer = await h.login('preparer@example.test');
   await h.json('/clients/fields', { key: 'service_tier', label: 'Service tier', type: 'choice', choices: 'Essentials, Plus, Premier', required: true }, h.owner);
   await h.json('/team/rates', { scope: 'staff', email: 'preparer@example.test', rateCents: 13000, effectiveFrom: '2000-01-01' }, h.owner);
   template = await h.json('/templates', {
