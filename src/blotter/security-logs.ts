@@ -2,6 +2,7 @@
 import { atomic, guard, id, insist, need, stmt, type Actor, type Data } from './model';
 import { freshAccess } from './permissions';
 import { csvCell } from './export-csv';
+import { spreadsheetCell } from './csv';
 
 const COVERAGE = 'Recorded successful document downloads only: staff, contact portal and document bearer. Not a complete access history; excludes sign-ins, other reads, failed attempts and activity before recording began. Bearers do not verify a person.';
 function boundary(value: unknown, label: string) {

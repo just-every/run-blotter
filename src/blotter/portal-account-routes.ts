@@ -5,7 +5,7 @@ import type { Context, Hono } from 'hono';
 import type { Bindings } from '../auth.server';
 import type { Actor, Data } from './model';
 import { invitePortal, portalAccess, readPortalPolicy, resetPortalFactor, revokePortal, setPortalPolicy } from './portal-accounts';
-import { brandingLogo, portalBranding, setPortalBranding } from './portal-branding';
+import { brandingLogo, portalBranding, setPortalBranding, readPortalBranding } from './portal-branding';
 import { acceptInstallmentPlan } from './portal-billing';
 import { clientBilling, clientBillPdf, clientEntity, clientFile, clientSignedPdf, savePreferences } from './portal-home';
 import { appendPortalPacket, cancelPortalPacket, completePortalPacket, portalPacketList, portalPacketStatus, startPortalPacket } from './portal-packet-uploads';
@@ -23,6 +23,7 @@ export function portalAccountRoutes(api: Hono<{ Bindings: Bindings }>, { as, bod
   api.post(`${P}/portal-accounts/:id/reset`, as(async (a, c) => resetPortalFactor(db(c), a, param(c), await body(c))));
   api.get(`${P}/portal-policy`, as((a, c) => readPortalPolicy(db(c), a)));
   api.post(`${P}/portal-policy`, as(async (a, c) => setPortalPolicy(db(c), a, await body(c))));
+  api.get(`${P}/portal-branding`, as((a, c) => readPortalBranding(db(c), a)));
   api.post(`${P}/portal-branding`, as(async (a, c) => setPortalBranding(db(c), a, await body(c))));
   // The sign-in page reads only the firm's public presentation before any session.
   api.get(`${P}/client/branding`, async c => { sameSite(c.req.raw, c.env); return c.json(await portalBranding(db(c))); });

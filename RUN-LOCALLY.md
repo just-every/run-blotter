@@ -77,6 +77,48 @@ with exit 3 and a message naming the field.
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
 
+### Recover a pinned runtime download
+
+If the direct download fails but you have npm with registry access, use npm to
+make the exact versions in `package.json` available for the launch. From the
+checkout root in a POSIX shell:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$PATH"
+npm exec --yes --package=node@22.20.0 -- rer dev
+```
+
+This retries the whole launch, including any interrupted setup. Use the same
+PATH for pnpm and replace `dev` with `verify` to run the checks with that
+runtime. The installs leave system Node and pnpm alone.
+
+### Launch in a container without a child reaper
+
+On Linux, if rer reports `Your application is running locally failed (Error)`
+after building, migrating and claiming the local owner, check the private
+`launch.log` under `~/.rer/servers/launches/` for the setup steps and failure.
+In a container whose PID 1 leaves orphaned child processes as zombies, rer
+can report this error while stopping the temporary setup server. Retry under
+a child reaper. For an existing container with Python 3.9 or later:
+
+```sh
+python3 scripts/run-with-child-reaper.py rer dev --detach
+```
+
+If you used the Node recovery above, combine the two:
+
+```sh
+npm exec --yes --package=node@22.20.0 -- python3 scripts/run-with-child-reaper.py rer dev --detach
+```
+
+Rer resumes setup with the saved owner and database. Open the private
+`RER_OPEN` link after `RER_READY`, and stop the server with `rer dev --stop`.
+If stopping reports an error after the health URL has stopped responding,
+repeat `rer dev --stop` to clear a stale server entry.
+You can wrap `rer verify` the same way if its local process cleanup hits this issue.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable

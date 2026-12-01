@@ -765,6 +765,12 @@
     },
     {
       "binding": "DB",
+      "name": "0124_portal_upload_note.sql",
+      "sha256": "858daaf6eba32ff14cdc0bc5e339b61188083ecd94cc266ff1928fc08c3e912f",
+      "sql": "-- Optional business instructions shown on secure upload links.\nALTER TABLE b_portal_branding ADD COLUMN upload_note TEXT NOT NULL DEFAULT '';\n"
+    },
+    {
+      "binding": "DB",
       "name": "0124_prospect_consultations.sql",
       "sha256": "3e665764a76055a7eb0d80ea255e5f191f5f758b9132f3ca79787f81f431a38a",
       "sql": "-- The firm publishes one native consultation schedule. Bookings are the\n-- calendar commitments and link to the client through the original prospect.\nCREATE TABLE b_consultation_slots(\n id TEXT PRIMARY KEY, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL CHECK(ends_at>starts_at),\n time_zone TEXT NOT NULL, published_by TEXT NOT NULL, published_at TEXT NOT NULL,\n withdrawn_at TEXT\n);\nCREATE INDEX b_consultation_slots_start ON b_consultation_slots(starts_at) WHERE withdrawn_at IS NULL;\n\nCREATE TABLE b_prospect_consultations(\n prospect_id TEXT PRIMARY KEY REFERENCES b_prospects(id),\n slot_id TEXT NOT NULL UNIQUE REFERENCES b_consultation_slots(id),\n booked_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0)\n);\n\n-- Private link credentials are installation-local and excluded from archives.\nCREATE TABLE b_prospect_consultation_links(\n prospect_id TEXT PRIMARY KEY REFERENCES b_prospects(id),\n digest TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL\n);\n"

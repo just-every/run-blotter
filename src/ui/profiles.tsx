@@ -18,7 +18,7 @@ export const profileBody = (data: Row) => ({
 });
 export const describe = (client: Row, fields: Row[]) => {
   const values = JSON.parse(client.fields ?? '{}'), tags: string[] = JSON.parse(client.tags ?? '[]');
-  return [...fields.filter(f => values[f.key]).map(f => `${f.label}: ${values[f.key]}`), ...tags.map(t => '#' + t)].join(' · ');
+  return [...fields.filter(f => Object.hasOwn(values, f.key) && values[f.key]).map(f => `${f.label}: ${values[f.key]}`), ...tags.map(t => '#' + t)].join(' · ');
 };
 
 export function FieldsPanel({ state, run }: { state: Row; run: Run }) {
@@ -76,6 +76,7 @@ export function SegmentPanel({ state, run, segment, setSegment }: { state: Row; 
     {segment && <>
       <p>{segment.length} {segment.length === 1 ? 'client' : 'clients'} in this segment: {segment.map(c => c.name).join(', ')}. They are preselected under <strong>Schedule work in bulk</strong>. <button className="quiet" onClick={() => setSegment(undefined)}>Clear</button></p>
       <p><ExportLink href={'/api/blotter/clients/profiles.csv?' + query}>Download this segment CSV</ExportLink></p>
+      {state.actor.role === 'owner' && <p><ExportLink href={'/api/blotter/clients/segment.csv?' + query}>Download segment CSV</ExportLink></p>}
       {segment.length > 0 && state.fields.length > 0 && <details><summary>Change a field for this segment</summary>
         <Form label="Preview change" submit={async data => run(async () => {
           // A blank input leaves that client out of the change.

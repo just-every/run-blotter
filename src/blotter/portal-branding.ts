@@ -7,14 +7,24 @@ const MAX_LOGO = 262_144;
 const kindOf = (bytes: Uint8Array) => bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? 'image/png'
   : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg' : null;
 
-export type PortalBranding = { logo: string | null; accent: string | null; displayName: string | null; welcomeMessage: string | null };
+export type PortalBranding = { logo: string | null; accent: string | null; displayName: string | null; welcomeMessage: string | null; name: string | null; uploadNote?: string };
 
-export async function portalBranding(db: D1Database): Promise<PortalBranding> {
-  const b = await stmt(db, 'SELECT logo_sha256,accent,display_name,welcome_message FROM b_portal_branding WHERE id=1').first<Data>();
+export async function portalBranding(db: D1Database, includeUploadNote = false): Promise<PortalBranding> {
+  const [b, firm] = await Promise.all([
+    stmt(db, `SELECT logo_sha256,accent,display_name,welcome_message${includeUploadNote ? ',upload_note' : ''} FROM b_portal_branding WHERE id=1`).first<Data>(),
+    stmt(db, 'SELECT name FROM b_firm WHERE id=1').first<{ name: string }>(),
+  ]);
   return {
+    name: firm?.name || null,
+    ...(includeUploadNote ? { uploadNote: String(b?.upload_note ?? '') } : {}),
     logo: b?.logo_sha256 ? `/api/blotter/client/branding/logo?v=${String(b.logo_sha256).slice(0, 16)}` : null,
     accent: b?.accent ?? null, displayName: b?.display_name ?? null, welcomeMessage: b?.welcome_message ?? null,
   };
+}
+
+export async function readPortalBranding(db: D1Database, actor: Actor) {
+  human(actor); need(actor, 'owner');
+  return portalBranding(db, true);
 }
 
 export async function setPortalBranding(db: D1Database, actor: Actor, body: Data) {
@@ -23,6 +33,7 @@ export async function setPortalBranding(db: D1Database, actor: Actor, body: Data
   insist(accent === null || /^#[0-9a-f]{6}$/.test(accent), 'Choose the accent colour as #rrggbb');
   const displayName = optional(body.displayName, 'Public display name', 80) || null;
   const welcomeMessage = optional(body.welcomeMessage, 'Welcome message', 280) || null;
+  const uploadNote = optional(body.uploadNote, 'Upload instructions', 500);
   const logoChanged = body.removeLogo === true || !!body.logo;
   let logo: { base64: string | null; mime: string | null; sha256: string | null } = { base64: null, mime: null, sha256: null };
   if (body.removeLogo !== true && body.logo) {
@@ -36,17 +47,19 @@ export async function setPortalBranding(db: D1Database, actor: Actor, body: Data
     ...(body.accent !== undefined ? ['accent'] : []),
     ...(body.displayName !== undefined ? ['display_name'] : []),
     ...(body.welcomeMessage !== undefined ? ['welcome_message'] : []),
+    ...(body.uploadNote !== undefined ? ['upload_note'] : []),
   ];
-  await atomic(db, actor, [stmt(db, `INSERT INTO b_portal_branding(id,logo_base64,logo_mime,logo_sha256,accent,display_name,welcome_message,set_by,set_at) VALUES(1,?,?,?,?,?,?,?,?)
+  await atomic(db, actor, [stmt(db, `INSERT INTO b_portal_branding(id,logo_base64,logo_mime,logo_sha256,accent,display_name,welcome_message,upload_note,set_by,set_at) VALUES(1,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET ${columns.map(column => `${column}=excluded.${column}`).join(',')}`,
-    logo.base64, logo.mime, logo.sha256, accent, displayName, welcomeMessage, actor.email, now()),
+    logo.base64, logo.mime, logo.sha256, accent, displayName, welcomeMessage, uploadNote, actor.email, now()),
     audit(db, actor, 'portal.branding_set', 'portal-branding', [
       `logo ${logoChanged ? logo.sha256?.slice(0, 12) ?? 'none' : 'kept'}`,
       `accent ${body.accent === undefined ? 'kept' : accent ?? 'none'}`,
       `display name ${body.displayName === undefined ? 'kept' : displayName ? 'set' : 'cleared'}`,
       `welcome message ${body.welcomeMessage === undefined ? 'kept' : welcomeMessage ? 'set' : 'cleared'}`,
+      `upload instructions ${body.uploadNote === undefined ? 'kept' : uploadNote ? 'set' : 'cleared'}`,
     ].join('; '))]);
-  return portalBranding(db);
+  return portalBranding(db, true);
 }
 
 /** The logo bytes, as an image only: no script can run from it. */

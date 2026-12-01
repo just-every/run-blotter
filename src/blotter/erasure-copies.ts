@@ -44,6 +44,10 @@ export async function observedCopies(db: D1Database, clientId: string): Promise<
   out.push(...named(csvs, who => `Billing CSVs downloaded by staff (${who})`, 'billing-downloads', who => `${who} (the named downloader)`));
   const reports=await rows(db,`SELECT actor,count(*) n FROM b_audit WHERE action='report.client_downloaded' AND object_id=${c} GROUP BY actor`);
   out.push(...named(reports,who=>`Client data in report CSVs/PDFs downloaded by staff (${who})`,'report-downloads',who=>`${who} (the named downloader)`));
+  const segments = await rows(db, `SELECT a.actor,count(*) n FROM b_audit a WHERE a.action='client_segment.exported'
+    AND json_valid(a.detail) AND EXISTS(SELECT 1 FROM json_each(a.detail,'$.clientIds') member WHERE member.value IN ${integrationFamilySql(c)})
+    GROUP BY a.actor`);
+  out.push(...named(segments, who => `Client segment CSVs downloaded (${who})`, 'segment-downloads', who => `${who} (the named downloader; erase external copies independently)`));
   const logs = await rows(db, `SELECT e.actor,count(*) n FROM b_audit e WHERE e.action='security.access_log_exported'
     AND json_valid(e.detail) AND EXISTS(SELECT 1 FROM json_each(e.detail,'$.eventIds') member
       JOIN b_audit d ON d.id=member.value WHERE d.action='file.downloaded' AND d.object_id IN ${files})

@@ -69,6 +69,8 @@ Add tags when adding a client, separated by commas. Under **Client groups → Gr
 
 Under **Segments**, filter clients by group, tag or field value. The segment is preselected in **Schedule work in bulk**, so you can start its next period's work in one batch. **Change a field for this segment** previews each client's current and new value: an invalid value is rejected on its line, and applying the preview changes only the lines marked *change*. Clients outside the preview are never touched.
 
+Workspace **Search** also matches the saved values of client fields. After filtering in **Segments**, the principal can choose **Download segment CSV** and confirm with an authenticator or recovery code. The download uses the selected filters and includes a client ID, name and one `field:<key>` column per configured field.
+
 To stop local serving, run:
 
 ```sh

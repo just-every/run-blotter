@@ -23,9 +23,11 @@ rer dev
 Without `rer` on PATH, install it once with the installer script, which brings its own Node when there is none:
 `curl -fsSL https://runeditrun.com/install.sh | sh`. With Node 22 or later already installed, `npx -y @runeditrun/rer cli install` does the same.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
-If toolchain acquisition fails, use the exact pinned versions in
-[first-run toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery)
-and retry `rer dev` from the same checkout.
+If automatic acquisition of Node or pnpm fails, use the
+[pinned runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download)
+and restart `rer dev` from the checkout.
+If the Linux launch fails after claiming the owner, see
+[launching with a child reaper](RUN-LOCALLY.md#launch-in-a-container-without-a-child-reaper).
 
 ## Run it locally
 
@@ -124,6 +126,9 @@ accounting firms; ACCEPTANCE.md is the first release. Product source is in
   `test-budget.json`.
 - Copied Base modules are recorded in `base-copies.json` and stay byte for byte;
   adapted sibling source is listed in SOURCES.md.
+
+For a business adaptation, start with [the settings and workflow guide](docs/adapt-blotter.md).
+Put business-specific examples under `examples/`.
 
 `deploy --dry-run` validates and builds locally without provider requests. Real
 owner-account deploy applies declared D1 migrations and checks health.

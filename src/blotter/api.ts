@@ -18,6 +18,7 @@ import { costState, exportCosts, savePrice, setService, saveBudget, estimateCost
 import { signatureRoutes } from './signature-routes';
 import { invoiceRoutes } from './invoice-routes';
 import { portalAccountRoutes } from './portal-account-routes';
+import { portalBranding } from './portal-branding';
 import { filingStatus, recordFallback } from './filing-status';
 import { accessGate, redactAccess } from './access-gate';
 import { permissions, saveDelegations, saveTeamAccess, savePersonAccess, saveSensitiveAccess, stepUp } from './permissions';
@@ -59,7 +60,7 @@ import { readFirm, saveFirm, firmClock } from './firm';
 import { clientDetail, setClientLifecycle } from './client-lifecycle';
 import { clientContacts, saveContact } from './client-contacts';
 import { addClient, editClient, saveTemplate, workspace } from './clients';
-import { commitFields, defineField, exportProfiles, previewFields, saveGroup, saveProfile, segment } from './profiles';
+import { commitFields, defineField, exportProfiles, previewFields, saveGroup, saveProfile, segment, exportSegment } from './profiles';
 import { jobDetail, reviewJob, rollForward, setStep, startJob, submitJob } from './jobs';
 import { grantException, recordAnswer } from './flow';
 import { compareClients, dismissPair, duplicates } from './duplicates';
@@ -71,7 +72,6 @@ import { notificationSettings, saveNotificationSettings, saveNotificationDefault
 import { openThread, readThread, reply, resolveThread, threadsFor } from './threads';
 import { decideRequest, downloadFile, portalUpload, portalView, previewReminder, sendReminder, staffUpload } from './documents';
 import { addNoticeEvent, approveNoticeResponse, closeNotice, downloadNoticeResponse, draftNoticeResponse, noticeDetail, noticeFile, noticeResponses, notices, openNotice, updateNotice, verifyDeadline } from './notices';
-import { portalBranding } from './portal-branding';
 import { clientAuthorizations, createAuthorization, linkAuthorizationSignature, recordAuthorizationStatus, recordAuthorizationSubmission, requestTranscript, withdrawAuthorization } from './authorizations';
 import { prepareAuthorization } from './authorization-prepare';
 import { copyTemplate, createTemplate, deleteTemplate, editTemplate, setFirmName, templates, addTranslation } from './messages';
@@ -297,6 +297,7 @@ api.post(`${P}/clients`, as(async (a, c) => addClient(db(c), a, await body(c))))
 api.post(`${P}/clients/fields`, as(async (a, c) => defineField(db(c), a, await body(c))));
 api.get(`${P}/clients/segment`, as((a, c) => segment(db(c), a, c.req.query())));
 api.get(`${P}/clients/profiles.csv`, as((a, c) => exportProfiles(db(c), a, c.req.query())));
+api.get(`${P}/clients/segment.csv`, as((a, c) => exportSegment(db(c), a, c.req.query())));
 api.post(`${P}/clients/bulk-fields/preview`, as(async (a, c) => previewFields(db(c), a, await body(c))));
 api.post(`${P}/clients/bulk-fields`, as(async (a, c) => commitFields(db(c), a, await body(c))));
 api.get(`${P}/clients/duplicates`, as((a, c) => duplicates(db(c), a)));
@@ -582,8 +583,10 @@ api.post(`${P}/portal/:token/packet-uploads/:upload/cancel`, async c => { sameOr
 // Client portal: the link's secret is the only credential; same-origin uploads only.
 api.get(`${P}/portal/:token`, async c => {
   const database = db(c);
-  const view = await portalView(database, param(c, 'token'), branding.name);
-  return c.json({ ...view, branding: await portalBranding(database) });
+  const view = await portalView(database, param(c, 'token'));
+  const appearance = await portalBranding(database, view.collecting);
+  return c.json({ ...view, logo: appearance.logo, accent: appearance.accent, uploadNote: appearance.uploadNote,
+    practice: appearance.name ?? branding.name, branding: appearance });
 });
 function sameOrigin(c:C) { return insist(c.req.header('origin') === runtimeBindings(c.env).AUTH_ORIGIN && c.req.header('sec-fetch-site') !== 'cross-site', 'Invalid request origin', 403); }
 api.post(`${P}/portal/:token/requests/:request`, async c => {

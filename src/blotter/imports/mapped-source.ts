@@ -5,7 +5,7 @@ import { contactValues } from '../client-contacts';
 import { fieldValue, type FieldDef } from '../profiles';
 import { insist, type Data } from '../model';
 import { MARKETING_FIELDS, sourceMarketing } from './marketing';
-import { parseClientCsv } from './csv';
+import { clientCsv } from './csv';
 import { importTargetId, NAMESPACE } from './client-list';
 import { TAXDOME_ACCOUNTS, taxDomeAccounts } from './taxdome-accounts';
 import { readKarbonContacts, KARBON_FORMAT } from './karbon';
@@ -16,11 +16,11 @@ export const KARBON_RECORD = 'karbon-entity-contacts';
 export const MAPPED_FIELDS = ['client_name','client_id','entity_type','ein','abn','contact_id','contact_name','contact_email','contact_phone','contact_roles','authorized','signer','portal','request_consent','email_consent','consent_note','tags',...MARKETING_FIELDS];
 export const bindingId = (sourceId: string) => 'csv:' + sha256(sourceId);
 export const mappedIdentity = (version: string, sourceId: string) => version === KARBON_VERSION ? `karbon-contacts\0${sourceId}` : sourceId;
-type MappedRow = { line: number; sheet?: string; value: Record<string, string> };
+type MappedRow = { line: number; sheet?: string; value: Record<string, string>; decoded?: Record<string, string> };
 
 function readColumns(csv: unknown, defs: FieldDef[], detectFormat = true) {
   insist(typeof csv === 'string' && Buffer.byteLength(csv) <= 1_000_000, 'Choose a CSV of at most 1 MB');
-  const parsed = parseClientCsv(csv);
+  const parsed = clientCsv(csv);
   const headers = parsed.headers;
   const taxDome = detectFormat ? taxDomeAccounts(headers) : undefined;
   const fields = [...(taxDome ? [] : MAPPED_FIELDS), ...defs.map(d=>'field:'+d.key)];
@@ -59,10 +59,10 @@ export async function karbonSource(workbook: unknown, filename: unknown, defs: F
 function readMappedRows(rows: MappedRow[], name: string, defs: FieldDef[], columns: Record<string, string>, diagnostics: Diagnostic[], taxDome?: ReturnType<typeof taxDomeAccounts>) {
   const selected = Object.entries(columns);
   const groups = new Map<string,Data>();
-  for(const {line,sheet,value} of rows){
+  for(const {line,sheet,value,decoded = value} of rows){
     const fail = (message: string, code = 'BAD_ROW') => diagnostics.push({ severity: 'error', code, message: `${sheet ? `${sheet} row` : 'Row'} ${line}: ${message}`, location: { artifact: name, row: line } });
-    const account = taxDome?.read(value);
-    const v = { ...Object.fromEntries(selected.map(([k,h]) => [k, value[h as string].trim()])), ...account?.entity } as Record<string, string>;
+    const account = taxDome?.read(decoded);
+    const v = { ...Object.fromEntries(selected.map(([k,h]) => [k, decoded[h as string].trim()])), ...account?.entity } as Record<string, string>;
     if (account) {
       if (!account.id) fail('TaxDome account id is required');
       if (!['company', 'individual', 'other', ''].includes(account.type)) fail('TaxDome Account Type must be company, individual or other');

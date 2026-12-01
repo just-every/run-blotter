@@ -42,6 +42,7 @@ function PortalPage({ view, error, setError, path, load }: { view?: Row; error: 
         <h1>{t('portal.heading', { job: view.job })}</h1>
         {branding?.welcomeMessage && <p className="portal-welcome">{branding.welcomeMessage}</p>}
         <p className="muted">{t('portal.intro', { client: view.client, period: view.period, due: day(view.dueDate), expires: day(view.expiresAt) })}</p>
+        {view.collecting && view.uploadNote && <p>{view.uploadNote}</p>}
         <PortalProgress progress={view.progress} />
         <Blotter className="requests">{view.requests.map((r: Row) => <section key={r.id} className="panel" aria-labelledby={`request-${r.id}`}>
           <div className="split"><h2 id={`request-${r.id}`}>{r.label}</h2><Status value={r.status} /></div>

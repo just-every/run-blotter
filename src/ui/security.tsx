@@ -121,7 +121,7 @@ function ClientPortalPolicy({ run, tick }: { run: Run; tick: number }) {
   const [policy, setPolicy] = useState<Row>();
   const [branding, setBranding] = useState<PortalBranding>();
   useEffect(() => { api('/portal-policy').then(setPolicy).catch(e => run(async () => { throw e; })); }, [tick]);
-  useEffect(() => { api('/client/branding').then(setBranding).catch(e => run(async () => { throw e; })); }, []);
+  useEffect(() => { api('/portal-branding').then(setBranding).catch(e => run(async () => { throw e; })); }, [tick]);
   if (!policy) return null;
   return <details><summary>Client portal sign-in</summary>
     <p>Client portal accounts {policy.mfaRequired ? 'must use a second factor at every sign-in' : 'may sign in with the emailed link alone unless they set up a second factor'}.{policy.setBy && ` Set by ${policy.setBy} ${when(policy.setAt)}: ${policy.reason}`}</p>
@@ -132,7 +132,7 @@ function ClientPortalPolicy({ run, tick }: { run: Run; tick: number }) {
     <p className="muted">These settings are public on the client portal sign-in page and appear on document upload links.</p>
     {branding && <Form key={JSON.stringify(branding)} label="Save portal branding" submit={async (data, form) => run(async () => {
       const file = (form.elements.namedItem('logo') as HTMLInputElement).files?.[0];
-      setBranding(await api('/portal-branding', { displayName: data.displayName, welcomeMessage: data.welcomeMessage, accent: data.accent,
+      setBranding(await api('/portal-branding', { displayName: data.displayName, welcomeMessage: data.welcomeMessage, accent: data.accent, uploadNote: data.uploadNote,
         ...(file ? { logo: await readFile(file) } : {}), removeLogo: data.removeLogo === 'on' }));
       form.reset();
     }, 'Portal branding saved')}>
@@ -140,6 +140,9 @@ function ClientPortalPolicy({ run, tick }: { run: Run; tick: number }) {
       <Field label="Welcome message" name="welcomeMessage" required={false}><textarea name="welcomeMessage" maxLength={280} rows={2} defaultValue={branding.welcomeMessage ?? ''} /></Field>
       <Field label="Logo (PNG or JPEG, up to 256 KiB)" name="logo"><input name="logo" type="file" accept="image/png,image/jpeg" /></Field>
       <Field label="Accent colour" name="accent" required={false} hint="Use #rrggbb, or leave blank for the default."><input name="accent" pattern="#[0-9a-fA-F]{6}" defaultValue={branding.accent ?? ''} /></Field>
+      <Field label="Upload instructions" name="uploadNote" required={false} hint="Optional wording for clients using an active upload link.">
+        <textarea name="uploadNote" rows={3} maxLength={500} defaultValue={branding.uploadNote} />
+      </Field>
       <label><input type="checkbox" name="removeLogo" /> Remove the current logo</label>
     </Form>}
   </details>;

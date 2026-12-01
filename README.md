@@ -34,8 +34,10 @@ rer dev just-every/run-blotter
 ```
 
 Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-blotter`
-does both steps in one line. To start it again later, run `cd run-blotter && rer dev`.
-If you already cloned the repository, run `rer dev` inside that checkout.
+does both steps in one line. If you've already cloned the branch you want to
+work on, run `rer dev` from that checkout. Use the same command to restart it.
+If the installer finished but the shell cannot find `rer`, run
+`export PATH="$HOME/.local/bin:$PATH"` in that shell.
 
 `rer dev` installs the locked dependencies, selects pinned Node 22.20.0 and
 pnpm 10.12.4, prepares a local D1 database and starts the app on a free port.
@@ -45,8 +47,12 @@ Open the `RER_OPEN` link on this computer: you are signed in as the principal.
 Confirm **Finish setup**, then open the workspace at `/app`.
 The link is a local credential; keep it private.
 
-If pinned tool downloads or local setup cleanup fail, see
-[first-run toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery).
+Use the [pinned runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download)
+when the automatic download fails and the npm registry is reachable. For setup
+cleanup, see [first-run toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery).
+
+In a Linux container where setup stops after claiming the owner, see
+[launching with a child reaper](RUN-LOCALLY.md#launch-in-a-container-without-a-child-reaper).
 
 If `rer dev` says the server limit is reached, stop a server you no longer need
 with the command it prints, or start with `RER_SERVER_LIMIT=8 rer dev`.
@@ -178,6 +184,10 @@ describe every `rer` command. [OPERATIONS.md](OPERATIONS.md) covers running it.
 Start with [Adapting Blotter](ADAPTING.md) to find the settings for branding,
 client fields and recurring work. The [Harbour & Vine example](examples/harbour-and-vine/README.md)
 shows how a two-site business applies them in a fresh installation.
+Start with [Adapt Blotter for a business](docs/adapt-blotter.md) to configure
+customer branding, client fields and recurring work. The
+[Saltmarsh Outdoor Co. example](examples/saltmarsh-outdoor/README.md) walks
+through an outdoor retailer's wholesale workflow.
 
 `rer verify` builds the Worker, typechecks, runs the integration flows in
 `tests/` against the built Worker and local D1, and checks the hosted output.

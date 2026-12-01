@@ -1,0 +1,34 @@
+{
+  "firm": {
+    "name": "Saltmarsh Outdoor Co."
+  },
+  "portalBranding": {
+    "accent": "#25604C",
+    "uploadNote": "Upload your signed delivery receipt and photos of any damaged cartons. Include the Saltmarsh order number in each filename."
+  },
+  "clientField": {
+    "key": "fulfillment_lane",
+    "label": "Fulfillment lane",
+    "type": "choice",
+    "choices": ["Warehouse pickup", "Parcel delivery", "Pallet freight"],
+    "required": false
+  },
+  "client": {
+    "name": "Casco Bay Guide Service",
+    "contactName": "Morgan Ellis",
+    "contactEmail": "morgan@example.test",
+    "fields": { "fulfillment_lane": "Warehouse pickup" }
+  },
+  "template": {
+    "name": "Wholesale shipment review",
+    "recurrence": "monthly",
+    "steps": "Match dispatches to wholesale orders\nVerify signed delivery receipts\nRoute damaged or short shipments to the warehouse lead",
+    "requests": "Signed delivery receipts or counter pickup slips",
+    "feeCents": 0
+  },
+  "rule": {
+    "leadMonths": 0,
+    "dueDays": 5,
+    "dueNote": "Saltmarsh wholesale operations policy, five calendar days after month-end"
+  }
+}

@@ -90,7 +90,9 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
     { table: 'ik_originals', label: 'Original Karbon workbooks containing these records (other clients’ records stay)', count: karbon?.originals ?? 0 },
   ].filter(step => step.count > 0);
   const values = await auditedValues(db, clientId);
-  const audited = values.length ? { where: values.map(v => `instr(detail,${lit(v)})>0`).join(' OR '), set: 'detail=' + values.reduce((expr, v) => `replace(${expr},${lit(v)},'[erased]')`, 'detail') } : null;
+  // Segment export audits contain only stable IDs. Keep those copy references
+  // even when one happens to contain the same text as a name being erased.
+  const audited = values.length ? { where: `action<>'client_segment.exported' AND (${values.map(v => `instr(detail,${lit(v)})>0`).join(' OR ')})`, set: 'detail=' + values.reduce((expr, v) => `replace(${expr},${lit(v)},'[erased]')`, 'detail') } : null;
   const list = steps(x, audited), free = unheld(x, audited);
   const counts: { table: string; action: Step['action']; label: string; cls: string; count: number; preserved: number }[] = [];
   for (const [n, step] of list.entries()) counts.push({ table: step.table, action: step.action, label: step.label, cls: step.cls, count: await count(db, step.table, step.where), preserved: Math.max(0, await count(db, free[n].table, free[n].where) - await count(db, step.table, step.where)) });

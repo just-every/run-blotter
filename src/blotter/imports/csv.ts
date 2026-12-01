@@ -1,19 +1,9 @@
 // RFC 4180 reader from just-every/run-satchel src/satchel/imports/csv.ts (MIT).
 import { insist } from '../model';
+import { SEGMENT_CSV_FORMAT } from '../csv';
 import { profileCsvMarker, readProfileCsvCell } from '../export-csv';
 
-export function parseClientCsv(raw: string) {
-  const csv = parseCsv(raw);
-  if (!csv.headers.includes(profileCsvMarker)) return csv;
-  const headers = csv.headers.filter(header => header !== profileCsvMarker);
-  insist(headers.includes('client_id') && headers.includes('client_name') &&
-    csv.rows.every(({ value }) => value[profileCsvMarker] === '1'), 'Invalid Blotter client profiles CSV format');
-  return { headers, rows: csv.rows.map(({ line, value }) => ({
-    line, value: Object.fromEntries(headers.map(header => [
-      header, header === 'client_id' || header === 'client_name' || header.startsWith('field:') ? readProfileCsvCell(value[header]) : value[header],
-    ])),
-  })) };
-}
+
 
 /** RFC 4180 fields, including quoted newlines and escaped quotes. */
 export function parseCsv(raw: string) {
@@ -56,6 +46,30 @@ export function parseCsv(raw: string) {
     rows: lines.map(({ cells, line }) => {
       insist(cells.length === headers.length, `CSV line ${line} has ${cells.length} columns; the header has ${headers.length}`);
       return { line, value: Object.fromEntries(headers.map((header, i) => [header, cells[i]])) };
+    }),
+  };
+}
+
+/** Keep raw source rows for the journal and decode the two native export formats. */
+export function clientCsv(raw: string) {
+  const { headers, rows } = parseCsv(raw);
+  const segment = headers.includes(SEGMENT_CSV_FORMAT);
+  const profile = headers.includes(profileCsvMarker);
+  insist(!segment || !profile, 'Choose a CSV with one Blotter export format marker');
+  const marker = segment ? SEGMENT_CSV_FORMAT : profile ? profileCsvMarker : undefined;
+  if (!marker) return { headers, rows: rows.map(row => ({ ...row, decoded: row.value })) };
+  const fields = headers.filter(header => header !== marker);
+  if (profile) insist(fields.includes('client_id') && fields.includes('client_name'), 'Invalid Blotter client profiles CSV format');
+  return {
+    headers: fields,
+    rows: rows.map(({ line, value }) => {
+      insist(value[marker] === '1', `CSV line ${line}: invalid Blotter export format marker`);
+      const decoded = Object.fromEntries(fields.map(key => {
+        const cell = value[key];
+        if (segment) return [key, cell.startsWith("'") ? cell.slice(1) : cell];
+        return [key, key === 'client_id' || key === 'client_name' || key.startsWith('field:') ? readProfileCsvCell(cell) : cell];
+      }));
+      return { line, value, decoded };
     }),
   };
 }

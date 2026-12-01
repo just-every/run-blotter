@@ -47,7 +47,7 @@ type PageProps = { branding?: PortalBranding; me?: Row | null; entity?: Row; cho
 
 function Page(p: PageProps) {
   const t = useT(), language = useLanguage();
-  const name = p.branding?.displayName || p.me?.firm;
+  const name = p.branding?.displayName || p.branding?.name || p.me?.firm;
   const errorText = !p.failure || language === 'en' ? p.failure
     : /recovery code/i.test(p.failure) ? t('account.error.recovery')
     : /code is not right|6.digit/i.test(p.failure) ? t('account.error.code')

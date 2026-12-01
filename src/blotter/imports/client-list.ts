@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import { canonicalJson, sha256, type Diagnostic, type ImportMapping, type SourceBundle, type SourceRecord } from '../../modules/import-kit/src/d1/index';
 import { insist } from '../model';
 import { fieldValue, type FieldDef } from '../profiles';
-import { parseClientCsv } from './csv';
+import { clientCsv } from './csv';
 
 export const NAMESPACE = 'client-list';
 export const MAPPING_VERSION = 'client-list-v1';
@@ -20,7 +20,7 @@ export function clientListSource(raw: unknown, filename: unknown, defs: FieldDef
   insist(bytes.length <= 1_000_000, 'The client list must be at most 1 MB');
   insist(!raw.includes('\0'), 'The CSV contains a NUL character');
   const name = typeof filename === 'string' && filename.trim() ? filename.trim().slice(0, 200) : 'clients.csv';
-  const { headers, rows } = parseClientCsv(raw);
+  const { headers, rows } = clientCsv(raw);
   const missing = REQUIRED.filter(header => !headers.includes(header));
   insist(!missing.length, `The CSV is missing required columns: ${missing.join(', ')}`);
   insist(rows.length > 0 && rows.length <= 2000, 'Import between 1 and 2,000 clients per file');
@@ -30,7 +30,7 @@ export function clientListSource(raw: unknown, filename: unknown, defs: FieldDef
   const ignoredColumns = headers.filter(header => !REQUIRED.includes(header) && !OPTIONAL.includes(header) && !header.startsWith(FIELD));
   if (ignoredColumns.length) diagnostics.push({ severity: 'warning', code: 'UNMAPPED_COLUMNS', message: `Columns kept in the original file only: ${ignoredColumns.join(', ')}` });
   const seen = new Set<string>(), clients: { sourceId: string; name: string; abn: string; contactName: string; contactEmail: string; fields: string; tags: string }[] = [];
-  for (const { line, value } of rows) {
+  for (const { line, value: original, decoded: value } of rows) {
     const clientName = value.client_name.trim(), legacy = (value.abn ?? '').replace(/\s/g, ''), ein = (value.ein ?? '').replace(/[\s-]/g, '');
     const abn = ein || legacy;
     const contactName = (value.contact_name ?? '').trim(), contactEmail = (value.contact_email ?? '').trim().toLowerCase();
@@ -56,7 +56,7 @@ export function clientListSource(raw: unknown, filename: unknown, defs: FieldDef
     const duplicate = seen.has(sourceId);
     if (duplicate) fail('DUPLICATE_CLIENT', 'this client appears more than once');
     seen.add(sourceId);
-    if (!duplicate) records.push({ namespace: NAMESPACE, kind: 'client', sourceId, payload: value, payloadHash: sha256(canonicalJson(value)), artifactHash, location });
+    if (!duplicate) records.push({ namespace: NAMESPACE, kind: 'client', sourceId, payload: original, payloadHash: sha256(canonicalJson(original)), artifactHash, location });
     clients.push({ sourceId, name: clientName, abn, contactName, contactEmail, fields: JSON.stringify(fields), tags: JSON.stringify(tags) });
   }
   const blocked = diagnostics.some(d => d.severity === 'error');
