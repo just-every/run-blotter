@@ -74,12 +74,13 @@ export function Automation({ state, run, open }: { state: Row; run: Run; open: (
     {!data || !model || !templates ? <p>Opening automation…</p> : <>
       {!data.rules.length && <Empty>No automation rules yet.</Empty>}
       {data.rules.map((r: Row) => <article className="record" key={r.id}>
-        <div className="split"><strong>{r.name}</strong><Status value={r.status} /></div>
+        <div className="split"><strong>{r.name}</strong><Status value={r.status === 'active' && r.followup_status ? r.followup_status : r.status} /></div>
         <small className="muted">Version {r.version} · {r.definition.action.kind === 'document_followup' ? `${r.used} of ${r.budget} reminder attempts used` : `lifetime budget ${r.budget} attempts · ${r.used} used`}{r.approved_by && ` · approved by ${who(state.people, r.approved_by)} ${when(r.approved_at)}`}</small>
         <Definition definition={r.definition} model={model} templates={templates} state={state} />
+        {r.recipient_email && <p>Portal contact {r.recipient_name} · {r.recipient_email}</p>}
         <div className="actions">
           {(r.status === 'draft' || r.status === 'paused') && <button onClick={() => mutate(`/automation/${r.id}/activate`, {}, 'Standing automation approval recorded')}>{r.status === 'paused' ? 'Approve and resume rule' : 'Approve and activate rule'}</button>}
-          {r.status === 'active' && <button className="quiet" onClick={() => mutate(`/automation/${r.id}/pause`, {}, 'Automation paused')}>Pause rule</button>}
+          {r.status === 'active' && !r.followup_status && <button className="quiet" onClick={() => mutate(`/automation/${r.id}/pause`, {}, 'Automation paused')}>Pause rule</button>}
           {r.status !== 'revoked' && <button className="danger" onClick={() => mutate(`/automation/${r.id}/revoke`, {}, 'Automation revoked')}>Revoke rule</button>}
         </div>
       </article>)}
@@ -103,7 +104,7 @@ export function Automation({ state, run, open }: { state: Row; run: Run; open: (
           {draft.triggerKind === 'status' && <StatusFields model={model} stage={draft.triggerStage} sub={draft.triggerSub} prefix="Trigger" change={(stage, sub) => change({ triggerStage: stage, triggerSub: sub })} />}
           {draft.triggerKind === 'due' && <Field label={followup ? 'First reminder time (ISO 8601)' : 'Recorded time (ISO 8601)'} name="at" hint="Include a timezone, for example 2026-11-01T09:00:00-05:00. Preview shows the exact instant."><input required value={draft.at} placeholder="2026-11-01T09:00:00-05:00" onChange={e => change({ at: e.target.value })} /></Field>}
           <Field label="Then" name="action"><select value={draft.actionKind} onChange={e => change(e.target.value === 'document_followup'
-            ? { actionKind: e.target.value, triggerKind: 'due', clientIds: draft.clientIds.slice(0, 1), jobId: '', contactId: '' }
+            ? { actionKind: e.target.value, triggerKind: 'due', clientIds: draft.clientIds.length === 1 ? draft.clientIds : [], jobId: '', contactId: '' }
             : { actionKind: e.target.value })}>{Object.entries(ACTIONS).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></Field>
           {followup && <fieldset><legend>Portal reminder steps</legend>
             <Field label="Job" name="followupJob"><select required value={draft.jobId} onChange={e => change({ jobId: e.target.value })}>

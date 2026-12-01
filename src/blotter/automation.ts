@@ -3,11 +3,19 @@ import { atomic, audit, digest, guard, human, id, insist, integer, need, now, ro
 import { eligible } from './jobs';
 import { previewReminder } from './documents';
 import { STAGES } from './statuses';
-import { followupDefinition, previewFollowup } from './automation-followup';
+import { finishedFollowupSql, followupDefinition, previewFollowup } from './automation-followup';
 
 export async function automationState(db: D1Database, actor: Actor) {
   human(actor); need(actor, 'owner');
-  const [rules, attempts] = await Promise.all([rows(db,'SELECT * FROM b_automation_rules ORDER BY created_at DESC'),rows(db,'SELECT * FROM b_automation_attempts ORDER BY created_at DESC,id DESC LIMIT 200')]);
+  const [rules, attempts] = await Promise.all([
+    rows(db, `SELECT r.*,c.name recipient_name,c.email recipient_email,
+      (SELECT CASE WHEN a.status='succeeded' THEN 'completed' ELSE a.status END FROM b_automation_attempts a
+       WHERE a.rule_id=r.id AND ${finishedFollowupSql} LIMIT 1) followup_status
+      FROM b_automation_rules r LEFT JOIN b_client_contacts c ON c.id=json_extract(r.definition,'$.action.contactId')
+        AND c.client_id=json_extract(r.definition,'$.clientIds[0]')
+      ORDER BY r.created_at DESC`),
+    rows(db,'SELECT * FROM b_automation_attempts ORDER BY created_at DESC,id DESC LIMIT 200'),
+  ]);
   return { rules: rules.map(r => ({...r,definition:JSON.parse(r.definition)})), attempts };
 }
 export async function previewAutomation(db: D1Database, actor: Actor, body: Data) {

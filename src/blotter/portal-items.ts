@@ -128,7 +128,7 @@ export async function renderPortalTemplate(db: D1Database, actor: Actor, j: Data
   client!.contact_email = contact.email; client!.contact_name = contact.name;
   const language: Language = contact.language ?? 'en', localized = await localize(db, t, language), edited = body.subject !== undefined || body.body !== undefined;
   const subject = body.subject !== undefined ? text(body.subject, 'Subject', 200) : localized.subject, message = body.body !== undefined ? text(body.body, 'Message', 10_000) : localized.body;
-  if (requireOutstanding) insist(message.includes('{{outstanding_requests}}'), 'The reminder template body must include {{outstanding_requests}}', 409);
+  if (requireOutstanding) insist(/\{\{\s*outstanding_requests\s*\}\}/.test(message), 'The reminder template body must include {{outstanding_requests}}', 409);
   const rendered = render(subject, message, await valuesFor(db, actor, j, client!, outstanding, THIS_PAGE), body.values);
   // The version's files go with the message even when its text was edited.
   return { to: contact.email, ...rendered, templateId: t.id as string, version: t.version as number, attachments: t.attachments as Data[], edited, language, translated: localized.translated && !edited, warnings: localized.missing && !edited ? [translationWarning(t, language)] : [] };

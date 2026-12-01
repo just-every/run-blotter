@@ -10,6 +10,8 @@ import { portalMessageStatement, portalTemplateFiles, renderPortalTemplate } fro
 const MAX_STEPS = 5;
 const HOUR = 3_600_000;
 const KEY = 'document-followup:';
+export const finishedFollowupSql = `a.event_key LIKE '${KEY}%' AND
+  (a.status IN ('stopped','blocked') OR a.event_key='${KEY}'||(r.budget+1))`;
 const openLink = 'EXISTS(SELECT 1 FROM b_portal_links WHERE job_id=? AND contact_id=? AND revoked_at IS NULL AND expires_at>?)';
 const requestSnapshot = `SELECT json_group_array(json_array(id,label)) FROM (
   SELECT r.id,r.label FROM b_requests r WHERE r.job_id=? AND r.status='requested' AND ${contactRequestSql()} ORDER BY r.ordinal,r.id
@@ -64,7 +66,7 @@ export async function runDocumentFollowup(db: D1Database, rule: Data, definition
   const final = step === action.templateIds.length + 1;
   if (step > action.templateIds.length + 1 ||
       (previous && at.getTime() < Date.parse(previous.created_at) + action.intervalHours * HOUR)) return;
-  const j = await stmt(db, `SELECT j.* FROM b_jobs j
+  const j = await stmt(db, `SELECT j.*,c.revision client_revision FROM b_jobs j
     JOIN b_clients c ON c.id=j.client_id WHERE j.id=? AND j.client_id=? AND c.lifecycle='active' AND c.merged_into IS NULL`,
     action.jobId, definition.clientIds[0]).first<Data>();
   if (!j) return;
@@ -76,10 +78,11 @@ export async function runDocumentFollowup(db: D1Database, rule: Data, definition
   const [claim, release] = guard(db, `EXISTS(SELECT 1 FROM b_automation_rules r JOIN oa_operators o ON o.id=r.principal_id
     JOIN b_jobs j ON j.id=json_extract(r.definition,'$.action.jobId') JOIN b_clients c ON c.id=j.client_id
     WHERE r.id=? AND r.status='active' AND r.principal_id=? AND r.approved_by=? AND o.status='active' AND o.role='owner' AND o.email=r.approved_by
-      AND j.id=? AND j.revision=? AND j.status=? AND j.client_id=json_extract(r.definition,'$.clientIds[0]') AND c.lifecycle='active' AND c.merged_into IS NULL
+      AND j.id=? AND j.revision=? AND j.status=? AND c.revision=?
+      AND j.client_id=json_extract(r.definition,'$.clientIds[0]') AND c.lifecycle='active' AND c.merged_into IS NULL
       AND r.used<=r.budget AND (?=1 OR r.used<r.budget))
     AND NOT EXISTS(SELECT 1 FROM b_automation_attempts WHERE rule_id=? AND event_key=?)`,
-    rule.id, principal.id, principal.email, j.id, j.revision, j.status, Number(final), rule.id, eventKey);
+    rule.id, principal.id, principal.email, j.id, j.revision, j.status, j.client_revision, Number(final), rule.id, eventKey);
   const { snapshot, labels } = await missingDocuments(db, j.id, action.contactId);
   const changes = [claim, ...guard(db, `(${requestSnapshot})=?`, j.id, action.contactId, snapshot)];
   const alert = (to: string, summary: string) => noticeStatement(db, to, { kind: 'document_followup', jobId: j.id, summary });
@@ -108,7 +111,9 @@ export async function runDocumentFollowup(db: D1Database, rule: Data, definition
         const itemId = id();
         changes.push(...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
           ...guard(db, openLink, j.id, contact.id, now()),
-          ...guard(db, 'EXISTS(SELECT 1 FROM b_msg_templates WHERE id=? AND version=? AND deleted_at IS NULL)', message.templateId, message.version),
+          ...guard(db, `EXISTS(SELECT 1 FROM b_msg_templates WHERE id=? AND version=? AND deleted_at IS NULL)
+            AND (?='en' OR EXISTS(SELECT 1 FROM b_msg_template_translations WHERE template_id=? AND version=? AND language=?)=?)`,
+          message.templateId, message.version, message.language, message.templateId, message.version, message.language, Number(message.translated)),
           portalMessageStatement(db, itemId, j.id, actor.email, message.body, { ...message, contactId: contact.id, files }),
           audit(db, actor, 'portal.message', itemId, `Scheduled document reminder ${step}; template version ${message.version}`));
         outcome = `Portal reminder ${step} posted using template version ${message.version}`;
