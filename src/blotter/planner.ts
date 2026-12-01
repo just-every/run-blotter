@@ -7,7 +7,7 @@
 // before the WORK-004 reschedule commits it. Each person's last board and
 // calendar filters are kept for them.
 import { capacity } from './capacity';
-import { hasFilters, listBoardJobs, listJobs, parseFilters, PRIORITIES, type Filters } from './filters';
+import { hasFilters, listJobs, parseFilters, PRIORITIES, type Filters } from './filters';
 import { pendingStep } from './flow';
 import { previewReassign } from './bulk';
 import { atomic, audit, date, email, human, id, insist, integer, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
@@ -42,7 +42,7 @@ export async function board(db: D1Database, actor: Actor, query: Data) {
   const raw = await filtersFor(db, actor, 'board', query), f = parseFilters(raw);
   const groupBy = raw.groupBy === 'sub_status' ? 'sub_status' : 'stage';
   insist(groupBy === 'stage' || f.workType, 'Choose a work type to group its board by sub-status');
-  const jobs = await listBoardJobs(db, actor, f);
+  const jobs = await listJobs(db, actor, f, { includeDocumentBlockers: true });
   const key = (j: Data) => j.status === 'review' && j.reviewed_at ? PARTNER_SIGN_OFF : j.sub_status_id ?? '';
   const columns: Data[] = [];
   for (const stage of STAGES) {

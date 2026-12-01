@@ -1863,38 +1863,53 @@ test('WORK-006 document blockers: a named request moves from missing to staff re
   const missing = 'January payroll register', other = 'Year-end trial balance';
   const template = await h.json('/templates', { name: 'Board document review', recurrence: 'annual', steps: 'Prepare the return', requests: `${missing}\n${other}` }, h.owner);
   const job = await h.json('/jobs', { clientId: client.id, templateId: template.id, periodStart: '2026-01-01', dueDate: '2027-04-15', dueNote: 'Firm filing schedule', preparerEmail: 'reviewer@example.test', reviewerEmail: 'owner@example.test' }, h.owner);
+  const ownClient = await h.json('/clients', { name: 'Board Assigned Client' }, h.owner);
+  const ownRequest = 'Bank statement';
+  const ownTemplate = await h.json('/templates', { name: 'Board assigned work', recurrence: 'annual', steps: 'Reconcile', requests: ownRequest }, h.owner);
+  const ownJob = await h.json('/jobs', { clientId: ownClient.id, templateId: ownTemplate.id, periodStart: '2026-01-01', dueDate: '2027-04-15', dueNote: 'Firm filing schedule', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' }, h.owner);
   const route = `/board?client=${client.id}`;
+  const boardCards = async (session, path = '/board') => (await h.json(path, undefined, session)).columns.flatMap(c => c.jobs);
+  const checkOwnBoard = async session => {
+    assert.deepEqual((await boardCards(session)).map(j => [j.id, j.documentBlockers.map(r => r.label)]), [[ownJob.id, [ownRequest]]]);
+  };
   const checkBoard = async expected => {
-    const visible = await h.json(route, undefined, reviewer);
-    const [card] = visible.columns.flatMap(c => c.jobs);
+    const [card] = await boardCards(reviewer, route);
     assert.equal(card.id, job.id);
     assert.equal(card.blocked, false, 'The document list also appears while the job has ready work');
     assert.deepEqual(card.documentBlockers.map(r => [r.label, r.status]), expected);
-    const hidden = await h.json(route, undefined, preparer);
-    assert.deepEqual(hidden.columns.flatMap(c => c.jobs), []);
-    assert.ok(!JSON.stringify(hidden).includes(missing));
+    assert.deepEqual(await boardCards(preparer, route), []);
+    await checkOwnBoard(preparer);
   };
   await checkBoard([[missing, 'requested'], [other, 'requested']]);
 
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ ignoreHTTPSErrors: true });
-    await context.addCookies(h.owner.split('; ').map(cookie => {
-      const at = cookie.indexOf('=');
-      return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
-    }));
-    const page = await context.newPage();
-    await page.goto(h.origin + '/app');
-    if (new URL(page.url()).pathname === '/setup') {
-      await page.getByRole('checkbox').check();
-      await page.getByRole('button', { name: 'Finish setup' }).click();
+    const newPage = async session => {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true });
+      if (session) await context.addCookies(session.split('; ').map(cookie => {
+        const at = cookie.indexOf('=');
+        return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
+      }));
+      return context.newPage();
+    };
+    const ownerPage = await newPage(h.owner);
+    await ownerPage.goto(h.origin + '/app');
+    if (new URL(ownerPage.url()).pathname === '/setup') {
+      await ownerPage.getByRole('checkbox').check();
+      await ownerPage.getByRole('button', { name: 'Finish setup' }).click();
+      await ownerPage.waitForURL(h.origin + '/app');
     }
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
-    const showBoard = page.getByRole('button', { name: 'Show board', exact: true });
-    const showList = page.getByRole('button', { name: 'Show list', exact: true });
-    const refreshBoard = async () => { await showList.click(); await showBoard.click(); };
-    await showBoard.click();
-    const card = page.getByRole('article').filter({ has: page.getByRole('button', { name: /^Board Document Client · Board document review/ }) });
+    const showBoard = page => page.getByRole('button', { name: 'Show board', exact: true }).click();
+    const openBoard = async session => {
+      const page = await newPage(session);
+      await page.goto(h.origin + '/app');
+      await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
+      await showBoard(page);
+      return page;
+    };
+    const page = await openBoard(reviewer);
+    const openJob = page.getByRole('button', { name: /^Board Document Client · Board document review/ });
+    const card = page.getByRole('article').filter({ has: openJob });
     const waiting = card.getByText('Waiting on client', { exact: true }).locator('..');
     const staffReview = card.getByText('Awaiting staff review', { exact: true }).locator('..');
     await expect(waiting.getByRole('listitem')).toHaveText([missing, other]);
@@ -1902,20 +1917,37 @@ test('WORK-006 document blockers: a named request moves from missing to staff re
 
     await h.json(`/jobs/${job.id}/reminders`, {}, reviewer);
     const token = portalToken(h.mails.at(-1));
-    const { requests } = await h.json(`/portal/${token}`);
-    const request = requests.find(r => r.label === missing);
-    await h.json(`/portal/${token}/requests/${request.id}`, { name: 'payroll.csv', mime: 'text/csv', contentBase64: b64('payroll register') });
+    const clientPage = await newPage();
+    await clientPage.goto(h.origin + '/portal/' + token);
+    const request = clientPage.getByRole('region', { name: missing, exact: true });
+    await request.getByLabel('Choose a file to upload').setInputFiles({ name: 'payroll.csv', mimeType: 'text/csv', buffer: Buffer.from('payroll register') });
+    await request.getByRole('button', { name: 'Upload file', exact: true }).click();
+    await expect(request.getByText(/payroll\.csv: .*Filed/)).toBeVisible();
     await checkBoard([[missing, 'received'], [other, 'requested']]);
-    await refreshBoard();
+    await page.getByRole('button', { name: 'Show list', exact: true }).click();
+    await showBoard(page);
     await expect(waiting.getByRole('listitem')).toHaveText([other]);
     await expect(staffReview.getByRole('listitem')).toHaveText([missing]);
 
-    await h.json(`/requests/${request.id}/decide`, { decision: 'accept' }, reviewer);
+    const preparerPage = await openBoard(preparer);
+    const preparerBoard = preparerPage.locator('.board');
+    await expect(preparerBoard.getByRole('listitem')).toHaveText([ownRequest]);
+    await expect(preparerBoard.getByRole('button', { name: /^Board Document Client/ })).toHaveCount(0);
+
+    await openJob.click();
+    const review = page.getByRole('article').filter({ has: page.getByText(missing, { exact: true }) });
+    await review.getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(page.getByText('Document accepted', { exact: true })).toBeVisible();
     await checkBoard([[other, 'requested']]);
-    await refreshBoard();
+    await page.getByRole('button', { name: '← All jobs', exact: true }).click();
+    await showBoard(page);
     await expect(waiting.getByRole('listitem')).toHaveText([other]);
     await expect(staffReview).toHaveCount(0);
     await expect(card.getByText(missing, { exact: true })).toHaveCount(0);
+
+    await h.json('/access/people', { email: 'reviewer@example.test', clientIds: [ownClient.id], readOnly: false }, h.owner);
+    assert.deepEqual(await boardCards(reviewer, route), []);
+    await checkOwnBoard(reviewer);
   } finally { await browser.close(); }
 });
 

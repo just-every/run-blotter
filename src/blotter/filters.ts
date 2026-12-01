@@ -38,7 +38,7 @@ async function blockedState(db: D1Database, j: Data) {
 }
 
 /** The jobs this person may read that match the filters, by due date, each with its stage, sub-status, overdue and blocked state. */
-export async function listJobs(db: D1Database, actor: Actor, f: Filters) {
+export async function listJobs(db: D1Database, actor: Actor, f: Filters, { includeDocumentBlockers = false } = {}) {
   const today = now().slice(0, 10), where: string[] = [], params: unknown[] = [];
   const add = (sql: string, ...values: unknown[]) => { where.push(sql); params.push(...values); };
   if (f.workType) add('b_jobs.work_type_id=?', f.workType);
@@ -50,35 +50,27 @@ export async function listJobs(db: D1Database, actor: Actor, f: Filters) {
   if (f.dueTo) add('b_jobs.due_date<=?', f.dueTo);
   if (f.overdue) add("b_jobs.due_date<? AND b_jobs.status<>'signed_off'", today);
   if (f.priority) add('b_jobs.priority=?', f.priority);
+  // Read board request names in the same snapshot as the jobs' visibility.
+  const documentBlockers = includeDocumentBlockers ? `,
+    (SELECT json_group_array(json_object('id',id,'label',label,'status',status)) FROM (
+      SELECT id,label,status FROM b_requests
+      WHERE job_id=b_jobs.id AND organizer_active=1 AND status IN ('requested','received')
+      ORDER BY ordinal
+    )) document_blockers` : '';
   const jobs = await rows(db, `SELECT b_jobs.id,b_jobs.client_id,b_jobs.template_id,b_jobs.title,b_jobs.period_label,b_jobs.period_start,b_jobs.due_date,b_jobs.status,b_jobs.preparer_email,b_jobs.reviewer_email,b_jobs.manager_email,
       b_jobs.partner_email,b_jobs.reviewed_at,b_jobs.priority,b_jobs.revision,${stageSql('b_jobs')} stage,b_jobs.sub_status_id,
       CASE WHEN b_jobs.status='review' AND b_jobs.reviewed_at IS NOT NULL THEN 'partner sign-off' ELSE s.name END sub_status,b_jobs.work_type_id,w.name work_type,w.color,c.name client_name,
-      EXISTS(SELECT 1 FROM b_job_steps g WHERE g.job_id=b_jobs.id AND g.done_at IS NULL AND (g.after_steps<>'[]' OR g.after_requests<>'[]' OR g.after_template IS NOT NULL OR g.when_question IS NOT NULL)) gated
+      EXISTS(SELECT 1 FROM b_job_steps g WHERE g.job_id=b_jobs.id AND g.done_at IS NULL AND (g.after_steps<>'[]' OR g.after_requests<>'[]' OR g.after_template IS NOT NULL OR g.when_question IS NOT NULL)) gated${documentBlockers}
     FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id LEFT JOIN b_work_types w ON w.id=b_jobs.work_type_id LEFT JOIN b_sub_statuses s ON s.id=b_jobs.sub_status_id
     WHERE ${readableJobSql}${where.map(w => ` AND ${w}`).join('')}
     ORDER BY b_jobs.due_date,c.name`, ...readableJobParams(actor), ...params);
   const listed: Data[] = [];
-  for (const { gated, ...j } of jobs) {
+  for (const { gated, document_blockers, ...j } of jobs) {
     // Only a task with a dependency or condition can wait, so only those jobs are worked out.
     const state = j.status === 'open' && gated ? await blockedState(db, j) : { blocked: false, blockers: [] };
     if (f.blocked === 'yes' && !state.blocked || f.blocked === 'no' && state.blocked) continue;
-    listed.push({ ...j, ...state, overdue: j.status !== 'signed_off' && j.due_date < today });
+    listed.push({ ...j, ...state, overdue: j.status !== 'signed_off' && j.due_date < today,
+      ...(includeDocumentBlockers ? { documentBlockers: JSON.parse(document_blockers) } : {}) });
   }
   return listed;
-}
-
-/** Add active, outstanding document requests to the filtered jobs on the board. */
-export async function listBoardJobs(db: D1Database, actor: Actor, f: Filters): Promise<Data[]> {
-  const jobs = await listJobs(db, actor, f);
-  if (!jobs.length) return jobs;
-  const requests = await rows(db, `SELECT job_id,id,label,status FROM b_requests
-    WHERE job_id IN (SELECT value FROM json_each(?)) AND organizer_active=1 AND status IN ('requested','received')
-    ORDER BY job_id,ordinal`, JSON.stringify(jobs.map(j => j.id)));
-  const byJob = new Map<string, Data[]>();
-  for (const { job_id, ...request } of requests) {
-    const outstanding = byJob.get(job_id) ?? [];
-    outstanding.push(request);
-    byJob.set(job_id, outstanding);
-  }
-  return jobs.map(j => ({ ...j, documentBlockers: byJob.get(j.id) ?? [] }));
 }
