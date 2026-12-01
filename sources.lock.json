@@ -5248,7 +5248,7 @@
       "executable": false
     },
     "src/site/landing/sections/Capacity.tsx": {
-      "sha256": "8e809bd8ae946b5bcf63200fdf50328d212d24cc6f68a2a885df0ff70bf6c6f5",
+      "sha256": "c272da5d4a9b5c6f0f4e40b3cc28bf4515471104ee45ae1db0a936c586e284f6",
       "executable": false
     },
     "src/site/landing/sections/Close.tsx": {
@@ -6184,7 +6184,7 @@
       "executable": false
     },
     "tests/site/site.test.mjs": {
-      "sha256": "f3d1155d43677cfd9cd68926b71aec1c3cd609e25b972992900ccce011727c89",
+      "sha256": "d858bbe4dc1bfdfe490a2efd6858b9447ddc534f68ff3aeb0607b79319adfe71",
       "executable": false
     },
     "tsconfig.json": {

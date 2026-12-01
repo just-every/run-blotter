@@ -13,11 +13,11 @@ const staff: { name: string; booked: number; of: number; note: string; over?: nu
   { name: 'Ben Okafor', booked: 24, of: 24, note: '24 of 24 h (part time)' },
 ]
 
-/** 07 · Overbooked at 7:30. Balanced by 8.: the week's hours, the agent's two options, the manager's choice. */
+/** The week's hours, the rebalance preview and the principal's approval. */
 export function Capacity() {
   return <Section id="capacity" tone="wash" layout="split" eyebrow="Capacity · Week of Mon Oct 12"
     title={<>Overbooked at 7:30. <Marked>Balanced by 8.</Marked></>}
-    body="The agent found Priya six hours over, with two returns that could move. Teresa approved the plan, and both returns made the deadline.">
+    body="Teresa previewed two moves to bring Priya’s week back to 40 hours. She approved them together. Each return kept its reviewer and due date.">
     <div className="capacity-grid">
       <div className="card capacity-chart">
         <p className="cap-scale" aria-hidden="true"><span>40 h</span></p>
@@ -28,15 +28,15 @@ export function Capacity() {
         </li>)}</ul>
       </div>
       <article className="card capacity-agent">
-        <h3><IconTile name="sparkle" /><span><span className="display">Agent · Mon Oct 12, 7:30 am</span><small>Priya Shah booked 46 of 40 h · 2 returns can move without changing a deadline</small></span></h3>
+        <h3><IconTile name="sparkle" /><span><span className="display">Capacity preview · Mon Oct 12, 7:30 am</span><small>Priya Shah booked 46 of 40 h · 2 returns can move without changing a deadline</small></span></h3>
         <div className="options">
-          <section className="option is-picked"><h4><span className="radio"><Check tone="ink" /></span>Option A</h4><p>Delgado 1040 (3.5 h) + Brooks 1040 (2.5 h) <Arrow /> Marcus Bell · 34 <Arrow /> 40 of 40 · prepares 1040s · reviewer stays Dana Kim</p></section>
-          <section className="option"><h4><span className="radio" />Option B</h4><p>Both to Lauren Hughes <Arrow /> 44 of 40 · overbooked</p></section>
+          <section className="option is-picked"><h4><span className="radio"><Check tone="ink" /></span>Recommended moves</h4><p>Delgado 1040 (3.5 h) + Brooks 1040 (2.5 h) <Arrow /> Marcus Bell · 34 <Arrow /> 40 of 40 · prepares 1040s · reviewer stays Dana Kim</p></section>
+          <section className="option"><h4><span className="radio" />Alternative exceeds capacity</h4><p>Both to Lauren Hughes <Arrow /> 44 of 40 · overbooked</p></section>
         </div>
-        <p className="done-row"><span className="check-dot"><Check tone="mint" /></span><span>7:52 am · Teresa Alvarez approved A · Marcus notified <Check /></span></p>
+        <p className="done-row"><span className="check-dot"><Check tone="mint" /></span><span>7:52 am · Teresa Alvarez approved both moves · Marcus notified <Check /></span></p>
         <div className="done-pair">
-          <p className="done-row"><span className="check-dot"><Check tone="mint" /></span><span>Delgado 1040<br />accepted Wed Oct 14 <Check /></span></p>
-          <p className="done-row"><span className="check-dot"><Check tone="mint" /></span><span>Brooks 1040<br />accepted Thu Oct 15 <Check /></span></p>
+          <p className="done-row"><span className="check-dot"><Check tone="mint" /></span><span>Delgado 1040<br />due Thu Oct 15 <Check /></span></p>
+          <p className="done-row"><span className="check-dot"><Check tone="mint" /></span><span>Brooks 1040<br />due Fri Oct 16 <Check /></span></p>
         </div>
       </article>
     </div>
