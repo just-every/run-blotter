@@ -119,10 +119,22 @@ test('MIGRATE-002 TaxDome Accounts export opens and commits through Move in', as
   }
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Move in', exact: true }).click();
   const download = Buffer.from(zipSync({ [filename]: fixture }));
-  await page.getByLabel('Client list file').setInputFiles({ name: 'TaxDome Accounts.zip', mimeType: 'application/zip', buffer: download });
+  const file = page.getByLabel('Client list file');
+  await file.setInputFiles({ name: 'TaxDome Accounts.zip', mimeType: 'application/zip', buffer: download });
   await page.getByRole('status').filter({ hasText: 'TaxDome Accounts export detected' }).waitFor();
-  await page.getByRole('button', { name: 'Preview (dry run)', exact: true }).click();
-  await page.getByText('16 rows · 15 entities').waitFor();
+  const preview = page.getByRole('button', { name: 'Preview (dry run)', exact: true });
+  await preview.click();
+  await page.getByText('TaxDome Accounts.csv · 16 rows · 15 entities').waitFor();
+  await page.getByText('monthly, payroll', { exact: true }).waitFor();
+  await page.getByText('Columns kept in the original file only:', { exact: false }).waitFor();
+
+  await file.setInputFiles({ name: 'Invalid ZIP.zip', mimeType: 'application/zip', buffer: Buffer.from(zipSync({ [filename]: fixture, 'other.csv': fixture })) });
+  await page.getByText('The ZIP contains multiple CSV files.', { exact: false }).waitFor();
+  assert.equal(await preview.isEnabled(), false, 'A failed replacement clears the prior preview and source');
+  await file.setInputFiles({ name: 'TaxDome Accounts.zip', mimeType: 'application/zip', buffer: download });
+  await page.getByRole('status').filter({ hasText: 'TaxDome Accounts export detected' }).waitFor();
+  await preview.click();
+  await page.getByText('TaxDome Accounts.csv · 16 rows · 15 entities').waitFor();
   await page.getByRole('button', { name: 'Import these clients', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Import committed.' }).waitFor();
   await page.getByRole('button', { name: 'View journal', exact: true }).click();

@@ -8,7 +8,9 @@ Only the principal can import. You can map a client CSV or load a recognized exp
 
 In TaxDome, go to **Clients → Accounts** and choose the export icon. Download the ZIP from TaxDome’s email and open it in **Move in → Client list file**. You can also choose the CSV from inside the ZIP. Blotter detects the export and maps account IDs, names, types, tags and linked contact names. Preview, review duplicate choices and commit as usual. The journal keeps the original CSV name and SHA-256. [TaxDome export instructions](https://help.taxdome.com/article/278-how-do-i-back-up-all-my-account-data#export-accounts)
 
-Account IDs distinguish accounts with the same name. Company accounts become businesses. Blank and `other` types become businesses with a preview warning. Linked names become contact records with no access or consent. Account state, timestamps, billing figures, assignments and other unmapped columns stay in the protected original CSV. Contact details such as email addresses and phone numbers are in TaxDome’s separate Contacts export.
+Account IDs distinguish accounts with the same name. Company accounts become businesses. Blank and `other` types become businesses with a preview warning. Linked names become contact records with no access or consent. Use the additional mapping controls for firm-defined client fields. Preview lists columns retained only in the protected CSV, which can include state, timestamps, billing figures, assignments, notes and login-related fields. Newly created clients start active. A match records provenance and keeps the existing client's fields and permissions. Contact details such as email addresses and phone numbers are in TaxDome’s separate Contacts export.
+
+Use the UTF-8 export as downloaded. Move in accepts up to 2,000 CSV rows and 1 MB of uncompressed CSV data. A ZIP may be up to 2 MB and must contain a single CSV.
 
 ## Prepare your CSV
 

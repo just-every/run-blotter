@@ -10,20 +10,34 @@ export async function readClientListFile(file: File) {
   if (zipped) {
     const { unzipSync } = await import('fflate');
     let csvEntry: string | undefined;
-    const entries = unzipSync(bytes, {
-      filter: entry => {
-        if (!/\.csv$/i.test(entry.name) || entry.name.startsWith('__MACOSX/')) return false;
-        if (csvEntry) throw new Error('The ZIP contains multiple CSV files. Choose the Accounts CSV directly.');
-        if (entry.originalSize > MAX_CSV_BYTES) throw new Error('Choose a CSV of at most 1 MB.');
-        csvEntry = entry.name;
-        return true;
-      },
-    });
+    let expectedSize = 0;
+    let issue = '';
+    let entries;
+    try {
+      entries = unzipSync(bytes, {
+        filter: entry => {
+          if (!/\.csv$/i.test(entry.name) || entry.name.startsWith('__MACOSX/')) return false;
+          if (csvEntry) issue = 'The ZIP contains multiple CSV files. Choose the Accounts CSV directly.';
+          else if (entry.originalSize > MAX_CSV_BYTES) issue = 'Choose a CSV of at most 1 MB.';
+          if (issue) throw new Error(issue);
+          csvEntry = entry.name;
+          expectedSize = entry.originalSize;
+          return true;
+        },
+      });
+    } catch {
+      throw new Error(issue || 'Could not read the ZIP. Download the export again or choose the Accounts CSV directly.');
+    }
     if (!csvEntry) throw new Error('The ZIP does not contain a CSV file.');
     filename = csvEntry.split('/').at(-1)!;
     bytes = entries[csvEntry];
+    if (bytes.length !== expectedSize) throw new Error('The ZIP contains an incomplete CSV. Download the export again.');
   }
 
-  const csv = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
-  return { filename, csv };
+  try {
+    const csv = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
+    return { filename, csv };
+  } catch {
+    throw new Error('The CSV must be encoded as UTF-8.');
+  }
 }

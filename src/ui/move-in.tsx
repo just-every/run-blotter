@@ -29,7 +29,8 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
     invalidate(); setReview(undefined); setDecisions({}); if (value !== csv) setMapping({}); setCsv(value);
   };
   const changeFile = (file: File) => {
-    invalidate();
+    changeCsv('');
+    setFilename('clients.csv');
     const current = revision.current;
     run(async () => {
       const contents = await readClientListFile(file);
@@ -47,10 +48,10 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
   }, 'Dry run complete; nothing was changed');
   return <div className="grid">
     <Blotter className="wide"><section className="panel">
-      <h2>Client list CSV</h2>
-      <p className="muted">Bring your client and contact list across from a spreadsheet or your previous practice tool. Map its columns, review entity matches and contact permissions, then commit the exact preview. See IMPORTING.md.</p>
+      <h2>Import clients</h2>
+      <p className="muted">Choose a TaxDome Accounts ZIP or a client list CSV. Review the mapped fields, entity matches and contact permissions before importing.</p>
       <label>Client list file<input type="file" accept=".csv,.zip,text/csv,application/zip" onChange={e => { const file = e.target.files?.[0]; if (file) changeFile(file); }} /></label>
-      <label>CSV contents<textarea rows={7} value={csv} onChange={e => changeCsv(e.target.value)} /></label>
+      <label>CSV contents<textarea rows={7} value={csv} onChange={e => { setFilename('clients.csv'); changeCsv(e.target.value); }} /></label>
       {columnError && <p className="error" role="alert">{columnError}</p>}
       {csv && !columns && !columnError && <p role="status">Reading CSV columns…</p>}
       {columns?.sourceFormat === 'taxdome-accounts' && <p role="status">TaxDome Accounts export detected. Account names, types, tags and linked contact names are mapped automatically.</p>}
@@ -61,12 +62,13 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
       {review && <div className="review">
         <h3>Dry run</h3>
         {!preview && <p role="status">Import decisions changed. Preview again before committing.</p>}
-        <p>{review.summary.rows ?? review.summary.clients} {(review.summary.rows ?? review.summary.clients) === 1 ? 'row' : 'rows'} · {review.clients.length} entities</p>
+        <p>{filename} · {review.summary.rows ?? review.summary.clients} {(review.summary.rows ?? review.summary.clients) === 1 ? 'row' : 'rows'} · {review.clients.length} entities</p>
         {review.summary.errors.map((m: string) => <p key={m} className="error">{m}</p>)}
         {review.summary.warnings.map((m: string) => <p key={m} className="muted">{m}</p>)}
         {unresolved && <p className="error">Review each possible duplicate and explicitly choose whether to keep it separate or match an existing entity.</p>}
         <ul className="list">{review.clients.map((c: Row) => <li key={c.sourceId}>
           <strong>{c.name}</strong> <small className="muted">{taxId(c.abn)} {c.contactEmail}</small>
+          {columns?.sourceFormat === 'taxdome-accounts' && <ImportAccountFields client={c} />}
           {!!c.contacts?.length && <ImportContacts contacts={c.contacts} />}
           <ImportEntityDecision client={c} decision={decisions[c.sourceId] ?? (c.requiresDecision ? undefined : c.decision)} change={decision => {
             invalidate(); setDecisions(previous => ({ ...previous, [c.sourceId]: decision }));
@@ -95,4 +97,15 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
       {journal && <details open><summary>Journal and undo report</summary><pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256 })) }, null, 2)}</pre></details>}
     </section>
   </div>;
+}
+
+function ImportAccountFields({ client }: { client: Row }) {
+  const tags: string[] = JSON.parse(client.tags);
+  const fields = Object.entries(JSON.parse(client.fields));
+  return <dl>
+    <dt>Account ID</dt><dd>{client.sourceId.slice('taxdome:account:'.length)}</dd>
+    <dt>Entity type</dt><dd>{client.entity_type}</dd>
+    {!!tags.length && <><dt>Tags</dt><dd><ul>{tags.map(tag => <li key={tag}>{tag}</li>)}</ul></dd></>}
+    {fields.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}
+  </dl>;
 }
