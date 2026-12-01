@@ -2072,7 +2072,7 @@
       "executable": false
     },
     "src/blotter/client-read.ts": {
-      "sha256": "45c1be7f02fee2616f7face6816bf0b220a9f27ad74bf936d9fe341d60715a2b",
+      "sha256": "17bdb8a96fdb891dfe142dd8de9a00276ec74bedf46319831edf4a3477ae037a",
       "executable": false
     },
     "src/blotter/client-recipients.ts": {
@@ -2568,7 +2568,7 @@
       "executable": false
     },
     "src/blotter/profiles.ts": {
-      "sha256": "cfb2ebfa68e1ac54700ef0ce248b0af0cac5c9f291c379a051e0f72859704d39",
+      "sha256": "c97433ec420611e275dbcdc068180337e7046779fdf05645dab8a56d1d9feb7a",
       "executable": false
     },
     "src/blotter/proposals.ts": {
@@ -6052,7 +6052,7 @@
       "executable": false
     },
     "tests/blotter/permissions.test.mjs": {
-      "sha256": "59834faf1bae8d22e2bedfa487155f7ff4f8e95c401ae3c66f026601666c7208",
+      "sha256": "8bfd4a828a30620286ea68bac2308c0cf44f84710a7aafe5739705bd18660a12",
       "executable": false
     },
     "tests/blotter/pipeline-forecast.test.mjs": {

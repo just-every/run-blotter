@@ -3,7 +3,7 @@
 // a required field must have a value on every client created or changed after it
 // exists. A segment (group, tag or field value) feeds bulk scheduling and a
 // previewed bulk field change that only touches the clients it lists.
-import { clientScopeParams, clientScopeSql } from './access-sql';
+import { readClients } from './client-read';
 import { atomic, audit, date, digest, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 export type FieldDef = { key: string; label: string; type: 'text' | 'number' | 'date' | 'choice'; choices: string; required: number };
@@ -100,10 +100,7 @@ export async function segment(db: D1Database, actor: Actor, query: Data) {
   const groupId = String(query.groupId ?? ''), tag = String(query.tag ?? '').trim().toLowerCase(), field = String(query.field ?? ''), value = String(query.value ?? '');
   insist(groupId || tag || field, 'Choose a group, a tag or a field');
   if (field) insist(/^[a-z][a-z0-9_]*$/.test(field), 'Unknown client field');
-  return rows(db, `SELECT * FROM b_clients c WHERE c.merged_into IS NULL AND ${clientScopeSql('c.id')}
-    AND (?='' OR c.id IN (SELECT client_id FROM b_client_group_members WHERE group_id=?))
-    AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?) ORDER BY c.name`,
-    ...clientScopeParams(actor), groupId, groupId, tag, tag, field, field, value);
+  return readClients(db, actor, { segment: { groupId, tag, field, value } });
 }
 
 /** Each listed client's current and new value, with invalid values rejected line by line. */

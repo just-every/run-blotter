@@ -15,7 +15,10 @@ test('Client teams overlap; read-only and sensitive workpaper authority, revocat
  try{
   for(const [email,role] of [['a@example.test','reviewer'],['b@example.test','reviewer'],['read@example.test','reviewer'],['prep@example.test','preparer'],['outside@example.test','reviewer']]){await h.json('/team',{email,name:email,role},h.owner);await h.json('/team/invite',{email},h.owner);}
   const a=await h.login('a@example.test'),b=await h.login('b@example.test'),read=await h.login('read@example.test');
-  const clients=[];for(const name of ['Cedar Lane LLC','Harbor Studio LLC','Maple Partners LLC'])clients.push(await h.json('/clients',{name,ein:'123456789',tags:['monthly'],contacts:[{name:'Alex Client',email:`client${clients.length}@example.test`,authorized:true,portal:true,requestConsent:true,emailConsent:true,roles:['primary']}]},h.owner));
+  const clients=[];
+  for(const entity of [{name:'Cedar Lane LLC',ein:'123456789'},{name:'Jordan Lee',entityType:'individual',ssnLast4:'7438'},{name:'Maple Partners LLC'}]){
+   clients.push(await h.json('/clients',{...entity,tags:['monthly'],contacts:[{name:'Alex Client',email:`client${clients.length}@example.test`,authorized:true,portal:true,requestConsent:true,emailConsent:true,roles:['primary']}]},h.owner));
+  }
   const spare=await h.json('/clients',{name:'Juniper Archive LLC'},h.owner);
   const t=await h.json('/templates',{name:'Monthly close',recurrence:'monthly',steps:'Review ledger',requests:'Workpaper',feeCents:12000},h.owner);
   const jobs=[];for(const client of clients)jobs.push(await h.json('/jobs',{clientId:client.id,templateId:t.id,periodStart:'2026-10-01',dueDate:'2026-10-28',dueNote:'Client schedule',preparerEmail:'prep@example.test',reviewerEmail:'a@example.test'},h.owner));
@@ -40,8 +43,12 @@ test('Client teams overlap; read-only and sensitive workpaper authority, revocat
   assert.deepEqual((await h.json('/v1/clients',undefined,b)).items.map(c=>c.id).sort(),[clients[1].id,clients[2].id].sort());
   const segment = '/clients/segment?tag=monthly';
   assert.deepEqual((await h.json(segment,undefined,h.owner)).map(c=>c.id).sort(),clients.map(c=>c.id).sort());
-  assert.deepEqual((await h.json(segment,undefined,a)).map(c=>c.id).sort(),[clients[0].id,clients[1].id].sort());
-  assert.deepEqual((await h.json(segment,undefined,read)).map(c=>c.id),[clients[0].id]);
+  const scopedSegment = await h.json(segment,undefined,a);
+  assert.deepEqual(scopedSegment.map(c=>c.id).sort(),[clients[0].id,clients[1].id].sort());
+  assert.equal(scopedSegment.find(c=>c.id===clients[1].id).ssn_last4,'•••••7438');
+  const readOnlySegment = await h.json(segment,undefined,read);
+  assert.deepEqual(readOnlySegment.map(c=>c.id),[clients[0].id]);
+  assert.equal(readOnlySegment[0].abn,'•••••6789');
   const preparer = await h.login('prep@example.test');
   await h.json(segment,undefined,preparer,403);
   await h.json('/jobs/'+jobs[2].id,undefined,a,404);
