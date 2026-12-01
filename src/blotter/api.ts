@@ -8,7 +8,7 @@ import { eraseEnterprise, enterpriseState, connectEnterprise, mapEnterprise, bin
 import { integrationWebhooks, registerWebhook, revokeWebhook, replayWebhook, reconcileWebhook, runIntegrationWebhooks } from './integration-webhooks';
 import { integrationKeys, mintIntegrationKey, revokeIntegrationKey } from './integration-keys';
 import { integrationRequest } from './integration-api';
-import { onboardingContext, previewOnboarding, reviewOnboarding, onboardingPlan, recordOnboardingProgress } from './onboarding';
+import { onboardingContext, previewOnboarding, reviewOnboarding, onboardingPlan, launchOnboardingSchedules, recordOnboardingProgress } from './onboarding';
 import { aiSettings, saveAiSettings } from './ai-settings';
 import { aiState, requestAi, saveAiDraft, readAiDraft } from './ai-assistance';
 import { decideAiDraft } from './ai-decisions';
@@ -513,6 +513,7 @@ api.get(`${P}/clients/:id/onboarding/plans`, as((a, c) => onboardingContext(db(c
 api.post(`${P}/clients/:id/onboarding/preview`, as(async (a, c) => previewOnboarding(db(c), a, param(c), await body(c))));
 api.post(`${P}/clients/:id/onboarding/plans`, as(async (a, c) => reviewOnboarding(db(c), a, param(c), await body(c))));
 api.get(`${P}/clients/:id/onboarding/plans/:plan`, as(async (a, c) => onboardingPlan(db(c), a, param(c), param(c, 'plan'))));
+api.post(`${P}/clients/:id/onboarding/plans/:plan/launch`, as(async (a, c) => launchOnboardingSchedules(db(c), a, param(c), param(c, 'plan'), await body(c, 80_000))));
 api.post(`${P}/clients/:id/onboarding/plans/:plan/progress`, as(async (a, c) => recordOnboardingProgress(db(c), a, param(c), param(c, 'plan'), await body(c))));
 api.get(`${P}/clients/:id/engagements`, as((a, c) => engagements(db(c), a, param(c))));
 api.post(`${P}/clients/:id/engagements`, as(async (a, c) => recordEngagement(db(c), a, param(c), await body(c))));

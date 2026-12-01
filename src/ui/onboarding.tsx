@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, Field, Form, Status, when, type Row } from './common';
+import { api, Field, Form, Status, when, type Row, type Run } from './common';
 
-/** Review and observations only; all authority stays at the existing server doors. */
-export function Onboarding({ clientId, state }: { clientId: string; state: Row }) {
+export function Onboarding({ clientId, state, run }: { clientId: string; state: Row; run: Run }) {
   const [opened, setOpened] = useState(false), [context, setContext] = useState<Row>();
   const [draft, setDraft] = useState<Row>(), [preview, setPreview] = useState<Row>(), [plan, setPlan] = useState<Row>();
   const [selected, setSelected] = useState<string[]>([]), [services, setServices] = useState(['tax', 'bookkeeping']);
@@ -21,7 +20,7 @@ export function Onboarding({ clientId, state }: { clientId: string; state: Row }
     <summary>Onboarding scope review</summary>
     {opened && <section aria-label="Onboarding scope review" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
       <h2>Review onboarding</h2>
-      <p>Map the signed scope, choose setup items and record observations. This review sends nothing and cannot connect accounts, start work or change fees or signatures.</p>
+      <p>Map the signed scope and record which setup items are approved. You can then launch the selected work schedules and record setup observations.</p>
       {failure && <p role="alert">{failure}</p>}
       {context && <>
         {context.plans.length > 0 && <div><h3>Retained reviews</h3><ul className="list">{context.plans.map((record: Row) => <li key={record.id}><button className="quiet" disabled={busy} onClick={() => openPlan(record.id)}>Open review {record.id.slice(0, 8)}</button> · <Status value={record.status} /> · {record.decided_by} · {when(record.decided_at)}</li>)}</ul></div>}
@@ -54,6 +53,9 @@ export function Onboarding({ clientId, state }: { clientId: string; state: Row }
         <h3>Recorded setup review</h3><p><Status value={plan.status} /> · {plan.decidedBy} · {when(plan.decidedAt)}</p><p>{plan.reason}</p><Scope source={plan.source} /><p>{plan.execution}</p>
         {plan.status === 'held' && <p role="status">Restored review is held. Observations and execution remain inactive.</p>}
         <ul className="list">{plan.items.map((item: Row) => <li key={item.id}><strong>{item.label}</strong> · {item.selected ? 'Selected' : 'Removed'}<Scope source={item.scope} />{item.connection && <p>{item.connection}</p>}{item.progress && <><Observation value={item.progress} />{item.progress.history.length > 0 && <details><summary>Earlier observations ({item.progress.history.length})</summary>{item.progress.history.map((value: Row, index: number) => <Observation key={index} value={value} />)}</details>}</>}</li>)}</ul>
+        <Schedules plan={plan} state={state} busy={busy} launch={schedules => act(() => run(async () => {
+          setPlan(await api(path + '/plans/' + plan.id + '/launch', { revision: plan.revision, schedules }));
+        }, 'Selected schedules launched'))} />
         {plan.status === 'reviewed' && <Form key={plan.revision} label="Record observation" disabled={busy} submit={data => act(async () => setPlan(await api(path + '/plans/' + plan.id + '/progress', { ...data, revision: plan.revision, ownerEmail: state.actor.email })))}>
           <Field label="Setup item" name="itemId"><select name="itemId">{plan.items.filter((item: Row) => item.selected).map((item: Row) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Field>
           <Field label="Observation state" name="state"><select name="state"><option value="blocked">Blocked</option><option value="pending">Pending</option><option value="received">Received (practitioner recorded)</option></select></Field>
@@ -64,6 +66,42 @@ export function Onboarding({ clientId, state }: { clientId: string; state: Row }
     </section>}
   </details>;
 }
+
+function Schedules({ plan, state, busy, launch }: { plan: Row; state: Row; busy: boolean; launch: (schedules: Row[]) => Promise<void> }) {
+  if (plan.scheduleLaunch) return <section aria-label="Launched schedules">
+    <h4>Launched schedules</h4>
+    <p>{plan.scheduleLaunch.launchedBy} · {when(plan.scheduleLaunch.launchedAt)}</p>
+    <ul className="list">{plan.scheduleLaunch.schedules.map((schedule: Row) => <li key={schedule.ruleId}>
+      <a href={'#rule-' + schedule.ruleId}>{schedule.templateName}</a> · First period {schedule.firstPeriod} · Assigned at launch to {schedule.preparerEmail} (preparer) and {schedule.reviewerEmail} (reviewer)
+      <Scope source={plan.items.find((item: Row) => item.id === schedule.itemId).scope} />
+    </li>)}</ul>
+  </section>;
+  const schedules = plan.items.filter((item: Row) => item.selected && item.type === 'schedule');
+  if (plan.status !== 'reviewed' || schedules.length === 0) return null;
+  const fields = ['firstPeriod', 'dueDays', 'dueNote', 'preparerEmail', 'reviewerEmail'];
+  const person = (people: Row[], name: string) => <select name={name} required><option value="">Choose a person</option>{people.map(p => <option key={p.email} value={p.email}>{p.name}</option>)}</select>;
+  return <details>
+    <summary>Configure selected schedules</summary>
+    <p>Launching activates recurring rules. The scheduler creates assigned jobs when their periods start, during its hourly run or when you choose Run now under Recurring work.</p>
+    <Form label="Launch selected schedules" disabled={busy} submit={data => launch(schedules.map((item: Row) => ({
+      itemId: item.id, ...Object.fromEntries(fields.map(field => [field, data[item.id + '-' + field]])),
+    })))}>
+      {schedules.map((item: Row) => {
+        const name = (field: string) => item.id + '-' + field;
+        const template = state.templates.find((value: Row) => value.id === item.templateId);
+        return <fieldset key={item.id}><legend>{template?.name ?? item.scope.quote} · {item.recurrence}</legend>
+          <Scope source={item.scope} />
+          <Field label="First period starts" name={name('firstPeriod')} type="date" />
+          <Field label="Due, days after the period ends" name={name('dueDays')}><input name={name('dueDays')} type="number" min={0} max={366} step={1} required /></Field>
+          <Field label="Where the due-date rule comes from" name={name('dueNote')} />
+          <Field label="Preparer" name={name('preparerEmail')}>{person(state.people, name('preparerEmail'))}</Field>
+          <Field label="Reviewer" name={name('reviewerEmail')} hint="Choose a different person from the preparer. You can assign yourself to both roles.">{person(state.people.filter((p: Row) => p.role !== 'preparer'), name('reviewerEmail'))}</Field>
+        </fieldset>;
+      })}
+    </Form>
+  </details>;
+}
+
 function Scope({ source }: { source: Row }) {
   return <><p><a href={source.href}>Read signed scope</a>{source.quote && <> · “{source.quote}”</>}{source.label && <> · {source.label}</>}</p>{source.label && <details><summary>Signed source fingerprint</summary><code>{source.sha256}</code></details>}</>;
 }

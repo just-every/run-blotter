@@ -12,7 +12,7 @@ export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; ti
   return <section className="panel wide">
     <h2>Recurring work</h2>
     <p className="muted">Each approved rule creates its periods' jobs ahead of time (an hourly run, in UTC dates), once each, with fresh document requests. Due dates are the period's last day plus the rule's days; change one job's due date under Reassign or reschedule.</p>
-    {!data ? <p>Opening rules…</p> : !data.rules.length ? <Empty>No rules yet.</Empty> : data.rules.map((r: Row) => <article key={r.id} className="record">
+    {!data ? <p>Opening rules…</p> : !data.rules.length ? <Empty>No rules yet.</Empty> : data.rules.map((r: Row) => <article key={r.id} id={'rule-' + r.id} className="record">
       <div className="split"><strong>{r.client} · {r.template}</strong><small className="muted">{r.status} · {r.lead_months} months ahead · due {r.due_days} days after period end{r.budget_minutes && ` · budget ${r.budget_minutes} min`}{r.end_period && ` · last period ${r.end_period}`}</small></div>
       <ul className="list">{r.schedule.map((p: Row) => <li key={p.periodStart}>{p.label} <small className="muted">· {STATE[p.state]}{p.state === 'scheduled' && ` on ${day(p.createOn)}`} · due {day(p.dueDate)}{p.note && ` · ${p.note}`}</small></li>)}</ul>
       <div className="actions">
