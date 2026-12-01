@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "b9cb1b216bb14e8fb4875a13b6cca26c43c41dad76364cb85420ffe54dd3b6c5",
+      "sha256": "85ea172a22aad185204d236fbb1b2d73bdd3e16819fe0a519ff1a11830ea1bf9",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "fb1a0e4c3c5fccfa2fb3c1f186e3e938b5078127f451558e93257f8c2329ff85",
+      "sha256": "97e123364beec4cba59cd8118f2d83f331ea919899e8c847654ffdd5bf69639b",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "21cd10bb54599aeb63ba5427eefd33f7a818c16fc5e3ba310b8fcfcdf42b3beb",
+      "sha256": "f7e785839cfa99e9af6180c78fb65997a04b83ed32140ad926edc6b7d116fd85",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2160,7 +2160,7 @@
       "executable": false
     },
     "src/blotter/documents.ts": {
-      "sha256": "134d57450d50c98bb12a32cf46e87be5e3e564cc21254b1c666defcc45b70ff6",
+      "sha256": "dda2cca269da456f33eee11fd61cd8b6bce60455d2d6c69e12805fe56fab85f6",
       "executable": false
     },
     "src/blotter/duplicates.ts": {
@@ -2396,7 +2396,7 @@
       "executable": false
     },
     "src/blotter/jobs.ts": {
-      "sha256": "1e6c2725af7d92f74ed083879ef0918d74c36d01818daea99172f79d0ee13b64",
+      "sha256": "8ea2788ae78d600e6bc93e81f504705f2e432a4c3581d6e112984a421ba357dc",
       "executable": false
     },
     "src/blotter/learning-evidence.ts": {
@@ -2512,7 +2512,7 @@
       "executable": false
     },
     "src/blotter/pdf-text.ts": {
-      "sha256": "9db4ea7cca10b1e536d04f7688ff9cb22595a860e27506182a670ef2898695ba",
+      "sha256": "74b9313e34ad44a39133149dfe70992b214d93c613f88c05241c98fe0de3f29a",
       "executable": false
     },
     "src/blotter/permissions.ts": {
@@ -6160,7 +6160,7 @@
       "executable": false
     },
     "tests/blotter/statement-review.test.mjs": {
-      "sha256": "fcf92ea5796b767437f08afc0a35bf915da0569cdc24e39a8469278feb2dc681",
+      "sha256": "4cf00b9f0f50ae19f3fe009b09463bd68717337385ba74db5c596783680dada8",
       "executable": false
     },
     "tests/blotter/stripe-edge.mjs": {

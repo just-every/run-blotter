@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { harness } from './harness.mjs';
+import { aiBindings, aiEdge, invoiceText } from './ai-fixture.mjs';
 
 async function statementPdf(period) {
   const pdf = await PDFDocument.create();
@@ -19,7 +20,7 @@ async function statementPdf(period) {
 }
 
 test('AI-002: Client documents flags the latest wrong-month statement, clears on replacement and asks staff to review a scan', async () => {
-  const h = await harness();
+  const h = await harness({ bindings: aiBindings, aiResponse: aiEdge });
   try {
     const preparerEmail = 'preparer@example.test';
     for (const email of [preparerEmail, 'unassigned@example.test']) {
@@ -45,12 +46,35 @@ test('AI-002: Client documents flags the latest wrong-month statement, clears on
     const august = await statementPdf('Statement period: Aug 1–31, 2026');
     const upload = (name, bytes) => ({ name, mime: 'application/pdf', contentBase64: bytes.toString('base64') });
     const wrong = await h.json(`${portal}/requests/${request.id}`, upload('september-statement.pdf', august));
-    assert.deepEqual((await current()).statementReview, { kind: 'wrong_month', fileId: wrong.id, expected: 'September 2026', printed: 'August 2026' });
+    const augustFlag = { kind: 'wrong_month', fileId: wrong.id, expected: 'September 2026', printed: 'August 2026' };
+    assert.deepEqual((await current()).statementReview, augustFlag);
     assert.equal((await current()).status, 'received');
     assert.equal(JSON.stringify(await h.json(portal)).includes('statementReview'), false);
     await h.json(`/jobs/${job}`, undefined, unassigned, 404);
-    await h.json(`/requests/${invoices.id}/files`, upload('invoice.pdf', august), preparer);
+    const invoice = await h.json(`/requests/${invoices.id}/files`, {
+      name: 'invoice.txt', mime: 'text/plain', contentBase64: Buffer.from(invoiceText).toString('base64'),
+    }, preparer);
     assert.equal((await detail()).requests.find(r => r.id === invoices.id).statementReview, null);
+    assert.equal(h.aiCalls.length, 0);
+
+    const attestationRef = 'Fictitious privacy attestation for synthetic fixture';
+    await h.json('/ai/settings', { enabled: true, attestationRef }, h.owner);
+    const suggestion = await h.json(`/jobs/${job}/ai`, { purpose: 'document', sourceKind: 'document', sourceId: invoice.id, confirm: true }, preparer);
+    const draft = await h.json(`/ai/requests/${suggestion.requestId}/draft`, { output: suggestion.output }, preparer);
+    const routed = await h.json(`/ai/drafts/${draft.id}/decisions`, { field: 'routing', decision: 'accept', targetRequestId: request.id }, preparer);
+    const copyId = routed.decisions.find(d => d.field === 'routing').result_id;
+    assert.ok((await current()).files.some(file => file.id === copyId));
+    assert.deepEqual((await current()).statementReview, augustFlag, 'Routing a copy does not replace the latest upload');
+    await h.json('/ai/settings', { enabled: false, attestationRef }, h.owner);
+
+    const accessPath = `/access/documents/${wrong.id}`;
+    const restriction = { classification: 'Fuel card statement', reason: 'Test the document’s own access grant' };
+    await h.json('/access/people', { email: preparerEmail, readOnly: false, clientIds: [client.id] }, h.owner);
+    await h.json(accessPath, { ...restriction, emails: [] }, h.owner);
+    await h.json(`/files/${wrong.id}`, undefined, preparer, 404);
+    assert.equal((await current()).statementReview, null, 'Job access alone cannot expose the period of a restricted file');
+    await h.json(accessPath, { ...restriction, emails: [preparerEmail] }, h.owner);
+    assert.deepEqual((await current()).statementReview, augustFlag);
 
     const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ['--no-sandbox'] });
     try {
@@ -86,11 +110,16 @@ test('AI-002: Client documents flags the latest wrong-month statement, clears on
       assert.equal(original.status, 200);
       assert.deepEqual(Buffer.from(await original.arrayBuffer()), august);
 
-      const ambiguous = await statementPdf('Statement period: August 15, 2026 through September 15, 2026');
-      await fileInput.setInputFiles({ name: 'split-period.pdf', mimeType: 'application/pdf', buffer: ambiguous });
-      const manual = bankRequest.getByText(/Manual review needed.*September 2026/);
-      await expect(manual).toBeVisible();
-      assert.equal((await current()).statementReview.kind, 'manual_review');
+      for (const [name, printed] of [
+        ['split-period.pdf', 'Statement period: August 15, 2026 through September 15, 2026'],
+        ['multi-month.pdf', 'Statement period: September 2026 through October 2026'],
+        ['year-missing.pdf', 'Statement period: September 1–30'],
+      ]) {
+        await fileInput.setInputFiles({ name, mimeType: 'application/pdf', buffer: await statementPdf(printed) });
+        const file = bankRequest.locator('.file').filter({ has: page.getByRole('link', { name, exact: true }) });
+        await expect(file.getByText(/Manual review needed.*September 2026/)).toBeVisible();
+        assert.equal((await current()).statementReview.kind, 'manual_review');
+      }
 
       await fileInput.setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: await statementPdf() });
       const scan = bankRequest.locator('.file').filter({ has: page.getByRole('link', { name: 'scan.pdf', exact: true }) });
@@ -102,6 +131,7 @@ test('AI-002: Client documents flags the latest wrong-month statement, clears on
       await bankRequest.getByRole('button', { name: 'Accept', exact: true }).click();
       await expect(bankRequest.getByText('Accepted', { exact: true })).toBeVisible();
       assert.equal((await current()).status, 'accepted');
+      assert.equal(h.aiCalls.length, 1, 'Only the explicitly requested AI proposal contacted the provider');
     } finally {
       await browser.close();
     }

@@ -14,9 +14,10 @@ import { documentText } from './pdf-text';
 import { documentAuthority } from './permissions';
 import { tr, type Key, type Language } from '../i18n/catalog';
 import { LINK_PREVIEW, engagementOnly, localize, render, templateFiles, translationWarning, usable, valuesFor } from './messages';
-import { atomic, audit, digest, Fault, guard, human, id, insist, job, now, optional, rows, secret, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, digest, Fault, guard, human, id, insist, job, now, optional, rows, secret, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
 const MAX_BYTES = 1_048_576;
+const STATEMENT_STREAM_BYTES = 4 * MAX_BYTES;
 const LINK_DAYS = 30;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
@@ -26,13 +27,14 @@ const DATE_RANGE = new RegExp(`^(${PRINTED_DATE})${RANGE}(${PRINTED_DATE})`, 'i'
 const SHORT_RANGE = new RegExp(`^(${MONTH})\\.?\\s+(\\d{1,2})${RANGE}(\\d{1,2})\\b(?![/\\d-])(?:,?\\s+(\\d{4})\\b)?`, 'i');
 const NAMED_MONTH = new RegExp(`^(${MONTH})\\.?\\s+(\\d{4})\\b`, 'i');
 const WRITTEN_DATE = new RegExp(`^(${MONTH})\\.?\\s+(\\d{1,2})(?:,?\\s+(\\d{4}))?$`, 'i');
+const CONTINUED_PERIOD = /^[ \t]*(?:[-/&]|(?:through|thru|to|until|and)\b|,?[ \t]*\d)/i;
 
 const monthNumber = (name: string) => MONTHS.findIndex(month => month.slice(0, 3).toLowerCase() === name.slice(0, 3).toLowerCase()) + 1;
 type PrintedDate = { month: number; day: number; year?: number };
 
 function printedDate(value: string): PrintedDate {
   const written = value.match(WRITTEN_DATE);
-  if (written) return { month: monthNumber(written[1]), day: Number(written[2]), year: Number(written[3]) || undefined };
+  if (written) return { month: monthNumber(written[1]), day: Number(written[2]), year: written[3] === undefined ? undefined : Number(written[3]) };
   if (value.includes('/')) {
     const [month, day, year] = value.split('/').map(Number);
     return { month, day, year };
@@ -43,7 +45,8 @@ function printedDate(value: string): PrintedDate {
 
 function singleMonth(start: PrintedDate, end: PrintedDate) {
   const year = start.year ?? end.year, month = start.month;
-  if (month !== end.month || (start.year && end.year && start.year !== end.year) || month < 1 || month > 12) return null;
+  if ((year !== undefined && year < 1000) || month !== end.month || month < 1 || month > 12) return null;
+  if (start.year !== undefined && end.year !== undefined && start.year !== end.year) return null;
   const lastDay = new Date(Date.UTC(year ?? 2000, month, 0)).getUTCDate();
   if (start.day < 1 || end.day < start.day || end.day > lastDay) return null;
   return { month, year };
@@ -52,40 +55,55 @@ function singleMonth(start: PrintedDate, end: PrintedDate) {
 function printedMonth(value: string) {
   const text = value.replace(/[–—\x96\x97]/g, '-');
   const range = text.match(DATE_RANGE);
-  if (range) return singleMonth(printedDate(range[1]), printedDate(range[2]));
+  if (range) return CONTINUED_PERIOD.test(text.slice(range[0].length)) ? null : singleMonth(printedDate(range[1]), printedDate(range[2]));
   const short = text.match(SHORT_RANGE);
   if (short) {
-    const month = monthNumber(short[1]), year = Number(short[4]) || undefined;
+    if (CONTINUED_PERIOD.test(text.slice(short[0].length))) return null;
+    const month = monthNumber(short[1]), year = short[4] === undefined ? undefined : Number(short[4]);
     return singleMonth({ month, year, day: Number(short[2]) }, { month, year, day: Number(short[3]) });
   }
   const named = text.match(NAMED_MONTH);
-  return named ? { month: monthNumber(named[1]), year: Number(named[2]) } : null;
+  if (!named || Number(named[2]) < 1000 || CONTINUED_PERIOD.test(text.slice(named[0].length))) return null;
+  return { month: monthNumber(named[1]), year: Number(named[2]) };
 }
 
 /** Advisory only. Read the current statement under its existing document grant. */
 export async function statementReview(db: D1Database, actor: Actor, j: Data, request: Data, file?: Data) {
   const [year, month] = j.period_start.split('-').map(Number);
   if (!file || !request.organizer_active || !/\bstatements?\b/i.test(request.label) || j.period_label !== `${MONTHS[month - 1]?.slice(0, 3)} ${year}`) return null;
-  const source = await stmt(db, `SELECT f.id,f.storage,f.content_base64 FROM b_files f
+  const canParse = file.size <= MAX_BYTES && (file.mime === 'application/pdf' || /\.pdf$/i.test(file.name));
+  const source = await stmt(db, `SELECT f.id,f.storage,CASE WHEN ? THEN f.content_base64 END content_base64
+    FROM b_files f JOIN b_jobs ON b_jobs.id=f.job_id
     WHERE f.id=? AND f.job_id=? AND f.request_id=? AND f.erased_at IS NULL
-    AND f.content_base64 IS NOT NULL AND ${documentAuthority(actor, 'f.id')}`, file.id, j.id, request.id).first<Data>();
+    AND f.content_base64 IS NOT NULL AND ${visibleJobSql} AND ${documentAuthority(actor, 'f.id')}`,
+    Number(canParse), file.id, j.id, request.id, ...visibleJobParams(actor)).first<Data>();
   if (!source) return null;
   const expected = `${MONTHS[month - 1]} ${year}`;
   const manual = { kind: 'manual_review', fileId: file.id, expected };
-  if (file.size > MAX_BYTES || (file.mime !== 'application/pdf' && !/\.pdf$/i.test(file.name))) return manual;
+  if (!canParse) return manual;
   let sourceText: string;
   try {
-    sourceText = await documentText('application/pdf', 'statement.pdf', await documentBytes(db, source));
+    const bytes = await documentBytes(db, source);
+    if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return manual;
+    sourceText = await documentText('application/pdf', 'statement.pdf', bytes, STATEMENT_STREAM_BYTES);
   } catch (error) {
     if (error instanceof Fault && error.status === 404) return null;
     return manual;
   }
   // Only a labeled coverage period is evidence. Other dates may be transactions or issue dates.
-  const headers = [...sourceText.matchAll(/\b(?:(?:statement|billing)\s+period|period\s+covered)\s*[:\-]?\s*/gi)];
-  const periods = headers.map(header => printedMonth(sourceText.slice(header.index + header[0].length, header.index + header[0].length + 100)));
-  const period = periods[0];
-  if (!period || periods.some(other => !other || other.month !== period.month || other.year !== period.year)) return manual;
-  if (period.month === month && (period.year === undefined || period.year === year)) return null;
+  const headers = sourceText.matchAll(/\b(?:(?:statement|billing)\s+period|period\s+covered)\b\s*[:\-]?\s*(?:from\s+)?/gi);
+  let period: ReturnType<typeof printedMonth> = null;
+  for (const header of headers) {
+    const start = header.index + header[0].length;
+    const candidate = printedMonth(sourceText.slice(start, start + 100));
+    if (!candidate || (period && (candidate.month !== period.month || candidate.year !== period.year))) return manual;
+    period = candidate;
+  }
+  if (!period) return manual;
+  if (period.month === month) {
+    if (period.year === undefined) return manual;
+    if (period.year === year) return null;
+  }
   const printed = MONTHS[period.month - 1] + (period.year === undefined ? '' : ` ${period.year}`);
   return { kind: 'wrong_month', fileId: file.id, expected, printed };
 }
