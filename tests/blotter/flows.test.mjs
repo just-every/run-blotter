@@ -6,7 +6,7 @@ import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signW
 import { harness } from './harness.mjs';
 import { mobileTimeJourney, mobileTaskJourney } from './mobile-ui.mjs';
 
-let h, reviewer, preparer, client, template, job, nextJob, csv, oldArchive, newArchive, erasedFile, keptFile;
+let h, reviewer, preparer, client, template, job, nextJob, csv, erasedFile, keptFile;
 const b64 = text => Buffer.from(text).toString('base64');
 const portalToken = mail => (mail.text ?? mail.html).match(/\/portal\/(up_[0-9a-f]{64})/)?.[1];
 
@@ -665,18 +665,16 @@ test('BASE-001 / IMPORT-001 legacy client list move-in: dry run, exact commit, j
   assert.ok(after.some(c => c.id === used.id), 'A client with a job survives undo');
 });
 
-test('BASE-001 / erasing a file removes its bytes everywhere and fences older archives', async () => {
-  oldArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+test('BASE-001 / erase a file and restore only an intact current archive into an empty installation', async () => {
+  const oldArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
   assert.ok(oldArchive.includes('runeditrun-portability'));
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: erasedFile.name, reason: 'Client asked' }, reviewer, 403);
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: 'wrong', reason: 'Client asked' }, h.owner, 400);
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: erasedFile.name, reason: 'Client withdrew consent' }, h.owner);
   await h.json('/files/' + erasedFile.id, undefined, h.owner, 404);
-  newArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+  const newArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
   assert.ok(!newArchive.includes(b64('INV-1 $110')), 'Erased bytes are absent from new archives');
-});
 
-test('BASE-001 / restore needs an empty installation, an intact archive and the latest erasure journal', async () => {
   await h.json('/restore', { archive: newArchive, confirm:'RESTORE',acknowledge: 'erasure history unverified: supply your latest erasure journal' }, h.owner, 409);
   const target = await harness();
   try {

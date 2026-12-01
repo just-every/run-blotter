@@ -5732,7 +5732,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "8ce239223e24ca472868140b2453e54f97579dfcafcb6b3f50dfc3712383e377",
+      "sha256": "2a90d48817ef4ddefcc287e5dd90026068f4c4850cffdeba06975325ce9989a2",
       "executable": false
     },
     "tests/agent-door/activity.mjs": {
@@ -5904,7 +5904,7 @@
       "executable": false
     },
     "tests/blotter/flows.test.mjs": {
-      "sha256": "08c6849867bb797061b842c6b70069209063659a0a4201280b650a33aeaab94a",
+      "sha256": "f40077a450c4409a957f8e04c2c4d31b10aa0a3f68f66b501a800a8dcfbd8661",
       "executable": false
     },
     "tests/blotter/harness.mjs": {
