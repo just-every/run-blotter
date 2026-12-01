@@ -41,15 +41,16 @@ export function TransactionQuestions({ detail, actor, run, tick }: { detail: Row
     </details> : <p className="muted">Add a statement to the job’s client documents to record a transaction.</p>)}
     {view?.questions.map((q: Row) => {
       const latest = q.rounds.at(-1);
+      const withdrawn = q.status === 'declined' && !!latest;
       const decision = (data: Row) => run(() => api(`${path}/${q.id}/decide`, { ...data, roundId: latest?.id }), 'Transaction decision recorded');
       return <article key={q.id} className="record">
         <h3>{q.description ?? 'Erased transaction'} · {money(q.amount_cents, q.currency)}</h3>
         <p>{day(q.posted_on)}{q.line_ref && <> · Line {q.line_ref}</>} · {q.statement_erased_at ? 'Statement erased' : <a href={`/api/blotter/files/${q.statement_id}`}>{q.statement_name}</a>}</p>
-        <p className="muted">{q.status === 'draft' ? 'Draft' : q.status === 'resolved' ? 'Resolved' : q.status === 'declined' ? 'Declined' : latest?.answered_at ? 'Ready for reviewer judgment' : 'Waiting for client evidence'}</p>
+        <p className="muted">{q.status === 'draft' ? 'Draft' : q.status === 'resolved' ? 'Resolved' : withdrawn ? 'Withdrawn' : q.status === 'declined' ? 'Declined' : !q.source_available ? 'Statement unavailable' : latest?.answered_at ? 'Ready for reviewer judgment' : 'Waiting for client evidence'}</p>
         {(q.status === 'draft' || q.status === 'declined') && q.draft && <p>{q.draft}</p>}
-        {q.declined_by && <p>Declined by {q.declined_by} · {when(q.declined_at)}{q.decline_note && <> · {q.decline_note}</>}</p>}
+        {q.declined_by && <p>{withdrawn ? 'Withdrawn' : 'Declined'} by {q.declined_by} · {when(q.declined_at)}{q.decline_note && <> · {q.decline_note}</>}</p>}
         {prepare && q.status === 'draft' && job.status !== 'signed_off' && <>
-          <Form label="Approve for client portal" disabled={!recipients.length} submit={data => decision({ ...data, decision: 'approve' })}>
+          <Form label="Approve for client portal" disabled={!recipients.length || !q.portal_source_available} submit={data => decision({ ...data, decision: 'approve' })}>
             <Field label="Client recipient" name="contactId"><select name="contactId" defaultValue={recipients.length === 1 ? recipients[0].id : ''} required>
               <option value="" disabled>Choose an authorized contact</option>
               {recipients.map((c: Row) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}
@@ -68,21 +69,28 @@ export function TransactionQuestions({ detail, actor, run, tick }: { detail: Row
           {r.receipt_available ? <p><a href={`/api/blotter${path}/receipts/${r.id}`}>Download {r.receipt_name}</a></p> : r.receipt_sha256 && <p>Receipt erased</p>}
           {r.decision && <p><strong>{r.decision === 'more' ? 'More evidence requested' : 'Resolved'}</strong> by {r.decided_by} · {when(r.decided_at)}{r.decision_note && <><br />{r.decision_note}</>}</p>}
         </li>)}</ol>}
-        {prepare && q.status === 'waiting' && latest && !latest.answered_at && <details>
+        {(prepare || (review && latest?.ordinal > 1)) && q.status === 'waiting' && q.portal_source_available && latest && !latest.answered_at && <details>
           <summary>Share a new client link</summary>
-          <p>A new link replaces the recipient’s previous link for this job.</p>
-          <button onClick={() => run(async () => {
+          <p>Share this link only with {recipients.find((c: Row) => c.id === latest.contact_id)?.name ?? 'the authorized recipient'}. A new link replaces their previous link for this job.</p>
+          <button disabled={!recipients.some((c: Row) => c.id === latest.contact_id)} onClick={() => run(async () => {
             setLink({ ...await api(`${path}/${q.id}/link`, {}), questionId: q.id });
           }, 'Client link created')}>Create client link</button>
           {link?.questionId === q.id && <Field label="Client portal link" name="portalUrl">
             <input name="portalUrl" readOnly value={link!.portalUrl} onFocus={event => event.currentTarget.select()} />
           </Field>}
         </details>}
-        {review && q.status === 'waiting' && latest?.receipt_available && !latest.decision && <>
+        {review && q.status === 'waiting' && latest && (!latest.answered_at || !q.source_available) && <details>
+          <summary>Withdraw question</summary>
+          <p>Record why this question should be removed from the portal and from the sign-off requirements.</p>
+          <Form label="Confirm withdrawal" submit={data => decision({ ...data, decision: 'withdraw' })}>
+            <Field label="Reason for withdrawing" name="note"><textarea name="note" rows={2} maxLength={2000} required /></Field>
+          </Form>
+        </details>}
+        {review && q.status === 'waiting' && q.source_available && latest?.receipt_available && !latest.decision && <>
           <Form label="Resolve transaction question" submit={data => decision({ ...data, decision: 'resolve' })}>
             <Field label="Transaction review note" name="note" />
           </Form>
-          <details><summary>Request more evidence</summary>
+          {q.portal_source_available && <details><summary>Request more evidence</summary>
             <Form label="Send follow-up question" disabled={!recipients.length} submit={data => decision({ ...data, decision: 'more' })}>
               <Field label="What should the client send?" name="note"><textarea name="note" rows={2} maxLength={2000} required /></Field>
               <Field label="Client recipient" name="contactId"><select name="contactId" defaultValue={recipients.some((c: Row) => c.id === latest.contact_id) ? latest.contact_id : ''} required>
@@ -90,7 +98,7 @@ export function TransactionQuestions({ detail, actor, run, tick }: { detail: Row
                 {recipients.map((c: Row) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}
               </select></Field>
             </Form>
-          </details>
+          </details>}
         </>}
       </article>;
     })}

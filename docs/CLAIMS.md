@@ -126,7 +126,7 @@ Gap:
 
 Status: **partial**.
 
-Evidence: `tests/blotter/transaction-questions.test.mjs` — “LEDGER-002: statement-line questions retain client receipts and reviewer decisions and block sign-off until resolved” (exact statement and receipt hashes and bytes, native job and contact scope, portal link revocation, browser reply and review, attributed follow-up and resolution, archive round trip, erasure preview and stale-restore refusal).
+Evidence: `tests/blotter/transaction-questions.test.mjs` — “LEDGER-002: statement-line questions retain client receipts and reviewer decisions and block sign-off until resolved” (exact statement and receipt hashes and bytes, native job and contact scope, portal link and source revocation, browser preparation, reply and review, attributed withdrawal, follow-up and resolution, full transaction record archive round trip, erasure preview and stale-restore refusal).
 
 Gap: Manual statement-line questions and receipt review are implemented. Connected QBO and Xero source selection and snapshots, reconciliation and prior-period variance analysis, and their inherited activation evidence remain open.
 

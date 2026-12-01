@@ -7,6 +7,7 @@ import { currency } from './currency';
 import { issueLink } from './documents';
 import { fileDownload } from './document-downloads';
 import { documentAuthority } from './permissions';
+import { transactionStatementExists, transactionStatementsSql, unclassifiedStatementSql } from './transaction-source';
 
 const sourceSql = {
   request: `SELECT json_object('label',r.label,'status',r.status,'active',r.organizer_active,'updated',r.updated_at,
@@ -121,15 +122,13 @@ export async function decideReadiness(db: D1Database, actor: Actor, jobId: strin
   return readiness(db, actor, j.id);
 }
 
-const statementSql = `FROM b_files f JOIN b_requests r ON r.id=f.request_id AND r.job_id=f.job_id
-  WHERE f.job_id=? AND r.organizer_active=1 AND f.erased_at IS NULL AND f.content_base64 IS NOT NULL
-  AND NOT EXISTS(SELECT 1 FROM b_sensitive_documents d WHERE d.file_key=f.id)`;
+const statementSql = `${transactionStatementsSql} AND f.job_id=? AND ${unclassifiedStatementSql}`;
 const transactionJobGuard = (db: D1Database, actor: Actor, j: Data) => guard(db,
   `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND ${visibleJobSql}
     AND EXISTS(SELECT 1 FROM b_clients c WHERE c.id=b_jobs.client_id AND c.lifecycle='active' AND c.merged_into IS NULL))`,
   j.id, j.revision, ...visibleJobParams(actor));
-const transactionSourceGuard = (db: D1Database, j: Data, fileId: string, sha256: string) => guard(db,
-  `EXISTS(SELECT 1 ${statementSql} AND f.id=? AND f.sha256=?)`, j.id, fileId, sha256);
+const transactionSourceGuard = (db: D1Database, questionId: string, forPortal: boolean) => guard(db,
+  `EXISTS(SELECT 1 FROM b_transaction_questions q WHERE q.id=? AND ${transactionStatementExists(forPortal)})`, questionId);
 const evidenceOutstandingSql = "SELECT 1 FROM b_transaction_questions WHERE job_id=? AND status IN ('draft','waiting')";
 
 export async function requireTransactionEvidence(db: D1Database, jobId: string) {
@@ -142,7 +141,8 @@ export async function transactionReadiness(db: D1Database, actor: Actor, jobId: 
   const j = await job(db, actor, jobId);
   const [statements, questions, rounds, outstanding] = await Promise.all([
     rows(db, `SELECT f.id,f.name,r.label ${statementSql} ORDER BY r.ordinal,f.uploaded_at,f.id`, j.id),
-    rows(db, `SELECT q.*,f.name statement_name,f.erased_at statement_erased_at
+    rows(db, `SELECT q.*,f.name statement_name,f.erased_at statement_erased_at,
+      ${transactionStatementExists(false)} source_available, ${transactionStatementExists(true)} portal_source_available
       FROM b_transaction_questions q JOIN b_files f ON f.id=q.statement_id
       WHERE q.job_id=? AND ${documentAuthority(actor, 'q.statement_id')} ORDER BY q.prepared_at,q.id`, j.id),
     rows(db, `SELECT r.id,r.question_id,r.ordinal,r.contact_id,r.prompt,r.sent_by,r.sent_at,r.answer,r.answered_at,
@@ -162,19 +162,21 @@ export async function transactionReadiness(db: D1Database, actor: Actor, jobId: 
 }
 
 const canPrepareTransaction = (actor: Actor, j: Data) =>
-  insist(actor.role === 'owner' || actor.email === j.preparer_email, 'Only the assigned preparer or principal can send transaction questions', 403);
+  actor.role === 'owner' || actor.email === j.preparer_email;
+const canReviewTransaction = (actor: Actor, j: Data) =>
+  actor.role === 'owner' || (actor.role === 'reviewer' && actor.email === j.reviewer_email);
 
 export async function recordTransactionQuestion(db: D1Database, actor: Actor, jobId: string, body: Data) {
   human(actor);
   const j = await job(db, actor, jobId);
-  canPrepareTransaction(actor, j);
+  insist(canPrepareTransaction(actor, j), 'Only the assigned preparer or principal can record transaction questions', 403);
   insist(j.status === 'open', 'Record transactions on open jobs', 409);
   const fileId = text(body.statementId, 'Statement', 100);
   const file = await stmt(db, `SELECT f.sha256 ${statementSql} AND f.id=?`, j.id, fileId).first<Data>();
   insist(file, 'Statement file not found on this job', 404);
   const line = text(body.lineRef, 'Statement line reference', 100);
   const posted = text(body.postedOn, 'Transaction date', 10);
-  insist(Number.isFinite(Date.parse(posted)), 'Transaction date: use a valid YYYY-MM-DD date');
+  insist(Number.isFinite(Date.parse(`${posted}T00:00:00Z`)), 'Transaction date: use a valid YYYY-MM-DD date');
   const postedOn = date(posted, 'Transaction date');
   const description = text(body.description, 'Transaction description', 200);
   const amount = integer(body.amountCents, 'Transaction amount in cents', -100_000_000_000, 100_000_000_000);
@@ -184,7 +186,8 @@ export async function recordTransactionQuestion(db: D1Database, actor: Actor, jo
   insist(!already, 'This statement line already has a transaction question', 409);
   const questionId = id();
   await atomic(db, actor, [
-    ...transactionJobGuard(db, actor, j), ...transactionSourceGuard(db, j, fileId, file.sha256),
+    ...transactionJobGuard(db, actor, j),
+    ...guard(db, `EXISTS(SELECT 1 ${statementSql} AND f.id=? AND f.sha256=?)`, j.id, fileId, file.sha256),
     stmt(db, `INSERT INTO b_transaction_questions(id,job_id,statement_id,statement_sha256,line_ref,posted_on,description,amount_cents,currency,draft,prepared_by,prepared_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, questionId, j.id, fileId, file.sha256, line, postedOn, description, amount, code, prompt, actor.email, now()),
     stmt(db, 'UPDATE b_jobs SET revision=? WHERE id=?', id(), j.id),
@@ -201,18 +204,21 @@ export async function decideTransactionQuestion(db: D1Database, actor: Actor, jo
   human(actor);
   const j = await job(db, actor, jobId);
   insist(j.status !== 'signed_off' && !j.reviewed_at, 'This job has already been reviewed', 409);
-  const q = await stmt(db, `SELECT * FROM b_transaction_questions WHERE id=? AND job_id=?
-    AND ${documentAuthority(actor, 'statement_id')}`, questionId, j.id).first<Data>();
+  const q = await stmt(db, `SELECT q.*,${transactionStatementExists(false)} source_available,
+    ${transactionStatementExists(true)} portal_source_available FROM b_transaction_questions q WHERE q.id=? AND q.job_id=?
+    AND ${documentAuthority(actor, 'q.statement_id')}`, questionId, j.id).first<Data>();
   insist(q, 'Transaction question not found', 404);
   const decision = text(body.decision, 'Decision', 20), at = now();
-  const statements = [...transactionJobGuard(db, actor, j)];
+  const statements = [...transactionJobGuard(db, actor, j), ...guard(db,
+    `EXISTS(SELECT 1 FROM b_transaction_questions q WHERE q.id=? AND ${documentAuthority(actor, 'q.statement_id')})`, q.id)];
   let status: string;
   if (decision === 'approve' || decision === 'decline') {
-    canPrepareTransaction(actor, j);
+    insist(canPrepareTransaction(actor, j), 'Only the assigned preparer or principal can approve or decline transaction drafts', 403);
     insist(q.status === 'draft', 'Only draft questions can be approved or declined', 409);
     if (decision === 'approve') {
       const contact = await recipientFor(db, j.client_id, 'request', optional(body.contactId, 'Contact', 100) || undefined);
-      statements.push(...transactionSourceGuard(db, j, q.statement_id, q.statement_sha256),
+      insist(q.portal_source_available, 'The statement is unavailable for a client question', 409);
+      statements.push(...transactionSourceGuard(db, q.id, true),
         ...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
         insertRound(db, q, 1, contact.id, q.draft, actor, at));
       status = 'waiting';
@@ -222,22 +228,32 @@ export async function decideTransactionQuestion(db: D1Database, actor: Actor, jo
       status = 'declined';
     }
   } else {
-    insist(decision === 'more' || decision === 'resolve', 'Choose approve, decline, request more evidence or resolve');
-    need(actor, 'owner', 'reviewer');
-    insist(actor.role === 'owner' || actor.email === j.reviewer_email, 'Only the assigned reviewer or principal can judge transaction evidence', 403);
+    insist(decision === 'more' || decision === 'resolve' || decision === 'withdraw', 'Choose approve, decline, request more evidence, resolve or withdraw');
+    insist(canReviewTransaction(actor, j), 'Only the assigned reviewer or principal can judge transaction evidence', 403);
     insist(j.status === 'review' && q.status === 'waiting', 'Submit this job for review before judging outstanding transaction evidence', 409);
     const round = await stmt(db, 'SELECT id,ordinal,contact_id,answered_at,decision,receipt_base64 IS NOT NULL AS has_receipt FROM b_transaction_rounds WHERE question_id=? ORDER BY ordinal DESC LIMIT 1', q.id).first<Data>();
-    insist(round?.answered_at && round.has_receipt && !round.decision, 'The latest question needs a client answer and receipt', 409);
-    insist(body.roundId === round.id, 'The latest evidence changed. Refresh and review it before deciding.', 409);
-    const note = text(body.note, decision === 'more' ? 'What the client should send' : 'Reviewer note', 2000);
-    if (decision === 'more') {
-      const contact = await recipientFor(db, j.client_id, 'request', optional(body.contactId, 'Contact', 100) || round.contact_id);
-      statements.push(...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
-        insertRound(db, q, round.ordinal + 1, contact.id, note, actor, at));
+    insist(round && body.roundId === round.id && !round.decision, 'The latest evidence changed. Refresh and review it before deciding.', 409);
+    if (decision === 'withdraw') {
+      insist(!round.answered_at || !q.source_available, 'Review the submitted evidence before closing this question', 409);
+      const note = text(body.note, 'Reason for withdrawing', 2000);
+      statements.push(...guard(db, `EXISTS(SELECT 1 FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
+        WHERE r.id=? AND (r.answered_at IS NULL OR NOT ${transactionStatementExists(false)}))`, round.id),
+        stmt(db, 'UPDATE b_transaction_questions SET declined_by=?,declined_at=?,decline_note=? WHERE id=?', actor.email, at, note, q.id));
+      status = 'declined';
+    } else {
+      insist(round.answered_at && round.has_receipt, 'The latest question needs a client answer and receipt', 409);
+      insist(decision === 'more' ? q.portal_source_available : q.source_available, 'The statement is unavailable for this decision', 409);
+      const note = text(body.note, decision === 'more' ? 'What the client should send' : 'Reviewer note', 2000);
+      if (decision === 'more') {
+        const contact = await recipientFor(db, j.client_id, 'request', optional(body.contactId, 'Contact', 100) || round.contact_id);
+        statements.push(...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
+          insertRound(db, q, round.ordinal + 1, contact.id, note, actor, at));
+      }
+      statements.push(...transactionSourceGuard(db, q.id, decision === 'more'),
+        ...guard(db, 'EXISTS(SELECT 1 FROM b_transaction_rounds WHERE id=? AND answered_at IS NOT NULL AND receipt_base64 IS NOT NULL AND decision IS NULL)', round.id),
+        stmt(db, 'UPDATE b_transaction_rounds SET decision=?,decision_note=?,decided_by=?,decided_at=? WHERE id=?', decision, note, actor.email, at, round.id));
+      status = decision === 'resolve' ? 'resolved' : 'waiting';
     }
-    statements.push(...guard(db, 'EXISTS(SELECT 1 FROM b_transaction_rounds WHERE id=? AND answered_at IS NOT NULL AND receipt_base64 IS NOT NULL AND decision IS NULL)', round.id),
-      stmt(db, 'UPDATE b_transaction_rounds SET decision=?,decision_note=?,decided_by=?,decided_at=? WHERE id=?', decision, note, actor.email, at, round.id));
-    status = decision === 'resolve' ? 'resolved' : 'waiting';
   }
   statements.push(stmt(db, 'UPDATE b_transaction_questions SET status=? WHERE id=?', status, q.id),
     stmt(db, 'UPDATE b_jobs SET revision=? WHERE id=?', id(), j.id), audit(db, actor, `transaction.${decision}`, j.id, q.id));
@@ -248,14 +264,17 @@ export async function decideTransactionQuestion(db: D1Database, actor: Actor, jo
 export async function transactionClientLink(db: D1Database, actor: Actor, jobId: string, questionId: string, origin: string) {
   human(actor);
   const j = await job(db, actor, jobId);
-  canPrepareTransaction(actor, j);
-  const round = await stmt(db, `SELECT r.id,r.contact_id,r.answered_at FROM b_transaction_rounds r
+  insist(canPrepareTransaction(actor, j) || canReviewTransaction(actor, j), 'Only the assigned preparer, reviewer or principal can share transaction links', 403);
+  const round = await stmt(db, `SELECT r.id,r.ordinal,r.contact_id,r.answered_at,${transactionStatementExists(true)} portal_source_available FROM b_transaction_rounds r
     JOIN b_transaction_questions q ON q.id=r.question_id WHERE q.job_id=? AND q.id=? AND q.status='waiting'
     AND ${documentAuthority(actor, 'q.statement_id')} ORDER BY r.ordinal DESC LIMIT 1`, j.id, questionId).first<Data>();
   insist(j.status !== 'signed_off' && round && !round.answered_at, 'There is no transaction question waiting for a client reply', 409);
+  insist(canPrepareTransaction(actor, j) || round.ordinal > 1, 'Only the assigned preparer or principal can share the initial question', 403);
+  insist(round.portal_source_available, 'The statement is unavailable for a client question', 409);
   const contact = await recipientFor(db, j.client_id, 'request', round.contact_id);
   const link = await issueLink(db, actor, j.id, origin, contact.id);
   await atomic(db, actor, [...transactionJobGuard(db, actor, j), ...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
+    ...transactionSourceGuard(db, questionId, true),
     ...guard(db, 'EXISTS(SELECT 1 FROM b_transaction_rounds WHERE id=? AND answered_at IS NULL)', round.id),
     ...link.statements, audit(db, actor, 'transaction.link_issued', j.id, questionId)]);
   return { portalUrl: link.url, expiresAt: link.expiresAt };

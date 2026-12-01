@@ -21,6 +21,7 @@ import { notify } from './notifications';
 import { clientStatus } from './statuses';
 import { engagementOnly, localize, render, templateFiles, translationWarning, usable, valuesFor } from './messages';
 import { recipientFor } from './client-recipients';
+import { transactionStatementExists } from './transaction-source';
 import { atomic, audit, date, digest, guard, human, id, insist, now, optional, readableJob, rows, stmt, text, type Actor, type Data } from './model';
 
 const CLIENT = 'client (portal link)';
@@ -37,7 +38,8 @@ export async function clientProgress(db: D1Database, j: Data,contactId?:string,l
     rows(db, `SELECT
       (SELECT COUNT(*) FROM b_portal_items WHERE job_id=? AND kind='todo' AND status='open') +
       (SELECT COUNT(*) FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
-       WHERE q.job_id=? AND q.status='waiting' AND r.answered_at IS NULL AND (? IS NULL OR r.contact_id=?)) n`,
+       WHERE q.job_id=? AND q.status='waiting' AND r.answered_at IS NULL AND (? IS NULL OR r.contact_id=?)
+       AND ${transactionStatementExists(true)}) n`,
       j.id, j.id, contactId ?? null, contactId ?? null),
   ]);
   const applicable = steps.filter(s => s.state !== 'not_applicable'), done = applicable.filter(s => s.state === 'done').length;
@@ -71,7 +73,8 @@ export async function portalItems(db: D1Database, j: Data, contactId: string, la
     rows(db, `SELECT r.id,r.ordinal,r.prompt,r.answer,r.answered_at,r.receipt_name,
       q.line_ref,q.posted_on,q.description,q.amount_cents,q.currency
       FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
-      WHERE q.job_id=? AND r.contact_id=? AND q.erased_at IS NULL ORDER BY q.prepared_at,q.id,r.ordinal`, j.id, contactId),
+      WHERE q.job_id=? AND r.contact_id=? AND q.erased_at IS NULL AND q.status IN ('waiting','resolved')
+      AND ${transactionStatementExists(true)} ORDER BY q.prepared_at,q.id,r.ordinal`, j.id, contactId),
   ]);
   return { progress, ...conversation, transactionQuestions };
 }
@@ -119,7 +122,8 @@ export async function completeTodo(env: Bindings, token: string, todoId: string,
 export async function answerTransactionQuestion(env: Bindings, token: string, roundId: string, body: Data) {
   const db = runtimeBindings(env).DB, { link, job: j, contact } = await portalJob(db, token);
   const sql = `SELECT r.answered_at FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
-    WHERE r.id=? AND q.job_id=? AND r.contact_id=? AND q.erased_at IS NULL`;
+    WHERE r.id=? AND q.job_id=? AND r.contact_id=? AND q.erased_at IS NULL AND q.status IN ('waiting','resolved')
+    AND ${transactionStatementExists(true)}`;
   const args = [roundId, j.id, contact.id];
   const round = await stmt(db, sql, ...args).first<Data>();
   insist(round, 'Transaction question not found', 404);
@@ -130,6 +134,7 @@ export async function answerTransactionQuestion(env: Bindings, token: string, ro
   const sha256 = await digest(receipt.bytes);
   const [check, release] = linkGuard(db, link.id);
   await clientWrite(db, [check,
+    ...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
     ...guard(db, `EXISTS(${sql} AND r.answered_at IS NULL AND q.status='waiting')`, ...args),
     stmt(db, `UPDATE b_transaction_rounds SET answer=?,answered_at=?,receipt_name=?,receipt_mime=?,receipt_size=?,receipt_sha256=?,receipt_base64=? WHERE id=?`,
       answer, now(), receipt.name, receipt.mime, receipt.bytes.length, sha256, receipt.encoded, roundId),

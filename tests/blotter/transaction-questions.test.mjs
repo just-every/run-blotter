@@ -52,15 +52,48 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     await h.json(path, undefined, other, 404);
     await h.json(path, transaction, reviewer, 403);
     await h.json(path, { ...transaction, statementId: outsideUpload.id }, prep, 404);
-    const q = await h.json(path, transaction, prep);
+    await h.json(path, { ...transaction, postedOn: '2026-99-99' }, prep, 400);
+
+    browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}),
+      args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
+    const jobPanel = async cookie => {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
+      await context.addCookies(cookie.split('; ').map(entry => {
+        const at = entry.indexOf('=');
+        return { name: entry.slice(0, at), value: entry.slice(at + 1), url: h.origin };
+      }));
+      const page = await context.newPage();
+      await page.goto(h.origin + '/app');
+      await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
+      await page.getByRole('row').filter({ hasText: client.name }).getByRole('button', { name: 'Open', exact: true }).click();
+      return page.getByRole('region', { name: 'Transaction questions' });
+    };
+    const prepPanel = await jobPanel(prep);
+    await prepPanel.getByText('Record a statement transaction', { exact: true }).click();
+    await prepPanel.getByLabel('Statement file').selectOption(upload.id);
+    await prepPanel.getByLabel('Statement line reference').fill(transaction.lineRef);
+    await prepPanel.getByLabel('Transaction date').fill(transaction.postedOn);
+    await prepPanel.getByLabel('Transaction description').fill(transaction.description);
+    await prepPanel.getByLabel('Transaction amount').fill('3640.00');
+    await prepPanel.getByLabel('Question to ask the client').fill(prompt);
+    await prepPanel.getByRole('button', { name: 'Save question draft' }).click();
+    const firstCard = prepPanel.getByRole('article').filter({ hasText: 'Line 17' });
+    await firstCard.getByText(prompt, { exact: true }).waitFor();
+    const q = (await read()).questions[0];
     const second = await h.json(path, { ...transaction, lineRef: '18' }, prep);
     await h.json(path, transaction, prep, 409);
     await decide(second.id, { decision: 'decline', note: 'Duplicate-looking purchase already documented' }, prep);
     assert.deepEqual((await h.json(priorLink, undefined)).transactionQuestions, []);
     await decide(q.id, { decision: 'approve', contactId: contact.id }, reviewer, 403);
-    await decide(q.id, { decision: 'approve', contactId: contact.id }, prep);
+    await firstCard.getByLabel('Client recipient').selectOption(contact.id);
+    await firstCard.getByRole('button', { name: 'Approve for client portal' }).click();
+    await firstCard.getByText('Share a new client link', { exact: true }).click();
     await decide(q.id, { decision: 'approve', contactId: contact.id }, prep, 409);
-    const freshLink = portalPath(await h.json(`${path}/${q.id}/link`, {}, prep));
+    await h.json(`${path}/${q.id}/link`, {}, reviewer, 403);
+    await firstCard.getByRole('button', { name: 'Create client link' }).click();
+    const firstLink = firstCard.getByLabel('Client portal link');
+    await firstLink.waitFor();
+    const freshLink = new URL(await firstLink.inputValue()).pathname;
     await h.json(priorLink, undefined, '', 404);
     const portal = await h.json(freshLink, undefined);
     assert.equal(portal.transactionQuestions.length, 1);
@@ -78,6 +111,15 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     await h.json(replyPath(freshLink, asked.id), { ...firstReply, receipt: { ...firstReply.receipt, contentBase64: 'a' } }, '', 400);
     await h.json(replyPath(freshLink, asked.id), firstReply, '', 403, { origin: 'https://other.example.test' });
 
+    const restricted = await h.json(`/requests/${request}/files`, file('Restricted.csv', 'text/csv', 'id,date,description,amount\n19,2026-09-09,Printer,42.00\n'), prep);
+    const restrictedQuestion = await h.json(path, { ...transaction, statementId: restricted.id, lineRef: '19', description: 'Printer', amountCents: 4200 }, prep);
+    await decide(restrictedQuestion.id, { decision: 'approve', contactId: contact.id }, prep);
+    const restrictedRound = (await h.json(freshLink, undefined)).transactionQuestions.find(row => row.line_ref === '19');
+    assert.ok(restrictedRound, 'The approved question is visible before the source is restricted');
+    await h.json(`/access/documents/${restricted.id}`, { classification: 'Sensitive', reason: 'The statement has restricted information', emails: [reviewerEmail] }, h.owner);
+    assert.deepEqual((await h.json(freshLink, undefined)).transactionQuestions.map(row => row.id), [asked.id]);
+    await h.json(replyPath(freshLink, restrictedRound.id), firstReply, '', 404);
+
     await h.json(`/requests/${request}/decide`, { decision: 'accept' }, prep);
     await h.json(`${root}/steps`, { ordinal: 1, done: true }, prep);
     await h.json(`${root}/submit`, {}, prep);
@@ -88,9 +130,11 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     const resolve = roundId => ({ decision: 'resolve', roundId, note: 'Itemized receipt confirms the purchase' });
     assert.match((await signoff(reviewer, 409)).error, /outstanding transaction questions/i);
     await decide(q.id, resolve(asked.id), reviewer, 409);
+    const withdraw = { decision: 'withdraw', roundId: restrictedRound.id, note: 'The source statement was restricted before a response' };
+    await decide(restrictedQuestion.id, withdraw, prep, 404);
+    await decide(restrictedQuestion.id, withdraw, reviewer);
+    assert.equal((await read()).questions.find(row => row.id === restrictedQuestion.id).declined_by, reviewerEmail);
 
-    browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}),
-      args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
     const browserContext = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 900 } });
     const page = await browserContext.newPage();
     page.setDefaultTimeout(45_000);
@@ -117,21 +161,20 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     await decide(q.id, resolve(asked.id), await h.login('partner@example.test'), 403);
     await signoff(reviewer, 409);
 
-    await browserContext.addCookies(reviewer.split('; ').map(cookie => {
-      const at = cookie.indexOf('=');
-      return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
-    }));
-    const review = await browserContext.newPage();
-    await review.setViewportSize({ width: 1440, height: 1000 });
-    await review.goto(h.origin + '/app');
-    await review.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
-    await review.getByRole('row').filter({ hasText: client.name }).getByRole('button', { name: 'Open', exact: true }).click();
-    const reviewPanel = review.getByRole('region', { name: 'Transaction questions' });
+    await decide(q.id, { ...withdraw, roundId: asked.id }, reviewer, 409);
+    const reviewPanel = await jobPanel(reviewer);
     await reviewPanel.getByRole('link', { name: 'Download receipt.txt' }).waitFor();
     await reviewPanel.getByText('Request more evidence', { exact: true }).click();
     await reviewPanel.getByLabel('What should the client send?').fill(followup);
+    await reviewPanel.getByLabel('Client recipient').selectOption(otherContact.id);
     await reviewPanel.getByRole('button', { name: 'Send follow-up question' }).click();
     await reviewPanel.getByText('More evidence requested', { exact: true }).waitFor();
+    await reviewPanel.getByText('Share a new client link', { exact: true }).click();
+    await reviewPanel.getByRole('button', { name: 'Create client link' }).click();
+    const followupLinkInput = reviewPanel.getByLabel('Client portal link');
+    await followupLinkInput.waitFor();
+    const followupLink = new URL(await followupLinkInput.inputValue()).pathname;
+    await h.json(otherLink, undefined, '', 404);
 
     let question = (await read()).questions.find(item => item.id === q.id);
     assert.equal(question.statement_id, upload.id);
@@ -143,7 +186,11 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     assert.equal(question.rounds[0].decision_note, followup);
     assert.equal(question.rounds[0].contact_id, contact.id);
     assert.equal(question.rounds[0].receipt_base64, undefined, 'The review map carries metadata only');
-    const [first, next] = (await h.json(freshLink, undefined)).transactionQuestions;
+    const firstRounds = (await h.json(freshLink, undefined)).transactionQuestions;
+    const nextRounds = (await h.json(followupLink, undefined)).transactionQuestions;
+    assert.equal(firstRounds.length, 1, 'The first recipient never receives the new recipient’s round');
+    assert.equal(nextRounds.length, 1, 'The new recipient never receives the earlier answer or receipt name');
+    const [first] = firstRounds, [next] = nextRounds;
     assert.deepEqual([next.line_ref, next.ordinal, next.prompt], [first.line_ref, 2, followup]);
     assert.equal(next.answer, null);
     await signoff(reviewer, 409);
@@ -152,14 +199,23 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     const restored = await harness(); copies.push(restored);
     await restored.json('/restore', { archive: archived, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.deepEqual(await restored.json(path, undefined, restored.owner), await read(h.owner));
+    const archiveRows = archive => archive.trim().split('\n').map(line => JSON.parse(line)).filter(part => part.kind === 'part')
+      .flatMap(part => part.items).filter(row => ['b_transaction_questions', 'b_transaction_rounds'].includes(row.table));
+    const records = archiveRows(archived);
+    assert.equal(records.length, 6, 'Every transaction and round appears in the export');
+    assert.deepEqual(archiveRows(await (await restored.request('/api/blotter/backup', undefined, restored.owner)).text()), records);
     assert.equal(await (await restored.request(receiptUrl(asked.id), undefined, restored.owner)).text(), originalReceipt);
     const restoredJob = (await restored.json(root, undefined, restored.owner)).job;
     await restored.json(`${root}/review`, { revision: restoredJob.revision, decision: 'signoff', note: 'Outstanding follow-up' }, restored.owner, 409);
     await restored.json(freshLink, undefined, '', 404);
+    await restored.json(followupLink, undefined, '', 404);
 
     const payload = { answer: 'Here is the itemized receipt.', receipt: file('itemized.txt', 'text/plain', followupReceipt) };
-    const replies = await Promise.all([h.request('/api/blotter' + replyPath(freshLink, next.id), payload), h.request('/api/blotter' + replyPath(freshLink, next.id), payload)]);
+    await h.json(replyPath(freshLink, next.id), payload, '', 404);
+    const replies = await Promise.all([h.request('/api/blotter' + replyPath(followupLink, next.id), payload), h.request('/api/blotter' + replyPath(followupLink, next.id), payload)]);
     assert.deepEqual(replies.map(r => r.status).sort(), [200, 409], 'Concurrent submissions store exactly one response');
+    await h.json(`/clients/${client.id}/contacts`, { id: otherContact.id, revision: otherContact.revision, portal: false }, h.owner);
+    await h.json(followupLink, undefined, '', 404);
     await signoff(reviewer, 409);
     await decide(q.id, resolve(asked.id), reviewer, 409);
     await decide(q.id, resolve(next.id));
@@ -181,6 +237,7 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     assert.ok(plan.retained.some(item => item.key === 'transaction_evidence' && item.count === 1));
     await h.json(`/clients/${client.id}/erasure`, { planHash: plan.planHash, confirm: client.name, reason: 'Synthetic client closed' }, h.owner);
     assert.equal((await read(h.owner)).questions.find(item => item.id === second.id).draft, null);
+    assert.equal((await read(h.owner)).questions.find(item => item.id === restrictedQuestion.id).rounds[0].prompt, null);
     assert.equal(await (await h.request(receiptUrl(next.id), undefined, h.owner)).text(), followupReceipt);
     const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     const stale = await harness(); copies.push(stale);
