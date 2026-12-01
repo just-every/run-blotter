@@ -5,9 +5,11 @@ import { source, staffFile, scopeGuard, CONTACT_OK } from './document-source';
 import { gateLockedSql, gateRefusal } from './payment-gates';
 
 /** No documents import: these headers also avoid a documents/share circular dependency. */
-async function downloadResponse(db: D1Database, file: Data) {
+async function downloadResponse(db: D1Database, file: Data, expectedSha256?: string) {
   const safeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'text/plain'];
-  return new Response(await documentBytes(db,file), { headers: {
+  const bytes = await documentBytes(db,file);
+  insist(!expectedSha256 || await digest(bytes) === expectedSha256, 'Reviewed file is unavailable', 404);
+  return new Response(bytes, { headers: {
     'content-type': safeTypes.includes(file.mime) ? file.mime : 'application/octet-stream',
     'content-disposition': `attachment; filename="${String(file.name).replace(/[^A-Za-z0-9._ -]/g, '_')}"`,
     'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
@@ -53,11 +55,13 @@ export async function sharedDownload(db: D1Database, token: string) {
   return downloadResponse(db,file);
 }
 
-const contactSql = `SELECT f.* FROM b_document_sources f JOIN b_document_access a ON a.file_key=f.file_key
+const contactFiles = `FROM b_document_sources f JOIN b_document_access a ON a.file_key=f.file_key
   JOIN b_document_grants g ON g.file_key=f.file_key JOIN b_client_contacts c ON c.id=g.contact_id
-  JOIN b_clients e ON e.id=c.client_id WHERE f.file_key=? AND c.id=? AND a.visibility='contacts'
-  AND a.sha256=f.sha256 AND a.job_id=f.job_id AND a.client_id=f.client_id AND c.client_id=f.client_id
+  JOIN b_clients e ON e.id=c.client_id`;
+const contactFileAccess = `a.visibility='contacts' AND a.sha256=f.sha256
+  AND a.job_id=f.job_id AND a.client_id=f.client_id AND c.client_id=f.client_id
   AND ${CONTACT_OK} AND f.content_base64 IS NOT NULL`;
+const contactSql = `SELECT f.* ${contactFiles} WHERE f.file_key=? AND c.id=? AND ${contactFileAccess}`;
 
 /** Listing filter only. The download repeats this check atomically with its audit. */
 export async function contactCanRead(db: D1Database, fileRef: string, contactId: string) {
@@ -70,16 +74,31 @@ export async function contactCanRead(db: D1Database, fileRef: string, contactId:
   }
 }
 
+type ReviewedFile = { jobId: string; contactRevision: string; sha256: string; accessRevision: string };
+const reviewedFileAccess = (contactRevision: string, sha256: string, accessRevision: string) =>
+  `c.revision=${contactRevision} AND c.request_consent=1 AND c.email_consent=1
+    AND f.kind='file' AND f.sha256=${sha256} AND a.revision=${accessRevision} AND e.erased_at IS NULL`;
+const reviewedFileParams = (reviewed: ReviewedFile) => [reviewed.contactRevision, reviewed.sha256, reviewed.accessRevision];
+
+/** Filter message attachments using the same grants as the download door, in the listing query. */
+export const visibleReviewedFiles = `(SELECT json_group_array(json(x.value)) FROM json_each(b_portal_items.attachments) x
+  WHERE EXISTS(SELECT 1 ${contactFiles} WHERE f.file_key=json_extract(x.value,'$.id')
+    AND c.id=b_portal_items.recipient_contact_id AND ${contactFileAccess}
+    AND ${reviewedFileAccess('b_portal_items.recipient_contact_revision', "json_extract(x.value,'$.sha256')", "json_extract(x.value,'$.accessRevision')")}))`;
+
 /** The caller supplies a contact from a validated entity-scoped portal link. */
-export async function contactDownload(db: D1Database, fileRef: string, contactId: string, portalLinkId?: string) {
+export async function contactDownload(db: D1Database, fileRef: string, contactId: string, portalLinkId?: string, reviewed?: ReviewedFile) {
   const file = await source(db, fileRef), at = now();
+  const sql = contactSql + (reviewed ? ` AND ${reviewedFileAccess('?', '?', '?')}` : '');
+  const params = [file.file_key, contactId, ...(reviewed ? reviewedFileParams(reviewed) : [])];
   // A gate never reveals invoice information to a contact without a current file grant.
-  insist(await stmt(db, contactSql, file.file_key, contactId).first(), 'This contact cannot access this file', 404);
+  insist(await stmt(db, sql, ...params).first(), 'This contact cannot access this file', 404);
   const locked = await gateRefusal(db, file.file_key); insist(!locked, locked ?? '', 402);
-  const [check, release] = guard(db, `EXISTS(${contactSql}) AND NOT ${gateLockedSql} AND (? IS NULL OR EXISTS(SELECT 1 FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id WHERE l.id=? AND l.contact_id=? AND l.job_id=? AND l.revoked_at IS NULL AND l.expires_at>? AND j.status<>'signed_off'))`, file.file_key, contactId,file.file_key,portalLinkId??null,portalLinkId??null,contactId,file.job_id,at);
+  const [check, release] = guard(db, `EXISTS(${sql}) AND NOT ${gateLockedSql} AND (? IS NULL OR EXISTS(SELECT 1 FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id WHERE l.id=? AND l.contact_id=? AND l.job_id=? AND j.client_id=? AND l.revoked_at IS NULL AND l.expires_at>? AND j.status<>'signed_off'))`,
+    ...params, file.file_key, portalLinkId??null, portalLinkId??null, contactId, reviewed?.jobId ?? file.job_id, file.client_id, at);
   let result: D1Result<Data>[];
   try {
-    result = await db.batch<Data>([check, stmt(db, contactSql, file.file_key, contactId),
+    result = await db.batch<Data>([check, stmt(db, sql, ...params),
       stmt(db, `INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,'contact portal bearer (identity not verified)','file.downloaded',?,?,?)`,
         id(), file.file_key, JSON.stringify({ contactId, channel: 'contact_portal', identityVerified: false, sha256: file.sha256 }), at), release]);
   } catch (error) {
@@ -87,5 +106,5 @@ export async function contactDownload(db: D1Database, fileRef: string, contactId
     throw error;
   }
   insist(result[1].results[0], 'This contact cannot access this file', 404);
-  return downloadResponse(db,result[1].results[0]);
+  return downloadResponse(db,result[1].results[0],reviewed?.sha256);
 }

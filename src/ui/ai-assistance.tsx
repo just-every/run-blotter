@@ -52,7 +52,7 @@ export function AiAssistance({ detail, actor, run, tick }: PanelProps) {
             setResult(response); setConfirmed(false);
           }, 'Proposals ready for review')}>Process selected source</button>
         </fieldset>}
-        {result && <AiReview key={result.savedId ?? result.requestId} result={result} writable={writable && (result.purpose !== 'notice' || canNotice)} targets={data.targets ?? []} busy={busy} act={act} changed={setResult} />}
+        {result && <AiReview key={result.savedId ?? result.requestId} result={result} writable={writable && (result.purpose !== 'notice' || canNotice)} portalSender={writable && detail.job.access === 'full' && detail.job.status !== 'signed_off' ? actor.email : undefined} targets={data.targets ?? []} busy={busy} act={act} changed={setResult} />}
         <details><summary>Saved drafts ({data.drafts.length})</summary>
           {!data.drafts.length ? <p className="muted">No saved AI drafts.</p> : <ul className="list">{data.drafts.map((draft: Row) => <li key={draft.id}><button className="quiet" disabled={busy} onClick={() => openDraft(draft)}>Open {draft.purpose === 'notice' ? 'notice' : draft.purpose === 'document' ? 'document' : 'summary'} draft · {data.sources.find((item: Row) => item.id === draft.source_id && item.kind === draft.source_kind)?.label ?? draft.id}</button></li>)}</ul>}
         </details>
@@ -62,7 +62,7 @@ export function AiAssistance({ detail, actor, run, tick }: PanelProps) {
 }
 
 type Act = (work: () => Promise<void>, message: string) => Promise<void>;
-function AiReview({ result, writable, targets, busy, act, changed }: { result: Row; writable: boolean; targets: Row[]; busy: boolean; act: Act; changed: (result: Row) => void }) {
+function AiReview({ result, writable, portalSender, targets, busy, act, changed }: { result: Row; writable: boolean; portalSender?: string; targets: Row[]; busy: boolean; act: Act; changed: (result: Row) => void }) {
   const [output, setOutput] = useState<Row>(result.output), saved = !!result.savedId;
   const [decisions, setDecisions] = useState<Row[]>(result.decisions ?? []);
   const decide = async (field: string, decision: string, value: string, targetRequestId?: string) => act(async () => {
@@ -91,7 +91,7 @@ function AiReview({ result, writable, targets, busy, act, changed }: { result: R
       <div>
         <h3>Proposals for review</h3>
         {result.output.summary && proposal('summary', 'Summary', output.summary)}
-        {result.output.reply && (saved ? <AiReplyReview draftId={result.savedId} value={output.reply} writable={writable} busy={busy} act={act} legacyDecision={decisions.find(item => item.field === 'reply')} /> : proposal('reply', 'Reply draft', output.reply))}
+        {result.output.reply && (saved ? <AiReplyReview draftId={result.savedId} value={output.reply} writable={writable} portalSender={portalSender} busy={busy} act={act} legacyDecision={decisions.find(item => item.field === 'reply')} /> : proposal('reply', 'Reply draft', output.reply))}
         {(output.conflicts ?? []).length > 0 && <><h3>Unresolved conflicts</h3><ul>{output.conflicts.map((text: string, index: number) => <li key={index}>{text}</li>)}</ul></>}
         {(output.questions ?? []).map((text: string, index: number) => proposal(`question:${index}`, 'Client question', text))}
         {(output.validation ?? []).map((text: string, index: number) => proposal(`validation:${index}`, 'Document validation', text))}
@@ -110,7 +110,7 @@ function AiReview({ result, writable, targets, busy, act, changed }: { result: R
   </section>;
 }
 
-function AiReplyReview({ draftId, value, writable, busy, act, legacyDecision }: { draftId: string; value: string; writable: boolean; busy: boolean; act: Act; legacyDecision?: Row }) {
+function AiReplyReview({ draftId, value, writable, portalSender, busy, act, legacyDecision }: { draftId: string; value: string; writable: boolean; portalSender?: string; busy: boolean; act: Act; legacyDecision?: Row }) {
   const [state, setState] = useState<Row>(), [wording, setWording] = useState(value), [error, setError] = useState('');
   const [recipients, setRecipients] = useState<string[]>([]), [attachments, setAttachments] = useState<string[]>([]), [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
@@ -119,6 +119,11 @@ function AiReplyReview({ draftId, value, writable, busy, act, legacyDecision }: 
     return () => { active = false; };
   }, [draftId]);
   const review = state?.review;
+  const delivery = state?.delivery;
+  const send = () => act(async () => {
+    const result = await api(`/ai/drafts/${draftId}/send-to-portal`, { reviewId: review.id });
+    setState(current => ({ ...current, delivery: result.delivery }));
+  }, 'Reply sent to portal');
   const toggle = (id: string, selected: string[], changed: (values: string[]) => void) => { changed(selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id]); setConfirmed(false); };
   const decide = (decision: string) => act(async () => {
     const bytes = new TextEncoder().encode(wording.trim()), hash = await crypto.subtle.digest('SHA-256', bytes);
@@ -130,7 +135,7 @@ function AiReplyReview({ draftId, value, writable, busy, act, legacyDecision }: 
   }, decision === 'accept' ? 'Reply review recorded; nothing sent' : 'Reply rejected; nothing sent');
   return <fieldset disabled={busy}>
     <legend>Review reply recipients and attachments</legend>
-    <p>This records your review only. Nothing is sent, shared or granted, and this record cannot authorize sending later.</p>
+    <p>Choose one contact with a current job portal link to send after accepting the review.</p>
     <Field label="Reply draft" name="reviewedReply"><textarea rows={4} maxLength={1200} value={review?.value ?? wording} readOnly={!writable || !!review || !!legacyDecision} onChange={event => { setWording(event.target.value); setConfirmed(false); }} /></Field>
     {error && <p role="alert">{error}</p>}
     {!state && !error && <p>Loading review choices…</p>}
@@ -141,6 +146,10 @@ function AiReplyReview({ draftId, value, writable, busy, act, legacyDecision }: 
       <p>Source fingerprint: <span style={{ overflowWrap: 'anywhere' }}>{review.source_fingerprint}</span></p>
       <ul>{review.recipients.map((c: Row) => <li key={c.id}>Recipient: {state.recipients.find((item: Row) => item.id === c.id)?.name ?? c.id} · revision {c.revision}</li>)}</ul>
       <ul>{review.attachments.map((f: Row) => <li key={f.id} style={{ overflowWrap: 'anywhere' }}>Attachment: {state.attachments.find((item: Row) => item.id === f.id)?.name ?? f.id} · original digest {f.sha256}</li>)}</ul>
+      {delivery ? <p role="status">Sent to portal</p> : review.decision === 'accept' && !review.historical && portalSender === review.reviewed_by && (
+        review.recipients.length === 1 ? <button type="button" onClick={send}>Send to portal</button>
+          : <p>Prepare a fresh review for one contact to send it to the portal.</p>
+      )}
     </> : legacyDecision ? <p>Earlier text-only decision: {legacyDecision.decision}. Prepare a fresh draft to review exact recipients and attachments.</p> : state && writable && <>
       {!state.sourceFingerprint ? <p>This older draft has no source fingerprint. Prepare and save a fresh draft before reviewing recipients.</p> : <>
         <fieldset><legend>Intended recipients</legend>

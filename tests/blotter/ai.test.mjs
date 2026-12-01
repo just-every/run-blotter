@@ -36,6 +36,75 @@ test('AI assistance requires owner enablement, an authorized explicit click and 
  }finally{await h.close();}
 });
 
+test('AI-001: a separate portal send delivers the exact reviewed reply once to its contact under live access',async()=>{
+ const h=await harness({bindings:aiBindings,aiResponse:aiEdge});try{
+  const s=await aiFixture(h);await s.enable(true,10);
+  const f=await replyFixture(h,s);
+  await h.json(`/requests/${s.d.requests[0].id}/decide`,{decision:'return',note:'Please provide the requested-period original.'},s.prep);
+  const linkFor=async contactId=>new URL((await h.json(`/jobs/${s.j.id}/reminders`,{contactId,message:'Open this job in the portal.'},s.prep)).portalUrl).pathname;
+  const primary=await linkFor(f.primary.id),second=await linkFor(f.second.id);
+  const view=(path,status=200)=>h.json(path,undefined,'',status);
+  const send=(draft,review,who=s.prep,status=200)=>h.json(`/ai/drafts/${draft.id}/send-to-portal`,{reviewId:review.id},who,status);
+  await h.json(`/jobs/${s.j.id}/portal/messages`,{body:noticeText},s.prep);
+
+  // An existing grant can reference an original on another job on this same entity.
+  const otherJob=await s.start(s.client.id,'2027-01-01'),request=(await s.detail(otherJob.id)).requests[0];
+  const original='Original bytes already shared with both contacts.';
+  const file=await h.json(`/requests/${request.id}/files`,{name:'Shared original.txt',mime:'text/plain',contentBase64:Buffer.from(original).toString('base64')},s.prep);
+  const access=await f.grant(file.id,[f.primary.id,f.second.id]);
+  const draft=await f.prepare({sourceKind:'portal',sourceId:s.j.id});
+  const intent=await f.intent(draft);
+  intent.recipients=intent.recipients.filter(c=>c.id===f.primary.id);
+  intent.attachments=[{id:file.id,sha256:sha256(original),accessRevision:access.revision}];
+  intent.value='Please confirm the first amount.\n\nKeep the original for your records.';
+  intent.textSha256=sha256(intent.value);
+  const review=(await f.review(draft,intent)).review;
+  assert.deepEqual((await view(primary)).messages.map(m=>m.body),[noticeText]);
+  await send(draft,review,s.reviewer,403);
+  await send(draft,{id:'different-review'},s.prep,409);
+  const mailCount=h.mails.length,providerCalls=h.aiCalls.length;
+  const [first,retry]=await Promise.all([send(draft,review),send(draft,review)]);
+  assert.deepEqual(first.delivery,retry.delivery);
+  assert.deepEqual([first.replayed,retry.replayed].sort(),[false,true]);
+  assert.deepEqual((await h.json(`/ai/drafts/${draft.id}/reply-review`,undefined,s.prep)).delivery,first.delivery);
+  assert.equal(h.mails.length,mailCount);assert.equal(h.aiCalls.length,providerCalls);
+  assert.equal((await h.json(`/documents/${file.id}/access`,undefined,h.owner)).revision,access.revision);
+  const messages=(await view(primary)).messages, delivered=messages.find(m=>m.id===first.delivery.id);
+  assert.equal(messages.filter(m=>m.body===intent.value).length,1);
+  assert.equal(delivered.body,intent.value);
+  assert.deepEqual(delivered.files.map(f=>f.name),['Shared original.txt']);
+  assert.deepEqual((await view(second)).messages.map(m=>m.body),[noticeText]);
+  const attachment=`/messages/${delivered.id}/files/${delivered.files[0].ordinal}`;
+  const download=path=>h.request('/api/blotter'+path+attachment);
+  const bytes=await download(primary);
+  assert.equal(bytes.status,200);assert.equal(await bytes.text(),original);
+  assert.equal((await download(second)).status,404);
+  const sent=(await h.json('/team',undefined,h.owner)).audit.filter(a=>a.action==='ai.reply_sent');
+  assert.deepEqual(sent.map(a=>[a.actor,a.object_id]),[['prep@example.test',delivered.id]]);
+
+  const rejected=await f.prepare();
+  const rejection=await f.intent(rejected,{decision:'reject',recipients:[],attachments:[]});
+  await send(rejected,(await f.review(rejected,rejection)).review,s.prep,409);
+  const pending=await f.prepare();
+  const pendingReview=(await f.review(pending,await f.intent(pending,{recipients:intent.recipients,attachments:intent.attachments}))).review;
+  await f.grant(file.id,[f.second.id]);
+  await send(pending,pendingReview,s.prep,409);
+  assert.deepEqual((await view(primary)).messages.find(m=>m.id===delivered.id).files,[]);
+  assert.equal((await download(primary)).status,404);
+
+  const withdrawn=await f.prepare();
+  const withdrawnReview=(await f.review(withdrawn,await f.intent(withdrawn,{recipients:intent.recipients,attachments:[]}))).review;
+  const current=await h.json(`/clients/${s.client.id}/contacts`,{id:f.primary.id,revision:f.primary.revision,portal:false},h.owner);
+  await send(withdrawn,withdrawnReview,s.prep,409);
+  await view(primary,404);
+  await h.json(`/clients/${s.client.id}/contacts`,{id:current.id,revision:current.revision,portal:true},h.owner);
+  const renewed=await linkFor(current.id);
+  assert.deepEqual((await view(renewed)).messages.map(m=>m.body),[noticeText]);
+  assert.deepEqual((await view(second)).messages.map(m=>m.body),[noticeText]);
+  assert.equal((await h.json('/team',undefined,h.owner)).audit.filter(a=>a.action==='ai.reply_sent').length,1);
+ }finally{await h.close();}
+});
+
 test('Document proposals require individual review, retain the source, copy only to an authorized same-job request and name unreadable sources',async()=>{
  const h=await harness({bindings:aiBindings,aiResponse:aiEdge});try{
   const s=await aiFixture(h);await s.enable(true,3,0.95);const original=await(await h.request(`/api/blotter/documents/${s.file.id}/file`,undefined,s.prep)).text();
@@ -115,20 +184,32 @@ test('AI drafts travel with attributed history, restore disabled, honor holds an
  const h=await harness({bindings:aiBindings,aiResponse:aiEdge}),copies=[];try{
   const s=await aiFixture(h);await s.enable();const f=await replyFixture(h,s),draft=await f.prepare(),r={output:draft.output};
   const intent=await f.intent(draft);intent.attachments=intent.attachments.filter(a=>a.id===f.file.id);
+  intent.recipients=intent.recipients.filter(c=>c.id===f.primary.id);
   const review=(await f.review(draft,intent)).review;
+  const sendPath=`/ai/drafts/${draft.id}/send-to-portal`,sendBody={reviewId:review.id};
+  await h.json(sendPath,sendBody,s.prep,409);
+  await h.json(`/requests/${s.d.requests[0].id}/decide`,{decision:'return',note:'Please provide the requested-period original.'},s.prep);
+  const link=await h.json(`/jobs/${s.j.id}/reminders`,{contactId:f.primary.id,message:'Open the job in the portal.'},s.prep);
+  const {delivery}=await h.json(sendPath,sendBody,s.prep);
   const download=await h.request('/api/blotter/backup',undefined,h.owner),archive=await download.text();assert.equal(download.status,200,archive.slice(0,1000));
+  assert.equal(archiveRows(archive,'b_portal_items').find(row=>row.id===delivery.id).recipient_contact_id,f.primary.id);
+  assert.deepEqual(archiveRows(archive,'b_portal_links'),[]);
   const restored=await harness({bindings:aiBindings,aiResponse:aiEdge});copies.push(restored);
   await restored.json('/restore',{archive,confirm:'RESTORE',acknowledge:'erasure history unverified: supply your latest erasure journal'},restored.owner);
   assert.equal((await restored.json('/ai/settings',undefined,restored.owner)).enabled,false);
   assert.equal((await restored.json(`/ai/drafts/${draft.id}`,undefined,restored.owner)).output.summary,r.output.summary);
   const historical=(await restored.json(`/ai/drafts/${draft.id}/reply-review`,undefined,restored.owner)).review;
   assert.deepEqual(historical,{...review,restored:1,historical:true});
+  assert.deepEqual((await restored.json(`/ai/drafts/${draft.id}/reply-review`,undefined,restored.owner)).delivery,delivery);
+  await restored.json(sendPath,sendBody,restored.owner,409);
+  await restored.json(new URL(link.portalUrl).pathname,undefined,'',404);
   await restored.json(`/ai/drafts/${draft.id}/reply-review`,intent,restored.owner,409);
   assert.deepEqual(archiveRows(await(await restored.request('/api/blotter/backup',undefined,restored.owner)).text(),'b_ai_reply_reviews'),archiveRows(archive,'b_ai_reply_reviews'));
   await restored.json(`/jobs/${s.j.id}/ai`,{purpose:'summary',sourceKind:'document',sourceId:s.file.id,confirm:true},restored.owner,403);assert.equal(restored.aiCalls.length,0);
   assert.deepEqual(archiveRows(await(await restored.request('/api/blotter/backup',undefined,restored.owner)).text(),'b_ai_requests'),archiveRows(archive,'b_ai_requests'));
-  let d=await s.detail(s.j.id);await h.json(`/requests/${d.requests[0].id}/decide`,{decision:'accept'},s.prep);await h.json(`/jobs/${s.j.id}/steps`,{ordinal:1,done:true},s.prep);
-  d=await h.json(`/jobs/${s.j.id}/submit`,{revision:(await s.detail(s.j.id)).job.revision},s.prep);await h.json(`/jobs/${s.j.id}/review`,{revision:d.job.revision,decision:'signoff',note:'Reviewed original'},s.reviewer);
+  await h.json(`/requests/${s.d.requests[0].id}/files`,{name:'Requested-period original.txt',mime:'text/plain',contentBase64:Buffer.from('The original for the requested period.').toString('base64')},s.prep);
+  await h.json(`/requests/${s.d.requests[0].id}/decide`,{decision:'accept'},s.prep);await h.json(`/jobs/${s.j.id}/steps`,{ordinal:1,done:true},s.prep);
+  const d=await h.json(`/jobs/${s.j.id}/submit`,{revision:(await s.detail(s.j.id)).job.revision},s.prep);await h.json(`/jobs/${s.j.id}/review`,{revision:d.job.revision,decision:'signoff',note:'Reviewed original'},s.reviewer);
   const hold=await h.json(`/clients/${s.client.id}/retention`,{scope:'class',class:'derived_ai',kind:'hold',owner:'owner@example.test',reviewDate:'2999-01-01',reason:'Retain draft during review'},h.owner);
   await h.json(`/clients/${s.client.id}/lifecycle`,{revision:(await h.json(`/clients/${s.client.id}/detail`,undefined,h.owner)).revision,lifecycle:'archived'},h.owner);
   let preview=await h.json(`/clients/${s.client.id}/erasure/preview`,undefined,h.owner);assert.ok(preview.classes.find(c=>c.class==='derived_ai').held>0);assert.ok(preview.externalCopies.some(c=>c.source==='ai-provider'));

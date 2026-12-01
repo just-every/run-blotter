@@ -16,6 +16,7 @@ import { contactGuard } from './client-recipients';
 import type { Bindings } from '../auth.server';
 import { runtimeBindings } from '../auth.server';
 import { portalJob } from './documents';
+import { contactDownload, visibleReviewedFiles } from './document-downloads';
 import { flowSteps } from './flow';
 import { notify } from './notifications';
 import { clientStatus } from './statuses';
@@ -54,15 +55,32 @@ export async function clientProgress(db: D1Database, j: Data,contactId?:string,l
 }
 
 /** The job's portal items, as the client sees them (no staff emails) or as staff see them. */
-async function items(db: D1Database, jobId: string, staff: boolean) {
-  const all = await rows(db, 'SELECT * FROM b_portal_items WHERE job_id=? ORDER BY created_at,id', jobId);
-  const shown = (i: Data) => staff ? i : { id: i.id, kind: i.kind, replyTo: i.reply_to, body: i.body, from: i.author === 'client' ? 'you' : 'your accountant', status: i.status, dueDate: i.due_date, response: i.response, closedAt: i.closed_at, createdAt: i.created_at,
-    ...(i.subject ? { subject: i.subject } : {}), files: JSON.parse(i.attachments).map((f: Data) => ({ ordinal: f.ordinal, name: f.name, mime: f.mime, size: f.size })) };
+const messageAudience = `(recipient_contact_id IS NULL OR (recipient_contact_id=? AND EXISTS(
+  SELECT 1 FROM b_client_contacts c JOIN b_jobs j ON j.client_id=c.client_id JOIN b_clients e ON e.id=c.client_id
+  WHERE j.id=b_portal_items.job_id AND c.id=b_portal_items.recipient_contact_id AND c.revision=b_portal_items.recipient_contact_revision
+  AND c.active=1 AND c.authorized=1 AND c.portal=1 AND c.request_consent=1 AND c.email_consent=1
+  AND e.lifecycle='active' AND e.erased_at IS NULL AND e.merged_into IS NULL)))`;
+const reviewedFile = (item: Data, file: Data) => ({
+  jobId: item.job_id, contactRevision: item.recipient_contact_revision, sha256: file.sha256, accessRevision: file.accessRevision,
+});
+
+async function items(db: D1Database, jobId: string, contactId?: string) {
+  const all = contactId === undefined
+    ? await rows(db, 'SELECT * FROM b_portal_items WHERE job_id=? ORDER BY created_at,id', jobId)
+    : await rows(db, `SELECT *,CASE WHEN ai_reply_review_id IS NULL THEN attachments ELSE ${visibleReviewedFiles} END visible_files
+        FROM b_portal_items WHERE job_id=? AND ${messageAudience} ORDER BY created_at,id`, jobId, contactId);
+  const shown = (i: Data) => {
+    if (contactId === undefined) return i;
+    const files: Data[] = JSON.parse(i.visible_files);
+    return { id: i.id, kind: i.kind, replyTo: i.reply_to, body: i.body, from: i.author === 'client' ? 'you' : 'your accountant',
+      status: i.status, dueDate: i.due_date, response: i.response, closedAt: i.closed_at, createdAt: i.created_at,
+      ...(i.subject ? { subject: i.subject } : {}), files: files.map(f => ({ ordinal: f.ordinal, name: f.name, mime: f.mime, size: f.size })) };
+  };
   return { messages: all.filter(i => i.kind !== 'todo').map(shown), todos: all.filter(i => i.kind === 'todo').map(shown) };
 }
 
-export async function portalItems(db: D1Database, j: Data,contactId?:string,language:Language='en') { return { progress: await clientProgress(db, j,contactId,language), ...await items(db, j.id, false) }; }
-export async function staffPortal(db: D1Database, j: Data) { return { progress: await clientProgress(db, j), ...await items(db, j.id, true) }; }
+export async function portalItems(db: D1Database, j: Data,contactId:string,language:Language='en') { return { progress: await clientProgress(db, j,contactId,language), ...await items(db, j.id, contactId) }; }
+export async function staffPortal(db: D1Database, j: Data) { return { progress: await clientProgress(db, j), ...await items(db, j.id) }; }
 
 const linkGuard = (db: D1Database, linkId: string) => guard(db, "EXISTS(SELECT 1 FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id WHERE l.id=? AND l.revoked_at IS NULL AND l.expires_at>? AND j.status<>'signed_off' AND EXISTS(SELECT 1 FROM b_client_contacts c JOIN b_clients e ON e.id=c.client_id WHERE c.id=l.contact_id AND c.client_id=j.client_id AND c.authorized=1 AND c.active=1 AND c.portal=1 AND c.request_consent=1 AND e.lifecycle='active'))", linkId, now());
 const clientAudit = (db: D1Database, action: string, objectId: string, detail: string) =>
@@ -162,12 +180,26 @@ export async function staffMessage(env: Bindings, actor: Actor, jobId: string, b
   return staffPortal(db, j);
 }
 
+/** The review's caller commits these statements together with its live authority and evidence checks. */
+export async function reviewedPortalMessage(db: D1Database, actor: Actor, jobId: string, review: Data, contact: Data, files: Data[]) {
+  const sentAt = now(), itemId = id();
+  const liveLink = 'SELECT 1 FROM b_portal_links WHERE job_id=? AND contact_id=? AND revoked_at IS NULL AND expires_at>?';
+  insist(await stmt(db, liveLink, jobId, contact.id, sentAt).first(), 'This contact needs a current portal link for this job', 409);
+  const [checkLink, release] = guard(db, `EXISTS(${liveLink})`, jobId, contact.id, now());
+  return { delivery: { id: itemId, sentAt }, statements: [checkLink,
+    stmt(db, `INSERT INTO b_portal_items(id,job_id,kind,body,author,status,created_at,attachments,recipient_contact_id,recipient_contact_revision,ai_reply_review_id)
+      VALUES(?,?,'message',?,?,'sent',?,?,?,?,?)`, itemId, jobId, review.value, actor.email, sentAt, JSON.stringify(files), contact.id, contact.revision, review.id),
+    audit(db, actor, 'ai.reply_sent', itemId, JSON.stringify({ reviewId: review.id, contactId: contact.id, textSha256: review.text_sha256 })), release] };
+}
+
 /** The client downloads a file that came with a message; the bytes must still be the ones recorded. */
 export async function portalMessageFile(db: D1Database, token: string, itemId: string, ordinal: string) {
-  const { link, job: j } = await portalJob(db, token);
-  const item = await stmt(db, "SELECT * FROM b_portal_items WHERE id=? AND job_id=? AND kind='message' AND template_id IS NOT NULL", itemId, j.id).first<Data>();
+  const { link, job: j, contact } = await portalJob(db, token);
+  const item = await stmt(db, `SELECT * FROM b_portal_items WHERE id=? AND job_id=? AND kind='message' AND ${messageAudience}`, itemId, j.id, contact.id).first<Data>();
   const recorded = item && (JSON.parse(item.attachments) as Data[]).find(f => String(f.ordinal) === ordinal);
-  const file = recorded && await stmt(db, 'SELECT name,mime,sha256,content_base64 FROM b_msg_template_files WHERE template_id=? AND version=? AND ordinal=?', item.template_id, item.template_version, recorded.ordinal).first<Data>();
+  insist(item && recorded, 'File not found', 404);
+  if (item.ai_reply_review_id) return contactDownload(db, recorded.id, contact.id, link.id, reviewedFile(item, recorded));
+  const file = await stmt(db, 'SELECT name,mime,sha256,content_base64 FROM b_msg_template_files WHERE template_id=? AND version=? AND ordinal=?', item.template_id, item.template_version, recorded.ordinal).first<Data>();
   insist(file && file.sha256 === recorded.sha256, 'File not found', 404);
   await stmt(db, 'INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,?,?)', id(), CLIENT, 'portal.message_file', item.id, `${file.name} ${file.sha256}`, now()).run();
   const safeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'text/plain'];

@@ -4,6 +4,9 @@ import { documentText } from './pdf-text';
 import { documentAuthority, requireDocument } from './permissions';
 import { digest, Fault, guard, human, insist, readableJob, readableJobParams, readableJobSql, rows, stmt, type Actor, type Data } from './model';
 
+// A contact-directed reply stays out of the job-wide conversation sent to the provider.
+export const portalSourceItems = "job_id=? AND kind IN ('message','question') AND recipient_contact_id IS NULL";
+
 export function aiScope(db: D1Database, actor: Actor, jobId: string, kind: string, sourceId: string) {
   const file = "'" + sourceId.replaceAll("'", "''") + "'";
   return guard(db, `EXISTS(SELECT 1 FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id WHERE b_jobs.id=?
@@ -21,7 +24,7 @@ export async function aiJob(db: D1Database, actor: Actor, jobId: string) {
 export async function aiSources(db: D1Database, actor: Actor, jobId: string) {
   await aiJob(db, actor, jobId);
   const sources: Data[] = [];
-  if (await stmt(db, "SELECT 1 FROM b_portal_items WHERE job_id=? AND kind IN ('message','question')", jobId).first())
+  if (await stmt(db, `SELECT 1 FROM b_portal_items WHERE ${portalSourceItems}`, jobId).first())
     sources.push({ id: jobId, kind: 'portal', label: 'Client portal conversation' });
   for (const f of await rows(db, "SELECT file_key,name FROM b_document_sources WHERE job_id=? AND kind='file' AND content_base64 IS NOT NULL ORDER BY name", jobId)) {
     try { await requireDocument(db, actor, f.file_key); sources.push({ id: f.file_key, kind: 'document', label: f.name }); }
@@ -34,7 +37,7 @@ export async function aiSource(db: D1Database, actor: Actor, jobId: string, kind
   let value = '', label = '', href = '', ids: string[] = [], requestLabel = '', originalSha256 = '';
   if (kind === 'portal') {
     insist(sourceId === jobId, 'Select this job’s portal conversation', 404);
-    const messages = await rows(db, "SELECT id,body,response,created_at FROM b_portal_items WHERE job_id=? AND kind IN ('message','question') ORDER BY created_at,id", jobId);
+    const messages = await rows(db, `SELECT id,body,response,created_at FROM b_portal_items WHERE ${portalSourceItems} ORDER BY created_at,id`, jobId);
     insist(messages.length, 'No portal conversation is available', 404);
     value = messages.map(m => `${m.created_at} [${m.id}]\n${m.body}${m.response ? '\nReply: ' + m.response : ''}`).join('\n\n');
     ids = messages.map(m => m.id); label = 'Client portal conversation'; href = `/app?job=${encodeURIComponent(jobId)}#job-portal`;
