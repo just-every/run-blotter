@@ -282,9 +282,11 @@ The staff job screen and `GET /api/blotter/jobs/:id` show the workpaper
 under `bankReconciliation.workpaper` for full-access staff sessions. It uses
 the job's currency and calculates statement balance minus outstanding checks
 plus deposits in transit, then subtracts the ledger balance. The existing
-review door requires a zero difference, both source files available to the
-reviewer, and a reviewer independent of the workpaper's preparer. Reviewers
-return the job for corrections before the preparer resubmits. Agent,
+review door requires a zero difference, both source files current and available
+to the reviewer, and a reviewer independent of the workpaper's preparer.
+Uploading a corrected packet makes the previous version ineligible for the
+workpaper. Reviewers return the job for corrections before the preparer
+relinks the evidence and resubmits. Agent,
 integration, and portal credentials cannot edit the workpaper. Signed
 workpapers follow the job's retention clock and amounts are removed upon
 approved expiry.

@@ -82,6 +82,27 @@ test('READY-001 / BASE-001: bank reconciliation mismatch blocks review until the
 
     const returned = await review(submitted.job.revision, s.reviewer, 200, 'return');
     await h.json(workpaperPath, { ...payload, revision: returned.job.revision, ledgerCents: 8248585 }, s.prep);
+    const correctedText = 'Reissued February statement confirms the ending balance 84210.55';
+    const correctedBytes = Buffer.from(correctedText);
+    const sha256 = createHash('sha256').update(correctedBytes).digest('hex');
+    const replacement = await h.json(`/requests/${statementRequest.id}/packet-uploads`, {
+      name: 'Bank.txt', mime: 'text/plain', size: correctedBytes.length, sha256,
+      pageCount: 1, source: 'Bank reissue', author: 'Bank', previousFileId: statement.id,
+    }, s.prep);
+    await h.json(`/packet-uploads/${replacement.id}/chunks`, {
+      chunkId: 'original', offset: 0, contentBase64: correctedBytes.toString('base64'), sha256,
+    }, s.prep);
+    const current = await h.json(`/packet-uploads/${replacement.id}/complete`, {}, s.prep);
+    await accept(statementRequest);
+    const staleEvidence = await detail();
+    assert.equal(staleEvidence.bankReconciliation.workpaper.status, 'evidence_unavailable');
+    assert.equal(staleEvidence.bankReconciliation.workpaper.differenceCents, 0);
+    assert.deepEqual(staleEvidence.bankReconciliation.files.map(file => file.id), [current.fileId, ledger.id]);
+    await h.json(workpaperPath, { ...payload, revision: staleEvidence.job.revision, ledgerCents: 8248585 }, s.prep, 404);
+    const staleSubmission = await h.json(path + '/submit', {}, s.prep);
+    assert.match((await review(staleSubmission.job.revision, s.reviewer, 409)).error, /files must be current and available/);
+    const reopen = await review(staleSubmission.job.revision, s.reviewer, 200, 'return');
+    await h.json(workpaperPath, { ...payload, revision: reopen.job.revision, statementFileId: current.fileId, ledgerCents: 8248585 }, s.prep);
     const resubmitted = await h.json(path + '/submit', {}, s.prep);
     const balanced = (await detail(s.reviewer)).bankReconciliation.workpaper;
     assert.deepEqual([balanced.status, balanced.differenceCents], ['balanced', 0]);
@@ -94,11 +115,16 @@ test('READY-001 / BASE-001: bank reconciliation mismatch blocks review until the
     assert.match((await review(resubmitted.job.revision, s.reviewer, 409)).error, /linked bank reconciliation files/);
     await restrictLedger([people.preparerEmail, people.reviewerEmail]);
 
-    const archive = async () => (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-    const before = await archive();
+    const archive = async host => (await host.request('/api/blotter/backup', undefined, host.owner)).text();
+    const archiveRows = source => source.trim().split('\n').map(JSON.parse).filter(p => p.kind === 'part')
+      .flatMap(p => p.items).filter(item => item.kind === 'row');
+    const archiveWorkpaper = source => archiveRows(source).find(item => item.table === 'b_bank_reconciliations' && item.row.job_id === work.id)?.row;
+    const before = await archive(h);
     const restored = await harness(); copies.push(restored);
     await restored.json('/restore', { archive: before, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.deepEqual((await restored.json(path, undefined, restored.owner)).bankReconciliation.workpaper, balanced);
+    assert.equal(await (await restored.request(balanced.statement.href, undefined, restored.owner)).text(), correctedText);
+    assert.deepEqual(archiveWorkpaper(await archive(restored)), archiveWorkpaper(before));
     await restored.json(`/files/${ledger.id}/erase`, { confirm: 'Ledger.txt', reason: 'Remove linked evidence' }, restored.owner);
     assert.equal((await restored.json(path, undefined, restored.owner)).bankReconciliation.workpaper.status, 'evidence_unavailable');
     assert.match((await restored.json(path + '/review', { revision: resubmitted.job.revision, decision: 'signoff', note: 'Check source gate after restore' }, restored.owner, 409)).error,
@@ -113,12 +139,10 @@ test('READY-001 / BASE-001: bank reconciliation mismatch blocks review until the
     await h.json(workpaperPath, payload, s.prep, 401);
     const preview = await h.json(`/clients/${s.client.id}/erasure/preview`, undefined, h.owner);
     assert.ok(preview.retained.some(entry => entry.key === 'bank_reconciliations' && entry.count === 1));
-    const signedArchive = await archive();
-    const archiveRows = source => source.trim().split('\n').map(JSON.parse).filter(p => p.kind === 'part')
-      .flatMap(p => p.items).filter(item => item.kind === 'row');
+    const signedArchive = await archive(h);
     const auditRows = archiveRows(signedArchive).filter(item => item.table === 'b_audit').map(item => item.row)
       .filter(row => row.action === 'readiness.bank_reconciliation_saved' && row.object_id === work.id);
-    assert.deepEqual(auditRows.map(row => row.actor), [people.preparerEmail, people.preparerEmail]);
+    assert.deepEqual(auditRows.map(row => row.actor), Array(3).fill(people.preparerEmail));
     assert.ok(!signedArchive.includes(key.key));
 
     const hold = await h.json(`/clients/${s.client.id}/retention`, { scope: 'job', targetId: work.id, kind: 'hold',
@@ -136,8 +160,8 @@ test('READY-001 / BASE-001: bank reconciliation mismatch blocks review until the
     const expiredJob = await detail(h.owner);
     assert.equal(expiredJob.job.status, 'signed_off');
     assert.deepEqual(expiredJob.bankReconciliation.workpaper, { status: 'erased' });
-    const later = await archive();
-    const erased = archiveRows(later).find(item => item.table === 'b_bank_reconciliations' && item.row.job_id === work.id).row;
+    const later = await archive(h);
+    const erased = archiveWorkpaper(later);
     assert.deepEqual([erased.statement_cents, erased.ledger_cents, erased.outstanding_checks_cents, erased.deposits_in_transit_cents, erased.prepared_by],
       [null, null, null, null, people.preparerEmail]);
     const stale = await harness(); copies.push(stale);

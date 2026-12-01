@@ -7,6 +7,7 @@ import { documentAuthority } from './permissions';
 const bankEvidence = (actor: Actor) => `SELECT f.id,f.name,r.label request_label FROM b_files f
   JOIN b_requests r ON r.id=f.request_id AND r.job_id=f.job_id
   WHERE f.job_id=? AND r.organizer_active=1 AND f.erased_at IS NULL AND f.content_base64 IS NOT NULL
+  AND NOT EXISTS(SELECT 1 FROM b_document_packets p WHERE p.previous_file_id=f.id)
   AND ${documentAuthority(actor, 'f.id')}`;
 const bankFile = (actor: Actor) => `${bankEvidence(actor)} AND f.id=?`;
 const evidenceLink = (id: string, name: string | null) => name === null ? null : { id, name, href: `/api/blotter/files/${id}` };
@@ -64,7 +65,7 @@ export async function saveBankReconciliation(db: D1Database, actor: Actor, jobId
   const file = bankFile(actor);
   const allowed = await stmt(db, `SELECT EXISTS(${file}) AND EXISTS(${file}) allowed`,
     j.id, statementId, j.id, ledgerId).first<number>('allowed');
-  insist(allowed, 'Choose available statement and ledger evidence from this job', 404);
+  insist(allowed, 'Choose current, available statement and ledger evidence from this job', 404);
   await atomic(db, actor, [
     ...guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND status='open' AND revision=?
       AND preparer_email=? AND ${visibleJobSql}) AND EXISTS(${file}) AND EXISTS(${file})`,
@@ -86,7 +87,7 @@ export async function bankReconciliationReviewGuard(db: D1Database, actor: Actor
   const workpaper = await bankWorkpaper(db, actor, j);
   if (!workpaper) return [];
   insist(workpaper.status !== 'restricted' && workpaper.status !== 'erased' && workpaper.statement && workpaper.ledger,
-    'Both linked bank reconciliation files must be available to sign off', 409);
+    'Both linked bank reconciliation files must be current and available to sign off', 409);
   insist(actor.email !== workpaper.preparedBy, 'A different person must review the bank reconciliation', 403);
   insist(workpaper.differenceCents === 0, 'The bank reconciliation difference must be zero before signing off', 409);
   // The job revision fences concurrent edits. File erasure and access changes can occur independently.

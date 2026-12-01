@@ -55,7 +55,7 @@ function BankReconciliation({ detail, people, run }: { detail: Row; people: Row[
       </dl>
       <p className={saved.status === 'balanced' ? 'notice' : 'error'}>
         {saved.status === 'balanced' ? 'Balances tie.' : saved.status === 'mismatch'
-          ? 'The difference must be zero for sign-off.' : 'Both evidence files must be available for sign-off.'}
+          ? 'The difference must be zero for sign-off.' : 'Link the current statement and ledger files before sign-off.'}
       </p>
       <p className="muted">Prepared by {who(people, saved.preparedBy)} · {when(saved.preparedAt)}</p>
     </>}
