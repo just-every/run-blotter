@@ -6092,7 +6092,7 @@
       "executable": false
     },
     "tests/blotter/reports-ui.mjs": {
-      "sha256": "cd8ce93a66f3e775eb9d51aa342a10719ae7e90aeb3232d8129c8abed944f1d6",
+      "sha256": "c3103a57a67c5a09b8fe20d667fbed79a1244f0076e6c3b8ba403056f113c78b",
       "executable": false
     },
     "tests/blotter/reports.test.mjs": {

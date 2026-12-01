@@ -21,7 +21,7 @@ export async function filingTallyJourney(h, acknowledgmentUrl) {
   const tally = panel.getByRole('region', { name: 'Filing tally by preparer' });
   await tally.getByText('Jordan Ellis · Federal · 1 of 2 accepted', { exact: true }).click();
   await tally.getByText('Principal · State (CA) · 1 of 1 accepted', { exact: true }).waitFor();
-  await tally.getByText('No available acceptance evidence', { exact: true }).waitFor();
+  await tally.getByRole('listitem').filter({ hasText: 'Signed off only' }).filter({ hasText: 'No available acceptance evidence' }).waitFor();
   const link = tally.getByRole('link', { name: /Download acknowledgment for Federal acceptance/ });
   const download = page.waitForEvent('download');
   await link.click();
