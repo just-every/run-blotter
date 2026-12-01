@@ -104,7 +104,7 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
   insist(await eligible(db, reviewer, ['reviewer']) && reviewer !== preparer, 'The reviewer must be an active reviewer other than the preparer');
   const clientId = id(), jobId = id(), at = now(), won = (await stages(db)).find(s => s.kind === 'won');
   const signedEngagement = body.signedEngagement === undefined ? null
-    : await signedEngagementStatements(db, actor, clientId, body.signedEngagement);
+    : await signedEngagementStatements(db, actor, clientId, body.signedEngagement, { pdfOnly: true });
   const intakeFiles = await rows(db, 'SELECT * FROM b_prospect_files WHERE prospect_id=? AND erased_at IS NULL AND content_base64 IS NOT NULL', p.id);
   const intakeRequest = id();
   const intakeMoves = intakeFiles.flatMap(f => { const movedId = id(); return [

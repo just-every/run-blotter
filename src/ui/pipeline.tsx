@@ -7,14 +7,20 @@ function ProspectWin({ prospectId, state, run }: { prospectId: string; state: Ro
   const mayAttachLetter = state.actor.role === 'owner';
   return <Form label="Record manual win: create client and onboarding work" submit={async data => {
     const withLetter = mayAttachLetter && attachLetter;
-    await run(async () => api(`/prospects/${prospectId}/win`, {
-      templateId: data.templateId, preparerEmail: data.preparerEmail, reviewerEmail: data.reviewerEmail,
-      periodStart: data.periodStart, dueDate: data.dueDate, dueNote: data.dueNote,
-      fields: profileBody(data).fields,
-      signedEngagement: withLetter ? {
-        title: data.title, signers: data.signers, signedDate: data.signedDate, file: await readFile(data.letter),
-      } : undefined,
-    }), 'Prospect marked won');
+    await run(async () => {
+      const result = await api(`/prospects/${prospectId}/win`, {
+        templateId: data.templateId, preparerEmail: data.preparerEmail, reviewerEmail: data.reviewerEmail,
+        periodStart: data.periodStart, dueDate: data.dueDate, dueNote: data.dueNote,
+        fields: profileBody(data).fields,
+        signedEngagement: withLetter ? {
+          title: data.title, signers: data.signers, signedDate: data.signedDate, file: await readFile(data.letter),
+        } : undefined,
+      });
+      if (result.repeated) return withLetter
+        ? 'This prospect was already won. Use Signed engagements in the client’s retention details to review or file a letter.'
+        : 'This prospect was already won.';
+      return withLetter ? 'Prospect marked won and signed letter filed.' : 'Prospect marked won.';
+    });
   }}>
     <div className="row">
       <Field label="Onboarding template" name="templateId"><select name="templateId">{state.templates.map((t: Row) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
@@ -27,7 +33,7 @@ function ProspectWin({ prospectId, state, run }: { prospectId: string; state: Ro
       <Field label="Engagement title" name="title" />
       <Field label="Signers (one per line)" name="signers"><textarea name="signers" required rows={2} /></Field>
       <Field label="Signed date" name="signedDate" type="date" />
-      <Field label="Signed letter" name="letter"><input type="file" name="letter" required /></Field>
+      <Field label="Signed letter (PDF)" name="letter" hint="Up to 1 MiB"><input type="file" name="letter" accept=".pdf,application/pdf" required /></Field>
     </>}
   </Form>;
 }

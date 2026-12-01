@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "1e54b544450b0a20f4df20462b28ec2f25640d76625a8700517295497531e326",
+      "sha256": "f3c50ae3ae3d49bc1ba294a57954336a562c28c307faa29d6cf353148fd62098",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "c3e79755d79535640f7552a531b62e8495cf70078deeafd62c5d71f46b3c1120",
+      "sha256": "1260377289c4b8503899832549c5d2fe0f7fd3e348dd2f8dd34cad5dc7d0ebc5",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "b450dc77fc9f8e206110a97ccd09aa1be5f3243fa468bfc1468e3e7d897e95b8",
+      "sha256": "fa709d71766a3335d54e9fd268ca57ce11e4680b145af165283a8bdfeb536a57",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2180,7 +2180,7 @@
       "executable": false
     },
     "src/blotter/engagements.ts": {
-      "sha256": "bf6eef369f76e0b06785535d672027df42de5feb0a1dd085af6a0e42071d921c",
+      "sha256": "948bab9c8a957d55b921b6ba8b4bb92366107964f597929c5b551ddf733b86c3",
       "executable": false
     },
     "src/blotter/enterprise-directory.ts": {
@@ -2564,7 +2564,7 @@
       "executable": false
     },
     "src/blotter/prospects.ts": {
-      "sha256": "8bde6a6cbb71a6b000a3ed924b67d27fedd27c8a5f00c46a4b49031bbb62b58f",
+      "sha256": "e847502f2900227c5990cfb64ff5144e637effb58805f24b43346a5ea7df30e3",
       "executable": false
     },
     "src/blotter/rates.ts": {
@@ -5596,7 +5596,7 @@
       "executable": false
     },
     "src/ui/pipeline.tsx": {
-      "sha256": "e789d6d76d3a14c10c5a8b0b18778a23a113c2c48a60d0c9989a1580a00437d4",
+      "sha256": "35a553d41bfcfbd9a3148cc4fc29a332db372960865baea1bb9f0a9a2dce25b7",
       "executable": false
     },
     "src/ui/plan.tsx": {
@@ -5904,7 +5904,7 @@
       "executable": false
     },
     "tests/blotter/flows.test.mjs": {
-      "sha256": "912e2f133ef286625ddca94fdb929dc98a329b7f8553cd5341548a2498682c78",
+      "sha256": "212daaf8da3e8a3a637e5d68fa3416aea1e37f04a6a33a884573036d45601ad2",
       "executable": false
     },
     "tests/blotter/harness.mjs": {

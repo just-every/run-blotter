@@ -22,7 +22,7 @@ Gap: Browser timer and manual-time, client to-do and staff review, keyboard navi
 
 Status: **done**.
 
-Evidence: `src/blotter/prospects.ts`; `src/blotter/intake.ts`; `src/blotter/intake-page.ts`; `migrations/core/0047_intake.sql`; `src/ui/pipeline.tsx`; `tests/blotter/intake.test.mjs`; `tests/blotter/pipeline-forecast.test.mjs`; `src/blotter/engagements.ts` and `tests/blotter/flows.test.mjs` (CRM-005 principal win via Move or win and the HTTP door: optional practitioner-recorded signed letter, signers and date filed with one client and one onboarding job, retaining the original PDF hash and bytes across repeated and concurrent submissions).
+Evidence: `src/blotter/prospects.ts`; `src/blotter/intake.ts`; `src/blotter/intake-page.ts`; `migrations/core/0047_intake.sql`; `src/ui/pipeline.tsx`; `tests/blotter/intake.test.mjs`; `tests/blotter/pipeline-forecast.test.mjs`; `src/blotter/engagements.ts` and `tests/blotter/flows.test.mjs` (CRM-005 principal win via Move or win and the HTTP door: optional practitioner-recorded signed PDF, signers and date filed with one client and one onboarding job, with invalid-file refusal, once-only attribution, separate-installation isolation, and the original metadata, hash and bytes preserved on replay and archive restore).
 
 Gap: Done for the native intake and manual pipeline. Consult booking and accepted-proposal conversion remain with INTEGRATE-005, ENGAGE-001 and INTEGRATE-004.
 

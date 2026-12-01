@@ -2,6 +2,7 @@
 // principal files a signed letter to the client with its signers and signed date. The record says
 // so on its face ("practitioner-recorded, not signed through Blotter") and carries its SHA-256.
 // It belongs to the signed-engagement class: kept through client erasure, with its own clock.
+import { PDFDocument } from 'pdf-lib';
 import { decodeFile } from './documents';
 import { atomic, audit, date, digest, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
@@ -23,14 +24,24 @@ export async function recordEngagement(db: D1Database, actor: Actor, clientId: s
 }
 
 /** Prepare the signed record and its audit entry for the caller's atomic batch. */
-export async function signedEngagementStatements(db: D1Database, actor: Actor, clientId: string, body: Data) {
+export async function signedEngagementStatements(db: D1Database, actor: Actor, clientId: string, body: Data, { pdfOnly = false } = {}) {
   insist(body && typeof body === 'object' && !Array.isArray(body), 'Supply the signed engagement details');
   const signers = (Array.isArray(body.signers) ? body.signers : String(body.signers ?? '').split('\n')).map((v: unknown) => String(v).trim()).filter(Boolean);
   insist(signers.length > 0 && signers.length <= 20 && signers.every((v: string) => v.length <= 200), 'Name the signers (up to 20)');
   const file = decodeFile(body.file ?? {}), engagementId = id();
+  if (pdfOnly) {
+    insist(new TextDecoder().decode(file.bytes.subarray(0, 5)) === '%PDF-', 'Choose a valid signed PDF');
+    try {
+      // Inspect the file without rewriting it or changing its digital signatures.
+      const pdf = await PDFDocument.load(file.bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: true });
+      if (!pdf.isEncrypted && pdf.getPageCount() === 0) throw new Error('No pages');
+    } catch {
+      insist(false, 'Choose a valid signed PDF');
+    }
+  }
   const statements = [
     stmt(db, 'INSERT INTO b_engagements(id,client_id,title,signers,signed_date,label,name,mime,size,sha256,content_base64,recorded_by,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      engagementId, clientId, text(body.title, 'Title', 200), JSON.stringify(signers), date(body.signedDate, 'Signed date'), ENGAGEMENT_LABEL, file.name, file.mime, file.bytes.length, await digest(file.bytes), file.encoded, actor.email, now()),
+      engagementId, clientId, text(body.title, 'Title', 200), JSON.stringify(signers), date(body.signedDate, 'Signed date'), ENGAGEMENT_LABEL, file.name, pdfOnly ? 'application/pdf' : file.mime, file.bytes.length, await digest(file.bytes), file.encoded, actor.email, now()),
     audit(db, actor, 'engagement.recorded', clientId, `${engagementId.slice(0, 8)}; ${ENGAGEMENT_LABEL}`),
   ];
   return { engagementId, statements };
