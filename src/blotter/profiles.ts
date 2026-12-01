@@ -4,6 +4,9 @@
 // exists. A segment (group, tag or field value) feeds bulk scheduling and a
 // previewed bulk field change that only touches the clients it lists.
 import { atomic, audit, date, digest, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
+import { clientScopeParams, clientScopeSql } from './access-sql';
+import { readClients } from './client-read';
+import { csvCell } from './export-csv';
 
 export type FieldDef = { key: string; label: string; type: 'text' | 'number' | 'date' | 'choice'; choices: string; required: number };
 const RELATIONSHIPS = ['parent', 'subsidiary', 'household', 'member'];
@@ -99,9 +102,28 @@ export async function segment(db: D1Database, actor: Actor, query: Data) {
   const groupId = String(query.groupId ?? ''), tag = String(query.tag ?? '').trim().toLowerCase(), field = String(query.field ?? ''), value = String(query.value ?? '');
   insist(groupId || tag || field, 'Choose a group, a tag or a field');
   if (field) insist(/^[a-z][a-z0-9_]*$/.test(field), 'Unknown client field');
-  return rows(db, `SELECT * FROM b_clients c WHERE c.merged_into IS NULL AND (?='' OR c.id IN (SELECT client_id FROM b_client_group_members WHERE group_id=?))
-    AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?) ORDER BY c.name`,
-    groupId, groupId, tag, tag, field, field, value);
+  return rows(db, `SELECT * FROM b_clients c WHERE c.merged_into IS NULL AND ${clientScopeSql('c.id')}
+    AND (?='' OR c.id IN (SELECT client_id FROM b_client_group_members WHERE group_id=?))
+    AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?) ORDER BY c.name,c.id`,
+    ...clientScopeParams(actor), groupId, groupId, tag, tag, field, field, value);
+}
+
+/** Export the current client list or the same query used to filter a segment. */
+export async function exportProfiles(db: D1Database, actor: Actor, query: Data) {
+  need(actor, 'owner', 'reviewer');
+  const [clients, defs] = await Promise.all([
+    query.groupId || String(query.tag ?? '').trim() || query.field ? segment(db, actor, query) : readClients(db, actor),
+    fieldDefs(db),
+  ]);
+  const header = ['client_id', 'client_name', ...defs.map(def => `field:${def.key}`)];
+  const data = clients.map(client => {
+    const fields = JSON.parse(client.fields);
+    return [client.id, client.name, ...defs.map(def => fields[def.key] ?? '')];
+  });
+  await atomic(db, actor, [audit(db, actor, 'clients.profiles_exported', 'clients', `${clients.length} clients`)]);
+  return new Response([header, ...data].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', { headers: {
+    'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="client-profiles.csv"', 'cache-control': 'no-store',
+  } });
 }
 
 /** Each listed client's current and new value, with invalid values rejected line by line. */

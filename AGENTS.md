@@ -101,6 +101,9 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on Blotter
 
+For a business adaptation, read [ADAPTING.md](ADAPTING.md) for the settings,
+HTTP doors and local verification path before editing source.
+
 Blotter is the practice workflow for small US bookkeeping and
 accounting firms; ACCEPTANCE.md is the first release. Product source is in
 `src/blotter/` (server: one module per job, `api.ts` lists every HTTP door) and

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, Field, Form, type Row, type Run } from './common';
+import { api, ExportLink, Field, Form, type Row, type Run } from './common';
 
 /** Inputs for each firm-defined field and the tags, named field:<key> and tags. */
 export function ProfileInputs({ fields }: { fields: Row[] }) {
@@ -59,10 +59,13 @@ export function GroupsPanel({ state, run }: { state: Row; run: Run }) {
 
 /** Filter a segment, then schedule its work or change one field for it with a preview. */
 export function SegmentPanel({ state, run, segment, setSegment }: { state: Row; run: Run; segment: Row[] | undefined; setSegment: (clients: Row[] | undefined) => void }) {
-  const [plan, setPlan] = useState<Row>(), [request, setRequest] = useState<Row>();
+  const [plan, setPlan] = useState<Row>(), [request, setRequest] = useState<Row>(), [query, setQuery] = useState('');
   return <section className="panel wide">
     <h2>Segments</h2>
-    <Form label="Filter clients" submit={async data => run(async () => { setPlan(undefined); setSegment(await api('/clients/segment?' + new URLSearchParams(data as Record<string, string>))); }, 'Segment filtered')}>
+    <Form label="Filter clients" submit={async data => run(async () => {
+      const filters = new URLSearchParams(data as Record<string, string>).toString();
+      setPlan(undefined); setSegment(await api('/clients/segment?' + filters)); setQuery(filters);
+    }, 'Segment filtered')}>
       <div className="row">
         <Field label="Group" name="groupId" required={false}><select name="groupId" defaultValue=""><option value="">Any</option>{state.groups.map((g: Row) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
         <Field label="Tag" name="tag" required={false} />
@@ -72,6 +75,7 @@ export function SegmentPanel({ state, run, segment, setSegment }: { state: Row; 
     </Form>
     {segment && <>
       <p>{segment.length} {segment.length === 1 ? 'client' : 'clients'} in this segment: {segment.map(c => c.name).join(', ')}. They are preselected under <strong>Schedule work in bulk</strong>. <button className="quiet" onClick={() => setSegment(undefined)}>Clear</button></p>
+      <p><ExportLink href={'/api/blotter/clients/profiles.csv?' + query}>Download this segment CSV</ExportLink></p>
       {segment.length > 0 && state.fields.length > 0 && <details><summary>Change a field for this segment</summary>
         <Form label="Preview change" submit={async data => run(async () => {
           // A blank input leaves that client out of the change.

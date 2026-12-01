@@ -2,7 +2,7 @@ import { OrganizerTemplateEditor } from './organizers';
 import { ClientDetails } from './client-details';
 import { VaultDetails } from './vault';
 import { StarterLibrary } from './starter-library';
-import { Blotter, api, money, taxId, Empty, Field, Form, type Row, type Run } from './common';
+import { Blotter, api, money, taxId, Empty, ExportLink, Field, Form, type Row, type Run } from './common';
 import { useState } from 'react';
 import { ScheduleBulk } from './bulk';
 import { questionBody } from './flow';
@@ -24,6 +24,7 @@ export function Clients({ state, run, open, tick }: { state: Row; run: Run; open
   return <div className="grid">
     <Blotter className="wide"><section className="panel">
       <h2>Clients</h2>
+      {lead && state.clients.length > 0 && <p><ExportLink href="/api/blotter/clients/profiles.csv">Download client profiles CSV</ExportLink></p>}
       {!state.clients.length && <Empty>No clients yet. Add one here or bring your list in under Move in.</Empty>}
       <ul className="list">{state.clients.map((c: Row) => <li key={c.id}><strong>{c.name}</strong> <small className="muted">{c.abn && `${taxId(c.abn)} · `}{c.contact_email || 'no contact email'}{c.source !== 'native' && ' · imported'}</small>{describe(c, state.fields) && <small className="muted"> · {describe(c, state.fields)}</small>}
         {lead && <ClientDetails clientId={c.id} state={state} run={run} tick={tick} />}<VaultDetails clientId={c.id} run={run} tick={tick} owner={state.actor.role === 'owner'} />{lead && <ClientHistoryDetails clientId={c.id} people={state.people} run={run} open={open} />}</li>)}</ul>
@@ -54,7 +55,7 @@ export function Clients({ state, run, open, tick }: { state: Row; run: Run; open
           <TaskEditor people={people} templates={state.templates} tasks={tasks} setTasks={setTasks} />
           {tasks.length > 0 && <Field label="Job questions for branches, one per line: key | question | answer, answer" name="questions" required={false}><textarea name="questions" rows={2} placeholder="itemized | Itemizing deductions this year? | yes, no" /></Field>}
           <Field label="Documents to request from the client (one per line)" name="requests"><textarea name="requests" rows={3} required defaultValue={SALES_TAX_REQUESTS} /></Field>
-          <Field label="Currency" name="currency"><select name="currency" defaultValue={state.firm?.currency ?? 'USD'}><option value="USD">USD</option>{(state.firm?.currency === 'AUD' || state.templates.some((t: Row) => t.currency === 'AUD')) && <option value="AUD">AUD</option>}</select></Field>
+          <Field label="Currency" name="currency"><select name="currency" defaultValue={state.firm?.currency ?? 'USD'}><option value="USD">USD</option><option value="AUD">AUD</option></select></Field>
           <Field label="Fixed fee in cents (0 for none)" name="feeCents" type="number" value={0} />
         </Form>
       </details>}

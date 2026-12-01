@@ -27,6 +27,18 @@ Keep that `PATH` in the shell used for subsequent `rer` commands. The pins
 come from `engines.node` and `packageManager` in `package.json`. A failed
 download can be retried in the same checkout with its existing local state.
 
+On Linux containers where PID 1 leaves exited child processes unreaped, setup
+can claim the owner and then fail with `Your application is running locally
+failed (Error).` If `ps -eo stat,comm` shows a new `workerd` in state `Z` after
+the failure, retry from the same checkout under a child reaper:
+
+```sh
+python3 scripts/reap-local.py rer dev --foreground
+```
+
+This requires Python 3 on Linux. Foreground mode keeps the reaper alive while
+the app runs. Stop it with `rer dev --stop` from another shell in the checkout.
+
 ## Launch with one command
 
 From a runnable edition's root, `rer dev` is the whole launch. It installs

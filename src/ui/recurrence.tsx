@@ -1,12 +1,14 @@
 // Automatic recurring work (WORK-002): approve a rule, preview its schedule,
 // pause, skip or claim periods, and see the scheduler's runs.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, Empty, Field, Form, when, type Row, type Run, day } from './common';
 
 const STATE: Record<string, string> = { generated: 'created', claimed: 'existing job claimed', skipped: 'skipped', due: 'created at the next run', scheduled: 'scheduled' };
 
 export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; tick: number }) {
   const [data, setData] = useState<Row>(), [review, setReview] = useState<Row>();
+  const [draft, setDraft] = useState<{ input: Row; schedule: Row[] }>();
+  const previewVersion = useRef(0);
   useEffect(() => { api('/rules').then(setData).catch(e => run(async () => { throw e; })); }, [tick]);
   const people: Row[] = state.people;
   return <section className="panel wide">
@@ -26,8 +28,14 @@ export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; ti
     </article>)}
     {data && <button className="quiet" onClick={() => run(() => api('/rules/run', {}), 'Scheduler ran')}>Run now</button>}
     {data && data.runs.length > 0 && <details><summary>Scheduler runs</summary><ul className="list">{data.runs.map((x: Row) => <li key={x.id}>{when(x.finished_at)} · {x.trigger} as of {day(x.as_of)}: {x.created} created, {x.claimed} claimed{JSON.parse(x.held).length > 0 && ` · held: ${JSON.parse(x.held).join('; ')}`}</li>)}</ul></details>}
-    {state.clients.length > 0 && state.templates.length > 0 && <details><summary>Approve a rule</summary>
-      <Form label="Approve rule" submit={async data => run(() => api('/rules', { ...data, months: data.months || undefined, endPeriod: data.endPeriod || undefined, budgetMinutes: data.budgetMinutes || undefined, managerEmail: data.managerEmail || undefined }), 'Rule approved')}>
+    {state.clients.length > 0 && state.templates.length > 0 && <details onChange={() => { previewVersion.current++; setDraft(undefined); }}><summary>Approve a rule</summary>
+      <Form label="Preview rule" submit={async data => run(async () => {
+        const version = ++previewVersion.current;
+        setDraft(undefined);
+        const input = { ...data, months: data.months || undefined, endPeriod: data.endPeriod || undefined, budgetMinutes: data.budgetMinutes || undefined };
+        const { schedule } = await api('/rules/preview', input);
+        if (version === previewVersion.current) setDraft({ input, schedule });
+      })}>
         <div className="row">
           <Field label="Client" name="clientId"><select name="clientId" required>{state.clients.map((c: Row) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
           <Field label="Template" name="templateId"><select name="templateId" required>{state.templates.map((t: Row) => <option key={t.id} value={t.id}>{t.name} ({t.recurrence})</option>)}</select></Field>
@@ -51,6 +59,11 @@ export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; ti
           <Field label="Reviewer" name="reviewerEmail"><select name="reviewerEmail" required>{people.filter(p => p.role !== 'preparer').map(p => <option key={p.email} value={p.email}>{p.name}</option>)}</select></Field>
         </div>
       </Form>
+      {draft && <section aria-labelledby="rule-preview">
+        <h3 id="rule-preview">Schedule preview</h3>
+        {draft.schedule.length ? <ul className="list">{draft.schedule.map(period => <li key={period.periodStart}>{period.label} · create {day(period.createOn)} · due {day(period.dueDate)}</li>)}</ul> : <p>No periods in the preview window.</p>}
+        <button onClick={() => run(async () => { await api('/rules', draft.input); setDraft(undefined); }, 'Rule approved')}>Approve rule</button>
+      </section>}
     </details>}
   </section>;
 }

@@ -1,0 +1,48 @@
+{
+  "portalBranding": {
+    "displayName": "Harbour & Vine",
+    "accent": "#6D2948",
+    "welcomeMessage": "Upload your monthly supplier statement and any credit notes for the Harbour & Vine venue you supply. Our accounts team will check them against the delivery records."
+  },
+  "reminderTemplate": {
+    "scope": "firm",
+    "name": "Monthly supplier statement reminder",
+    "category": "Supplier accounts",
+    "subject": "{{firm_name}} supplier statement for {{period}}",
+    "body": "Hi {{contact_first_name}},\nPlease attach your statement for {{period}} and any credit notes for the venue you supply.\nUpload securely: {{portal_link}}\nThanks,\nThe {{firm_name}} accounts team"
+  },
+  "clientField": {
+    "label": "Delivery site",
+    "key": "delivery_site",
+    "type": "choice",
+    "choices": ["Fitzroy", "Carlton", "Both venues"],
+    "required": false
+  },
+  "suppliers": [
+    {
+      "name": "Yarra Table Wines",
+      "contactName": "Alex Chen",
+      "contactEmail": "alex@yarra-table.example.test",
+      "fields": { "delivery_site": "Fitzroy" }
+    },
+    {
+      "name": "Northbank Cellars Wholesale",
+      "contactName": "Rory Bell",
+      "contactEmail": "rory@northbank.example.test",
+      "fields": { "delivery_site": "Carlton" }
+    }
+  ],
+  "template": {
+    "name": "Monthly supplier statement check",
+    "recurrence": "monthly",
+    "steps": ["Match the supplier statement against venue delivery records", "Check any credits and flag discrepancies for the accounts lead"],
+    "requests": ["Monthly supplier statement"],
+    "currency": "AUD",
+    "feeCents": 0
+  },
+  "recurrence": {
+    "leadMonths": 0,
+    "dueDays": 3,
+    "dueNote": "Harbour & Vine month-end close checklist"
+  }
+}
