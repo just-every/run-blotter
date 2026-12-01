@@ -438,11 +438,13 @@ POST `/api/blotter/clients/:id/onboarding/plans/:plan/launch` accepts the
 current `revision` and a `schedules` array, with one entry for every selected
 schedule. Each entry requires `itemId`, `firstPeriod` (YYYY-MM-DD), `dueDays`
 after period end, `dueNote` recording the source of that due rule, and the
-active staff assignments `preparerEmail` and `reviewerEmail`. The server takes
+active staff assignments `preparerEmail` and `reviewerEmail`. Use different
+staff for the two roles, or assign the approving principal to both. The server takes
 the client, template and cadence from the reviewed mapping. Launch activates
 the rules together and returns the review with `scheduleLaunch`, whose
 receipt links each rule to the existing signed-source item. Identical retries
-return the saved launch. The regular scheduler creates eligible periods
+return the saved launch. If any selected template already has a recurring rule
+for the client, the entire launch is refused. The regular scheduler creates eligible periods
 during its hourly run or when staff use Run now. Restored reviews refuse
 launch, and restored rules require the usual recurrence activation review.
 Delegated partner review, native proposal onboarding, agent grants, sending,

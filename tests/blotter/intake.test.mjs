@@ -118,7 +118,7 @@ test('CRM-005 embedded native browser intake submits with consent and an attachm
 });
 
 test('ONBOARD-001 signed-scope review and principal launch: selected work once, exact source links and held restore', async () => {
-  const h = await harness(); let copy, ui;
+  const h = await harness(); let copy, stale, ui;
   try {
     const { PDFDocument, StandardFonts } = await import('pdf-lib');
     const taxQuote = '1120-S annual tax services', booksQuote = 'Monthly bookkeeping with QBO';
@@ -239,7 +239,12 @@ test('ONBOARD-001 signed-scope review and principal launch: selected work once, 
     await h.json(`/clients/${other.id}/onboarding/plans/${plan.id}/launch`,launch,h.owner,404);
     await h.json(launchDoor,{...launch,revision:observation.revision},h.owner,409);
     await h.json(launchDoor,{...launch,schedules:[{...schedule,itemId:taxSchedule.id}]},h.owner,409);
+    assert.match((await h.json(launchDoor,{...launch,schedules:[{...schedule,firstPeriod:'2026-13-01'}]},h.owner,400)).error,/valid YYYY-MM-DD/);
+    assert.match((await h.json(launchDoor,{...launch,schedules:[{...schedule,preparerEmail:address}]},h.owner,400)).error,/different reviewer/);
     await h.json(launchDoor,{...launch,schedules:[{...schedule,reviewerEmail:'inactive@example.test'}]},h.owner,400);
+    await h.json('/team',{email:address,name:'Synthetic reviewer',role:'reviewer',active:false},h.owner);
+    await h.json(launchDoor,launch,h.owner,400);
+    await h.json('/team',{email:address,name:'Synthetic reviewer',role:'reviewer',active:true},h.owner);
     assert.deepEqual((await h.json('/rules',undefined,h.owner)).rules,[]);
 
     const [launched,...retries]=await Promise.all([ui.launch(schedule),h.json(launchDoor,launch,h.owner),h.json(launchDoor,launch,h.owner)]);
@@ -268,6 +273,13 @@ test('ONBOARD-001 signed-scope review and principal launch: selected work once, 
     for(const key of ['clients','templates','proposals']) assert.deepEqual(afterLaunch[key],beforeReviewState[key]);
     assert.equal(h.mails.length,beforeReviewMail,'Schedule launch and generation send no onboarding mail');
 
+    const secondPreview=await preview(mapped);
+    const secondPlan=await h.json(planDoor,{...mapped,fingerprint:secondPreview.fingerprint,selectedItemIds:[taxSchedule.id,booksSchedule.id],reason:'Review recorded letter with both schedules'},h.owner);
+    const conflict=await h.json(`${planDoor}/${secondPlan.id}/launch`,{revision:secondPlan.revision,schedules:[{...schedule,itemId:taxSchedule.id},schedule]},h.owner,409);
+    assert.match(conflict.error,/already has a recurring rule for Monthly bookkeeping with QBO/);
+    assert.deepEqual((await h.json('/rules',undefined,h.owner)).rules.map(rule=>rule.id),[activated.ruleId],'The earlier rule in the failed batch is rolled back');
+    assert.equal((await h.json(`${planDoor}/${secondPlan.id}`,undefined,h.owner)).scheduleLaunch,null);
+
     const hold=await h.json(`/clients/${client.id}/retention`,{scope:'client',kind:'hold',reason:'Retain signed onboarding review',owner:'owner@example.test',reviewDate:'2999-01-01'},h.owner);
     const archive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
     const audit=archive.trim().split('\n').map(line=>JSON.parse(line)).flatMap(part=>part.items??[]).filter(item=>item.table==='b_audit').map(item=>item.row);
@@ -286,17 +298,22 @@ test('ONBOARD-001 signed-scope review and principal launch: selected work once, 
     const restored=await copy.json(planDoor+'/'+plan.id,undefined,copy.owner);
     assert.equal(restored.status,'held');
     assert.deepEqual(restored.scheduleLaunch,receipt);
-    assert.equal((await copy.json('/rules',undefined,copy.owner)).rules.find(rule=>rule.id===activated.ruleId).status,'paused');
+    const restoredRules=await copy.json('/rules',undefined,copy.owner);
+    assert.deepEqual(restoredRules.held,held);
+    assert.deepEqual(restoredRules.rules.map(({schedule,...rule})=>rule),rules.map(({schedule,...rule})=>({...rule,status:'paused',restore_review:1})));
+    assert.equal((await copy.json('/rules/run',{},copy.owner)).created,0);
     await copy.json(launchDoor,launch,copy.owner,409);
     await onboardingAccessJourney(copy,{client},plan.id,copy.owner,true);
     assert.ok((await copy.json(`/clients/${client.id}/retention`,undefined,copy.owner)).marks.some(mark=>mark.kind==='hold'&&!mark.released_at));
     assert.deepEqual(restored.items,plan.items);
     await copy.json(progressDoor,{...observation,revision:restored.revision},copy.owner,409);
     await copy.json(planDoor,review,copy.owner,409);
+    await copy.close(); copy=undefined;
     await h.json(`/retention/${hold.id}/release`,{reason:'Restore proof complete; allow source erasure'},h.owner);
     const refused=await ui.unavailable(mapped.source);
     await h.json(`/files/${recorded.id}/erase`,{confirm:file.name,reason:'Synthetic source removal'},h.owner);
     await preview(mapped,h.owner,404);
+    await h.json(`${planDoor}/${secondPlan.id}/launch`,{revision:secondPlan.revision,schedules:[{...schedule,itemId:taxSchedule.id},schedule]},h.owner,404);
     await refused();
     await h.json(`/clients/${client.id}/lifecycle`,{lifecycle:'archived',revision:(await h.json(`/clients/${client.id}/detail`,undefined,h.owner)).revision},h.owner);
     await preview(body,h.owner,404);
@@ -306,14 +323,39 @@ test('ONBOARD-001 signed-scope review and principal launch: selected work once, 
     const eraseBody={...body,source:{kind:'engagement',id:letter.id}};
     const erasePreview=await h.json(`/clients/${erasable.id}/onboarding/preview`,eraseBody,h.owner);
     const erasePlan=await h.json(`/clients/${erasable.id}/onboarding/plans`,{...eraseBody,fingerprint:erasePreview.fingerprint,selectedItemIds:erasePreview.items.map(item=>item.id),reason:'Reviewed before synthetic erasure'},h.owner);
+    const privateNote='Synthetic confidential due-rule note';
+    const eraseLaunch=`/clients/${erasable.id}/onboarding/plans/${erasePlan.id}/launch`;
+    const eraseInput={revision:erasePlan.revision,schedules:[{...schedule,itemId:taxSchedule.id,firstPeriod:'2099-01-01',dueNote:privateNote},{...schedule,firstPeriod:'2099-01-01',dueNote:privateNote}]};
+    const erasableRules=(await h.json(eraseLaunch,eraseInput,h.owner)).scheduleLaunch.schedules;
+    assert.equal(erasableRules.length,2);
+    for(const rule of erasableRules) await h.json(`/rules/${rule.ruleId}/status`,{status:'paused'},h.owner);
     await h.json(`/clients/${erasable.id}/lifecycle`,{lifecycle:'archived',revision:(await h.json(`/clients/${erasable.id}/detail`,undefined,h.owner)).revision},h.owner);
     const deletion=await h.json(`/clients/${erasable.id}/erasure/preview`,undefined,h.owner);
     assert.deepEqual(deletion.blockers,[]);
     assert.ok(deletion.erase.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
+    assert.ok(deletion.erase.some(step=>step.table==='b_recurrence_rules'&&step.count===2));
+    const beforeErasure=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
+    assert.ok(beforeErasure.includes(privateNote));
     const erasure=await h.json(`/clients/${erasable.id}/erasure`,{planHash:deletion.planHash,confirm:'synthetic-blotter-207',reason:'Synthetic onboarding erasure proof'},h.owner);
     assert.ok(erasure.steps.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
     await h.json(`/clients/${erasable.id}/onboarding/plans/${erasePlan.id}`,undefined,h.owner,404);
+    await h.json(eraseLaunch,eraseInput,h.owner,404);
     const erasedArchive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
     assert.ok(!erasedArchive.includes('Reviewed before synthetic erasure'));
-  } finally {await ui?.close();await h.close();if(copy)await copy.close();}
+    assert.ok(!erasedArchive.includes(privateNote));
+    stale=await harness();
+    await stale.json('/restore',{archive:beforeErasure,journal:erasedArchive,confirm:'RESTORE'},stale.owner,409);
+
+    const archivedClient=await h.json(`/clients/${client.id}/detail`,undefined,h.owner);
+    await h.json(`/clients/${client.id}/lifecycle`,{lifecycle:'active',revision:archivedClient.revision},h.owner);
+    assert.deepEqual((await h.json(launchDoor,launch,h.owner)).scheduleLaunch,receipt);
+    assert.equal((await h.request('/auth/step-up',{action:'owner:transfer',returnTo:'/app'},h.owner)).status,202);
+    const confirmation=h.mails.at(-1).text.match(/\/auth\/confirm\?token=([^\s"&<]+)/)[1];
+    assert.equal((await h.request('/auth/confirm',{token:confirmation},h.owner)).status,303);
+    const operators=await(await h.request('/auth/operators',undefined,h.owner)).json();
+    assert.equal((await h.request('/auth/operator/role',{operatorId:operators.find(operator=>operator.email===address).id,role:'owner'},h.owner)).status,200);
+    assert.equal((await h.request('/auth/operator/role',{operatorId:operators.find(operator=>operator.email===schedule.preparerEmail).id,role:'member'},h.owner)).status,200);
+    const revoked=await h.request('/api/blotter'+launchDoor,launch,h.owner);
+    assert.ok([401,403].includes(revoked.status));
+  } finally {await ui?.close();await h.close();if(copy)await copy.close();if(stale)await stale.close();}
 });

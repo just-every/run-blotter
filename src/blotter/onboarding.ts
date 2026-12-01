@@ -1,6 +1,6 @@
 // Native scope mapping, setup review and principal-approved recurring work.
 import { documentText } from './pdf-text';
-import { atomic, audit, digest, Fault, guard, human, id, insist, integer, now, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, digest, Fault, guard, human, id, insist, integer, now, rows, stmt, text, type Actor, type Data } from './model';
 import { ruleApprovalStatements, ruleBody } from './recurrence';
 
 const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -189,7 +189,7 @@ export async function launchOnboardingSchedules(db: D1Database, actor: Actor, cl
     const matches = body.schedules.filter((input: Data | null) => input?.itemId === item.id);
     insist(matches.length === 1, 'Configure only the selected schedules, once each', 409);
     const input = matches[0];
-    return { itemId: item.id, firstPeriod: text(input.firstPeriod, 'First period starts', 10),
+    return { itemId: item.id, firstPeriod: date(input.firstPeriod, 'First period starts'),
       dueDays: integer(input.dueDays, 'Due days after the period ends', 0, 366), dueNote: text(input.dueNote, 'Where the due-date rule comes from', 300),
       preparerEmail: text(input.preparerEmail, 'Preparer', 254).toLowerCase(), reviewerEmail: text(input.reviewerEmail, 'Reviewer', 254).toLowerCase() };
   });
@@ -201,6 +201,8 @@ export async function launchOnboardingSchedules(db: D1Database, actor: Actor, cl
   };
   if (mapping.scheduleLaunch) return replay(current);
   insist(review.revision === body.revision, 'Plan changed; refresh before launching schedules', 409);
+  insist(inputs.every(input => input.preparerEmail !== input.reviewerEmail || input.preparerEmail === actor.email),
+    'Choose a different reviewer for each preparer. The principal may assign both roles to themselves.');
   const templates: Data[] = selected.map(item => mapping.services[item.scope.index].template);
   const rules = await Promise.all(inputs.map((input, index) => ruleBody(db, { ...input, clientId, templateId: templates[index].id })));
   const schedules = rules.map((rule, index) => ({ itemId: inputs[index].itemId, ruleId: id(), templateId: rule.template_id,
@@ -220,6 +222,10 @@ export async function launchOnboardingSchedules(db: D1Database, actor: Actor, cl
     // Identical concurrent requests share the committed receipt. Other conflicts still refuse.
     const saved = await loadPlan(db, actor, clientId, planId);
     if (saved.mapping.scheduleLaunch) return replay(saved);
+    const conflict = await stmt(db, `SELECT t.name FROM b_recurrence_rules r JOIN b_templates t ON t.id=r.template_id
+      WHERE r.client_id=? AND r.template_id IN (SELECT value FROM json_each(?)) ORDER BY t.name LIMIT 1`,
+      clientId, JSON.stringify(templates.map(template => template.id))).first<Data>();
+    if (conflict) throw new Fault(`This client already has a recurring rule for ${conflict.name}. Manage it under Recurring work.`, 409);
     throw error;
   }
   return onboardingPlan(db, actor, clientId, planId);

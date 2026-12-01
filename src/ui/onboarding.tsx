@@ -72,7 +72,7 @@ function Schedules({ plan, state, busy, launch }: { plan: Row; state: Row; busy:
     <h4>Launched schedules</h4>
     <p>{plan.scheduleLaunch.launchedBy} · {when(plan.scheduleLaunch.launchedAt)}</p>
     <ul className="list">{plan.scheduleLaunch.schedules.map((schedule: Row) => <li key={schedule.ruleId}>
-      <a href={'#rule-' + schedule.ruleId}>{schedule.templateName}</a> · First period {schedule.firstPeriod} · {schedule.preparerEmail} prepares · {schedule.reviewerEmail} reviews
+      <a href={'#rule-' + schedule.ruleId}>{schedule.templateName}</a> · First period {schedule.firstPeriod} · Assigned at launch to {schedule.preparerEmail} (preparer) and {schedule.reviewerEmail} (reviewer)
       <Scope source={plan.items.find((item: Row) => item.id === schedule.itemId).scope} />
     </li>)}</ul>
   </section>;
@@ -92,10 +92,10 @@ function Schedules({ plan, state, busy, launch }: { plan: Row; state: Row; busy:
         return <fieldset key={item.id}><legend>{template?.name ?? item.scope.quote} · {item.recurrence}</legend>
           <Scope source={item.scope} />
           <Field label="First period starts" name={name('firstPeriod')} type="date" />
-          <Field label="Due, days after the period ends" name={name('dueDays')} type="number" />
+          <Field label="Due, days after the period ends" name={name('dueDays')}><input name={name('dueDays')} type="number" min={0} max={366} step={1} required /></Field>
           <Field label="Where the due-date rule comes from" name={name('dueNote')} />
           <Field label="Preparer" name={name('preparerEmail')}>{person(state.people, name('preparerEmail'))}</Field>
-          <Field label="Reviewer" name={name('reviewerEmail')}>{person(state.people.filter((p: Row) => p.role !== 'preparer'), name('reviewerEmail'))}</Field>
+          <Field label="Reviewer" name={name('reviewerEmail')} hint="Choose a different person from the preparer. You can assign yourself to both roles.">{person(state.people.filter((p: Row) => p.role !== 'preparer'), name('reviewerEmail'))}</Field>
         </fieldset>;
       })}
     </Form>
