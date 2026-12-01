@@ -219,7 +219,7 @@ test('Principal rebalances two jobs, rejects an overloaded alternative and stale
     assert.equal((await preview()).recommended.lines.length, 1);
     await estimate(booked[1], 2040);
 
-    // The blocked recipient can cover the earlier date, even when leave makes them ineligible for the other move.
+    // The earlier job has an overloaded alternative even though leave excludes that person from the later move.
     const laurenLeave = await h.json('/capacity/blocks', { email: lauren, kind: 'leave', startsOn: '2026-10-16', label: 'Friday leave' }, h.owner);
     const partialAlternative = await preview();
     assert.equal(partialAlternative.recommended.lines.length, 2);
@@ -252,16 +252,17 @@ test('Principal rebalances two jobs, rejects an overloaded alternative and stale
     assert.equal(effects.filter(r => r.table === 'b_audit' && r.row.action === 'job.reassigned' && r.row.actor === address('owner')).length, 2);
     assert.equal(effects.filter(r => r.table === 'b_notifications' && r.row.kind === 'coverage' && r.row.to_email === marcus).length, 2);
     restored = await harness();
+    await restored.json(previewDoor, undefined, restored.owner, 404);
+    await restored.json(approveDoor, { ...selection, fingerprint: fresh.fingerprint }, restored.owner, 404);
     await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.deepEqual(await restored.json('/coverage', undefined, restored.owner), coverage);
-    for (const [n, j] of [first, second].entries()) {
-      const saved = await restored.json('/jobs/' + j.id, undefined, restored.owner);
-      assert.equal(saved.job.preparer_email, after[n].job.preparer_email);
-      assert.equal(saved.job.reviewer_email, after[n].job.reviewer_email);
-      assert.equal(saved.job.due_date, after[n].job.due_date);
-      assert.equal(saved.job.due_note, after[n].job.due_note);
-      assert.deepEqual(saved.deadline, after[n].deadline);
-    }
+    const moved = new Set([first.id, second.id]), planId = coverage[0].id;
+    const evidence = rows => rows.filter(({ table, row }) =>
+      (table === 'b_jobs' && moved.has(row.id)) ||
+      (['b_job_steps', 'b_job_deadlines', 'b_notifications'].includes(table) && moved.has(row.job_id)) ||
+      (table === 'b_coverage_plans' && row.id === planId) ||
+      (table === 'b_audit' && (moved.has(row.object_id) || row.object_id === planId)));
+    assert.deepEqual(evidence(archiveRows(await backup(restored))), evidence(effects));
     await restored.json(approveDoor, { ...selection, fingerprint: fresh.fingerprint }, restored.owner, 409);
 
     // Scoped reviewers cannot use the shared history door to enumerate other clients' moves.
