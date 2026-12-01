@@ -124,7 +124,7 @@
       "executable": false
     },
     "ADAPTING.md": {
-      "sha256": "7203e8047b1a1ced7248fa3fd134de7df9a783f56af3aec7d4d01e6c98a9d179",
+      "sha256": "674a77d79a9b3b2ab4cea6a0352daf60f209782c03ee712fd579e3bb3602d9bd",
       "executable": false
     },
     "agent-surface.json": {
@@ -744,7 +744,7 @@
       "executable": false
     },
     "public/app/shell.css": {
-      "sha256": "767e961a22b6c70e8fc7ed69e2a90aaf1c6d8809e8938370823436e22944527b",
+      "sha256": "c21cf37997a0e4f529d1cccaca586a30a126bae1d228c580e00fedf9040bf517",
       "executable": false
     },
     "public/app/wall.css": {
@@ -2316,7 +2316,7 @@
       "executable": false
     },
     "src/blotter/imports/csv.ts": {
-      "sha256": "20d24ff7a8fd6b6d8d238b35711ac26533ac74c6c9f9eaeca76d7f5ee6008108",
+      "sha256": "b255048885b49fcfd7dd7c3a1b5c71fef8d559e23528613c986007ceb762e216",
       "executable": false
     },
     "src/blotter/imports/mapped-matching.ts": {
@@ -5444,7 +5444,7 @@
       "executable": false
     },
     "src/ui/client-account.tsx": {
-      "sha256": "ddbd52c9c314c2ebf5aa54d03337411c5d8c26b17ff6d3c1704f9383108b1301",
+      "sha256": "773d3d99eb319dd89b68f84a149f24551dc3e494c57cc00ee2b09c1f87d25a6d",
       "executable": false
     },
     "src/ui/client-billing.tsx": {
@@ -5632,7 +5632,7 @@
       "executable": false
     },
     "src/ui/portal.tsx": {
-      "sha256": "876bdbcfa340d7cb5ed92dd574c5fe036c9b8ca9eccc247eb371cb5e374d458d",
+      "sha256": "514bc9873c4d7d52771c9736ce84dc625d23b0c131e592011be9887d51b8bded",
       "executable": false
     },
     "src/ui/profiles.tsx": {
@@ -5848,7 +5848,7 @@
       "executable": false
     },
     "tests/blotter/business-adaptation.test.mjs": {
-      "sha256": "59082ce88829a5a4864e02cc852caf89ef038d1aeed79ed3ab3c52427d07eae2",
+      "sha256": "0b408bc6925f5a322f1bba817f6fee93c03a21af5d7fd3fb9f94da20313fe8a4",
       "executable": false
     },
     "tests/blotter/calendar-consent-ui.mjs": {

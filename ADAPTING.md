@@ -21,6 +21,7 @@ Use the [HTTP API](API.md#configuration-for-a-business) with a native staff sess
 ```sh
 rer dev --stop
 rer build
+pnpm exec playwright install chromium
 node scripts/test-blotter.mjs tests/blotter/business-adaptation.test.mjs
 ```
 

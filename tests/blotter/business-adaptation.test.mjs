@@ -6,7 +6,7 @@ import { harness } from './harness.mjs';
 
 const example = JSON.parse(await readFile(new URL('../../examples/harbour-and-vine/business.json', import.meta.url), 'utf8'));
 
-test('a business can brand supplier communications and carry a delivery site through client creation, list, search and export', async () => {
+test('PORTAL-002 / CRM-002 / SEARCH-001 / WORK-002: Harbour & Vine brands supplier communications, exports a delivery site segment and signs off recurring AUD work', async () => {
   const h = await harness();
   try {
     const staff = [
@@ -69,7 +69,7 @@ test('a business can brand supplier communications and carry a delivery site thr
     assert.deepEqual(preview.schedule.map(p => [p.createOn, p.dueDate]), [[firstPeriod, expectedDue]]);
     assert.equal((await h.json('/rules', undefined, h.owner)).rules.length, 0);
     assert.equal((await h.json('/state', undefined, h.owner)).jobs.length, 0);
-    await checkRuleForm(h, rule, fitzroy.name, expectedDue);
+    await checkStaffWorkspace(h, rule, fitzroy.name, expectedDue, expectedCsv);
     assert.equal((await h.json('/rules/run', {}, h.owner)).created, 1);
     assert.equal((await h.json('/rules/run', {}, h.owner)).created, 0);
     const [job] = (await h.json('/state', undefined, h.owner)).jobs;
@@ -126,7 +126,7 @@ test('a business can brand supplier communications and carry a delivery site thr
   }
 });
 
-async function checkRuleForm(h, rule, clientName, expectedDue) {
+async function checkStaffWorkspace(h, rule, clientName, expectedDue, expectedCsv) {
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -142,6 +142,14 @@ async function checkRuleForm(h, rule, clientName, expectedDue) {
       await page.waitForURL('**/app');
     }
     await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Clients & templates' }).click();
+    const segment = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Segments', exact: true }) });
+    await segment.getByLabel('Field', { exact: true }).selectOption(example.clientField.key);
+    await segment.getByLabel('Field value').fill('Fitzroy');
+    await segment.getByRole('button', { name: 'Filter clients', exact: true }).click();
+    await h.stepUp(h.owner);
+    const downloading = page.waitForEvent('download');
+    await segment.getByRole('link', { name: 'Download this segment CSV' }).click();
+    assert.equal(await readFile(await (await downloading).path(), 'utf8'), expectedCsv);
     await page.getByText('Add a template', { exact: true }).click();
     await expect(page.getByLabel('Currency').locator('option[value="AUD"]')).toHaveText('AUD');
     await page.getByText('Add a template', { exact: true }).click();
@@ -176,13 +184,18 @@ async function checkPortalPages(h, portalPath) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 850 } });
-    for (const [path, selector] of [['/client', '#portal-main'], [portalPath, 'header.topbar']]) {
-      await page.goto(h.origin + path);
-      await expect(page.getByText(example.portalBranding.displayName, { exact: true })).toBeVisible();
-      await expect(page.getByText(example.portalBranding.welcomeMessage, { exact: true })).toBeVisible();
-      await expect(page.locator(selector)).toHaveCSS('border-top-color', 'rgb(109, 41, 72)');
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    const long = { displayName: 'W'.repeat(80), welcomeMessage: 'W'.repeat(280) };
+    for (const wording of [example.portalBranding, long]) {
+      if (wording === long) await h.json('/portal-branding', long, h.owner);
+      for (const [path, selector] of [['/client', '#portal-main'], [portalPath, 'header.topbar']]) {
+        await page.goto(h.origin + path);
+        await expect(page.getByText(wording.displayName, { exact: true })).toBeVisible();
+        await expect(page.getByText(wording.welcomeMessage, { exact: true })).toBeVisible();
+        await expect(page.locator(selector)).toHaveCSS('border-top-color', 'rgb(109, 41, 72)');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      }
     }
+    await h.json('/portal-branding', example.portalBranding, h.owner);
   } finally {
     await browser.close();
   }
@@ -232,6 +245,10 @@ test('CRM-002 / IMPORT-001: client profiles preserve source IDs and typed values
     assert.ok(matched.summary.warnings.some(message => message.includes('keeps the existing fields') && message.includes('field:delivery_site')));
     const plain = await destination.json('/import/preview', { csv: "client_name\n'=ordinary CSV value\n", mapping: { client_name: 'client_name' } }, owner);
     assert.equal(plain.clients[0].name, "'=ordinary CSV value");
+    const extended = 'client_id,client_name,blotter_profile_csv_v1,spare\nnew,\'=Example,1,extra\n';
+    const withExtra = await destination.json('/import/preview', { csv: extended, mapping: { client_name: 'client_name', client_id: 'client_id' } }, owner);
+    assert.equal(withExtra.clients[0].name, '=Example');
+    assert.deepEqual(withExtra.summary.ignoredColumns, ['spare']);
   } finally {
     await destination?.close();
     await source.close();

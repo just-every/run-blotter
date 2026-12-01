@@ -39,7 +39,7 @@ function PortalPage({ view, error, setError, path, load }: { view?: Row; error: 
       {notice && <p className="notice" role="status">{notice}</p>}
       {!view ? (!error && <p>{t('portal.opening')} / Abriendo su solicitud…</p>) : <>
         <h1>{t('portal.heading', { job: view.job })}</h1>
-        {branding?.welcomeMessage && <p>{branding.welcomeMessage}</p>}
+        {branding?.welcomeMessage && <p className="portal-welcome">{branding.welcomeMessage}</p>}
         <p className="muted">{t('portal.intro', { client: view.client, period: view.period, due: day(view.dueDate), expires: day(view.expiresAt) })}</p>
         <PortalProgress progress={view.progress} />
         <Blotter className="requests">{view.requests.map((r: Row) => <section key={r.id} className="panel" aria-labelledby={`request-${r.id}`}>

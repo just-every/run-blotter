@@ -56,7 +56,7 @@ function Page(p: PageProps) {
   return <div className="portal"><main id="portal-main" className="stack" style={p.branding?.accent ? { borderTop: `6px solid ${p.branding.accent}`, paddingTop: '1rem' } : undefined}>
     {p.branding?.logo && <img src={p.branding.logo} alt={t('account.logo')} style={{ maxHeight: 64, maxWidth: 220, objectFit: 'contain', alignSelf: 'flex-start' }} />}
     {name && <p className="eyebrow">{name}</p>}<h1>{t('account.title')}</h1>
-    {p.branding?.welcomeMessage && <p>{p.branding.welcomeMessage}</p>}
+    {p.branding?.welcomeMessage && <p className="portal-welcome">{p.branding.welcomeMessage}</p>}
     {p.notice && <p className="notice" role="status">{p.notice}</p>}{p.failure && <p className="error" role="alert">{errorText}</p>}
     {p.link ? <section className="panel"><button onClick={p.spend}>{t(p.link.kind === 'invite' ? 'account.accept' : 'account.continue')}</button></section>
       : p.me === undefined ? null : p.me === null ? <SignIn act={p.act} />

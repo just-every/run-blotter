@@ -7,10 +7,11 @@ export function parseClientCsv(raw: string) {
   if (!csv.headers.includes(profileCsvMarker)) return csv;
   const headers = csv.headers.filter(header => header !== profileCsvMarker);
   insist(headers.includes('client_id') && headers.includes('client_name') &&
-    headers.every(header => header === 'client_id' || header === 'client_name' || header.startsWith('field:')) &&
     csv.rows.every(({ value }) => value[profileCsvMarker] === '1'), 'Invalid Blotter client profiles CSV format');
   return { headers, rows: csv.rows.map(({ line, value }) => ({
-    line, value: Object.fromEntries(headers.map(header => [header, readProfileCsvCell(value[header])])),
+    line, value: Object.fromEntries(headers.map(header => [
+      header, header === 'client_id' || header === 'client_name' || header.startsWith('field:') ? readProfileCsvCell(value[header]) : value[header],
+    ])),
   })) };
 }
 
