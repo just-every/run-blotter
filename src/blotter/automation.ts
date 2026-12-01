@@ -1,5 +1,5 @@
 // AUTOMATE-001: immutable definitions, concrete preview and recorded principal authority.
-import { atomic, audit, digest, guard, human, id, insist, integer, need, now, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, digest, guard, human, id, insist, integer, job, need, now, rows, stmt, text, type Actor, type Data } from './model';
 import { eligible } from './jobs';
 import { previewReminder } from './documents';
 import { STAGES } from './statuses';
@@ -68,7 +68,28 @@ export async function automationStatus(db:D1Database,actor:Actor,ruleId:string,s
   const [check,release]=guard(db,'EXISTS(SELECT 1 FROM b_automation_rules WHERE id=? AND status=?)',ruleId,r.status);
   const changes=[check];
   if(status==='active') {
-    const def=JSON.parse(r.definition);const current=await previewAutomation(db,actor,{...def,name:r.name,budget:r.budget});insist(JSON.stringify(current.definition)===r.definition,'Definition dependencies changed; preview and save a new version',409);
+    const def=JSON.parse(r.definition);
+    const followup = def.action.kind === 'document_followup';
+    if (followup) {
+      insist(!await stmt(db, `SELECT 1 FROM b_automation_rules r JOIN b_automation_attempts a ON a.rule_id=r.id
+        WHERE r.id=? AND ${finishedFollowupSql}`, ruleId).first(), 'This reminder sequence has ended. Preview and save a new rule if needed.', 409);
+      changes.push(...guard(db, `EXISTS(SELECT 1 FROM b_jobs j JOIN b_clients c ON c.id=j.client_id
+        WHERE j.id=? AND j.client_id=? AND c.lifecycle='active' AND c.merged_into IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM b_automation_rules r JOIN b_automation_attempts a ON a.rule_id=r.id
+          WHERE r.id=? AND ${finishedFollowupSql})`, def.action.jobId, def.clientIds[0], ruleId));
+    }
+    // Resume at the next step even if an earlier step's template has since
+    // been removed. Execution rechecks live authority and the remaining work.
+    if (!followup || !r.used) {
+      const current = await previewAutomation(db,actor,{...def,name:r.name,budget:r.budget});
+      insist(JSON.stringify(current.definition)===r.definition,'Definition dependencies changed; preview and save a new version',409);
+      const problem = followup ? current.previews.find(p => 'error' in p) : undefined;
+      if (problem && 'error' in problem) insist(false, String(problem.error), 409);
+    } else {
+      const j = await job(db, actor, def.action.jobId);
+      insist(j.client_id === def.clientIds[0] && await stmt(db, "SELECT 1 FROM b_clients WHERE id=? AND lifecycle='active' AND merged_into IS NULL", j.client_id).first(),
+        'The approved job and client are no longer available for this sequence', 409);
+    }
     changes.push(stmt(db,"UPDATE b_automation_rules SET status='revoked' WHERE family=? AND id<>? AND status='active'",r.family,r.id),stmt(db,"UPDATE b_automation_rules SET status='active',approved_by=?,principal_id=?,approved_at=?,after_seq=(SELECT COALESCE(MAX(seq),0) FROM b_automation_events) WHERE id=?",actor.email,actor.id,now(),ruleId));
   } else changes.push(stmt(db,'UPDATE b_automation_rules SET status=? WHERE id=?',status,ruleId));
   changes.push(release,audit(db,actor,'automation.'+status,ruleId,`version ${r.version}`));await atomic(db,actor,changes);return {id:ruleId,status};

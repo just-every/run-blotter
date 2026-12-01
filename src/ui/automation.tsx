@@ -79,7 +79,7 @@ export function Automation({ state, run, open }: { state: Row; run: Run; open: (
         <Definition definition={r.definition} model={model} templates={templates} state={state} />
         {r.recipient_email && <p>Portal contact {r.recipient_name} · {r.recipient_email}</p>}
         <div className="actions">
-          {(r.status === 'draft' || r.status === 'paused') && <button onClick={() => mutate(`/automation/${r.id}/activate`, {}, 'Standing automation approval recorded')}>{r.status === 'paused' ? 'Approve and resume rule' : 'Approve and activate rule'}</button>}
+          {(r.status === 'draft' || r.status === 'paused') && !r.followup_status && <button onClick={() => mutate(`/automation/${r.id}/activate`, {}, 'Standing automation approval recorded')}>{r.status === 'paused' ? 'Approve and resume rule' : 'Approve and activate rule'}</button>}
           {r.status === 'active' && !r.followup_status && <button className="quiet" onClick={() => mutate(`/automation/${r.id}/pause`, {}, 'Automation paused')}>Pause rule</button>}
           {r.status !== 'revoked' && <button className="danger" onClick={() => mutate(`/automation/${r.id}/revoke`, {}, 'Automation revoked')}>Revoke rule</button>}
         </div>

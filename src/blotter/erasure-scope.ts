@@ -69,6 +69,8 @@ export function steps(x: Context, audited: { where: string; set: string } | null
   const integrationFamily=integrationFamilySql(s.c);
   const auditRuleId = `CASE WHEN json_valid(detail) THEN json_extract(detail,'$.ruleId') END`;
   const auditRuleName = `(SELECT name FROM b_agent_rules WHERE id=(${auditRuleId}) AND client_id=${s.c})`;
+  const followups = `json_extract(definition,'$.action.kind')='document_followup'
+    AND (json_extract(definition,'$.clientIds[0]')=${s.c} OR json_extract(definition,'$.action.jobId') IN ${s.JALL})`;
   const all: Step[] = [
     {cls:'efile_auth',table:'b_efile_authorizations',action:'redact',label:'Unsigned 8879 originals and reviewed spouse roster (digest and attribution stay; no signed-record clock)',
       where:`job_id IN ${s.JE} AND file_id NOT IN ${s.HF} AND erased_at IS NULL`,
@@ -82,6 +84,9 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     {cls:'derived_ai',table:'b_ai_decisions',action:'cascade',label:'AI proposal decisions and reviewed values',where:`draft_id IN ${aiDrafts}`},
     {cls:'derived_ai',table:'b_ai_drafts',action:'delete',label:'Saved AI drafts and extracted values with source references',where:`id IN ${aiDrafts}`},
     {cls:'link',table:'b_agent_rules',action:'redact',label:'Scheduled agent grants revoked',where:`client_id=${s.c} AND status<>'revoked'`,set:`status='revoked'`},
+    {cls:'link',table:'b_automation_rules',action:'redact',label:'Portal document reminder approvals revoked',where:`${followups} AND status<>'revoked'`,set:`status='revoked'`},
+    {cls:'message',table:'b_automation_rules',action:'redact',label:'Portal document reminder rule names (sequence history stays)',
+      where:`${followups} AND json_extract(definition,'$.action.jobId') NOT IN ${s.HJ}`,set:`name='${MARK}'`},
     // Snapshot rule labels are derived client text too. Redact before the rule
     // name changes; retain the sponsor suffix and stable audit references.
     {cls:'derived_ai',table:'b_audit',action:'redact',label:'Scheduled agent names in activity (sponsor and stable references stay)',

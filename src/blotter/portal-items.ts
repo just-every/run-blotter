@@ -134,9 +134,13 @@ export async function renderPortalTemplate(db: D1Database, actor: Actor, j: Data
   return { to: contact.email, ...rendered, templateId: t.id as string, version: t.version as number, attachments: t.attachments as Data[], edited, language, translated: localized.translated && !edited, warnings: localized.missing && !edited ? [translationWarning(t, language)] : [] };
 }
 
-export async function portalTemplateFiles(db: D1Database, template: Awaited<ReturnType<typeof renderPortalTemplate>>) {
+export function validatePortalTemplate(template: Awaited<ReturnType<typeof renderPortalTemplate>>) {
   insist(!template.missing.length, `Fill in or remove before sending: ${template.missing.map(m => m.label).join(', ')}`, 409);
   insist(template.body.length > 0 && template.body.length <= 2000, `A portal message needs 1–2000 characters; this renders to ${template.body.length}. Edit the template text`, 400);
+}
+
+export async function portalTemplateFiles(db: D1Database, template: Awaited<ReturnType<typeof renderPortalTemplate>>) {
+  validatePortalTemplate(template);
   return (await templateFiles(db, template.templateId, template.version)).map(f => ({ ordinal: f.ordinal, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256 }));
 }
 

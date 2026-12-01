@@ -2012,15 +2012,15 @@
       "executable": false
     },
     "src/blotter/automation-followup.ts": {
-      "sha256": "0b8ed22d0b70c3b4dcb0b04e64d7d3b71434d6b2c0e728d65930fd03fcd1d966",
+      "sha256": "6195dfbabe497d540b18a426b7fe4b9bb508204311fa768cc6e3da26702b737b",
       "executable": false
     },
     "src/blotter/automation-runner.ts": {
-      "sha256": "251dfbedce7cf7fc895cdba6cf3b9f5cb4d7d1fb39eb0613d0295b07a7bad1c2",
+      "sha256": "b06c072a0bf85e6f13cb0ec76c88747aae78a7eb88c79dab044f433fc9916829",
       "executable": false
     },
     "src/blotter/automation.ts": {
-      "sha256": "db4ac0dfd14398cb460a7a093233664262c0cf458bd4ad87b5d5d0d200632694",
+      "sha256": "67259e99ba43008f3b4460dd26276c1d0f8fab1f65b49800810886ef4fe6ca01",
       "executable": false
     },
     "src/blotter/billing-read.ts": {
@@ -2064,7 +2064,7 @@
       "executable": false
     },
     "src/blotter/client-lifecycle.ts": {
-      "sha256": "f3c83681bd8fb2f35e4bedeb2973f0ba0035d6832e8e0ab00e22a4c1d27da41a",
+      "sha256": "d3ba0173d55d6e2491cccfaaafbb857058d3c749bd25a598bbc6a68a6f91376b",
       "executable": false
     },
     "src/blotter/client-read.ts": {
@@ -2236,7 +2236,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "1f1445c3e0c1fbe8ec0a6737d42f5eca9077fdff9327c6f86b91ab63a639219c",
+      "sha256": "cf0946b4ae8c9767da54959a999e3957931fa250229070654f0298577c046c4c",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2552,7 +2552,7 @@
       "executable": false
     },
     "src/blotter/portal-items.ts": {
-      "sha256": "8897db7c3edb5f1a647f972f00926ca3584e6e160aa0fe11c5f5610a96a4fd19",
+      "sha256": "569b7210119593037cbe558bd5b34da79def02895ba1158ce2748bd6fc0c6cea",
       "executable": false
     },
     "src/blotter/portal-packet-uploads.ts": {
@@ -5408,7 +5408,7 @@
       "executable": false
     },
     "src/ui/automation.tsx": {
-      "sha256": "b4e261f21f8e167f8578aa6757f0f5145210d0397339f1e66776222f84a98fbc",
+      "sha256": "0c4a4c3ff9fb4967de9ae33c8b9600842a52a030d5ee7705f3124f84edb3a41e",
       "executable": false
     },
     "src/ui/billing.tsx": {
@@ -5812,7 +5812,7 @@
       "executable": false
     },
     "tests/blotter/automation.test.mjs": {
-      "sha256": "96a3bcf88281320ec451be70eb454affb5a239fd5d8c6fb33bfdcad5521b29e2",
+      "sha256": "e71a414582f0a8a4df3cb00678d9c2149d1e0731e87bc7ab20dc45f5a8106e9a",
       "executable": false
     },
     "tests/blotter/billing-analysis.test.mjs": {

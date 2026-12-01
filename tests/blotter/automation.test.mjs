@@ -188,22 +188,26 @@ test('FOLLOWUP-001 / MSG-001 / BASE-001: approved portal reminders recheck uploa
    const reminder = await h.json(`/jobs/${jobId}/reminders`, {contactId}, s.prep);
    return '/portal/' + new URL(reminder.portalUrl).pathname.split('/').at(-1);
   };
+  const alerts = async (cookie, jobId = job.id) => (await h.json('/notifications', undefined, cookie))
+   .filter(n => n.kind === 'document_followup' && n.job_id === jobId);
+  const firstAt = '2027-01-08T12:00:00.000Z';
+  const body = {
+   name: 'Cedar Lane LLC missing year-end documents', clientIds: [s.client.id], trigger: {kind: 'due', at: firstAt},
+   action: {kind: 'document_followup', jobId: job.id, contactId: contact.id, intervalHours: 24, templateIds: [s.message.id, s.message.id]},
+  };
+  await h.json('/automation/preview', body, s.reviewer, 403);
+  await h.json('/automation/preview', {...body, clientIds: [s.outside.id]}, h.owner, 409);
+  await h.json('/automation/preview', {...body, action: {...body.action, templateIds: Array(6).fill(s.message.id)}}, h.owner, 400);
+  const noLink = await h.json('/automation/preview', body, h.owner);
+  assert.match(noLink.previews[0].error, /secure upload link/);
+  const unready = await h.json('/automation', {...body, fingerprint: noLink.fingerprint}, h.owner);
+  assert.match((await h.json(`/automation/${unready.id}/activate`, {}, h.owner, 409)).error, /secure upload link/);
   const portal = await linkFor(job.id, contact.id), otherPortal = await linkFor(job.id, otherContact.id);
   const otherJobPortal = await linkFor(otherJob.id, contact.id);
   const view = () => h.json(portal);
   const upload = (request, path = portal) => h.json(`${path}/requests/${request.id}`, {
    name: 'document.txt', mime: 'text/plain', contentBase64: Buffer.from('Requested document').toString('base64'),
   });
-  const alerts = async (cookie, jobId = job.id) => (await h.json('/notifications', undefined, cookie))
-   .filter(n => n.kind === 'document_followup' && n.job_id === jobId);
-  const firstAt = '2027-01-08T12:00:00.000Z';
-  const body = {
-   name: 'Missing year-end documents', clientIds: [s.client.id], trigger: {kind: 'due', at: firstAt},
-   action: {kind: 'document_followup', jobId: job.id, contactId: contact.id, intervalHours: 24, templateIds: [s.message.id, s.message.id]},
-  };
-  await h.json('/automation/preview', body, s.reviewer, 403);
-  await h.json('/automation/preview', {...body, clientIds: [s.outside.id]}, h.owner, 409);
-  await h.json('/automation/preview', {...body, action: {...body.action, templateIds: Array(6).fill(s.message.id)}}, h.owner, 400);
   const preview = await h.json('/automation/preview', body, h.owner);
   assert.deepEqual(preview.jobs.map(j => j.id), [job.id]);
   assert.deepEqual(preview.previews.map(p => [p.step, p.to]), [[1, contact.email], [2, contact.email]]);
@@ -267,6 +271,11 @@ test('FOLLOWUP-001 / MSG-001 / BASE-001: approved portal reminders recheck uploa
   assert.equal(completed.used, 2);
   assert.equal(completed.followup_status, 'completed');
   assert.equal(completed.recipient_email, contact.email);
+  await h.json(`/automation/${rule.id}/activate`, {}, h.owner, 409);
+  const activity = (await h.json(`/clients/${s.client.id}/history`, undefined, h.owner)).history
+   .filter(e => e.action === 'automation.document_followup' && JSON.parse(e.detail).ruleId === rule.id);
+  assert.equal(activity.length, 3);
+  assert.ok(activity.every(e => e.job_id === job.id && e.actor.includes('owner@example.test')));
 
   // Completing the other job between its steps stops both reminders and escalation.
   const answered = await s.rule({kind: 'due', at: '2027-01-12T12:00:00Z'}, {...body.action, jobId: otherJob.id});
@@ -299,7 +308,11 @@ test('FOLLOWUP-001 / MSG-001 / BASE-001: approved portal reminders recheck uploa
   await copy.scheduled('2027-01-20T12:00:00Z');
   const restored = await copy.json('/automation', undefined, copy.owner);
   assert.equal(restored.rules.find(r => r.id === rule.id).status, 'paused');
-  assert.equal(restored.attempts.filter(a => a.rule_id === rule.id).length, 3);
+  assert.deepEqual(restored.attempts.filter(a => a.rule_id === rule.id), history);
+  const restoredJob = await copy.json(`/jobs/${job.id}`, undefined, copy.owner);
+  assert.deepEqual(restoredJob.portal.messages, (await s.detail(job.id)).portal.messages);
+  assert.ok(restoredJob.portal.messages.every(m => m.recipient_contact_id === contact.id));
+  assert.deepEqual(restoredJob.links, []);
 
   await upload((await view()).requests.find(r => r.label === 'Bank statement'));
   for (const current of [job, otherJob]) {
@@ -316,6 +329,10 @@ test('FOLLOWUP-001 / MSG-001 / BASE-001: approved portal reminders recheck uploa
   await h.json(portal, undefined, undefined, 404);
   const erasedArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
   assert.ok(!erasedArchive.includes('Hi Alex, we still need'));
+  assert.ok(!erasedArchive.includes(body.name));
+  assert.equal((await s.state()).rules.find(r => r.id === rule.id).status, 'revoked');
+  const denied = await harness(); copies.push(denied);
+  await denied.json('/restore', {archive, journal: erasedArchive, confirm: 'RESTORE'}, denied.owner, 409);
  } finally {
   await h.close();
   for (const copy of copies) await copy.close();

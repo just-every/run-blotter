@@ -2,10 +2,10 @@
 import { clientGrantSql } from './access-sql';
 import { contactGuard, recipientFor } from './client-recipients';
 import { engagementOnly, usable } from './messages';
-import { atomic, audit, Fault, guard, id, insist, integer, job, now, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, Fault, guard, id, insist, integer, job, now, rows, stmt, text, type Actor, type Data } from './model';
 import { noticeStatement } from './notifications';
 import { contactRequestSql } from './organizers-requests';
-import { portalMessageStatement, portalTemplateFiles, renderPortalTemplate } from './portal-items';
+import { portalMessageStatement, portalTemplateFiles, renderPortalTemplate, validatePortalTemplate } from './portal-items';
 
 const MAX_STEPS = 5;
 const HOUR = 3_600_000;
@@ -49,6 +49,7 @@ export async function previewFollowup(db: D1Database, actor: Actor, action: Data
       insist(hasLink, 'Send this contact a secure upload link before the sequence starts', 409);
       insist(labels.length, 'No documents are outstanding for this contact', 409);
       const message = await renderPortalTemplate(db, actor, j, contact, labels, { templateId }, true);
+      validatePortalTemplate(message);
       return { ...step, ...message };
     } catch (error) {
       if (!(error instanceof Fault)) throw error;
@@ -57,7 +58,24 @@ export async function previewFollowup(db: D1Database, actor: Actor, action: Data
   }));
 }
 
-export async function runDocumentFollowup(db: D1Database, rule: Data, definition: Data, principal: Data, at: Date) {
+export async function runDueDocumentFollowups(db: D1Database, at: Date) {
+  // Waiting sequences must never occupy the native automation runner's slots
+  // or push a later-created, due sequence behind a long response window.
+  const due = await rows(db, `SELECT r.*,o.email principal_email,o.display_name principal_name
+    FROM b_automation_rules r JOIN oa_operators o ON o.id=r.principal_id AND o.email=r.approved_by
+    JOIN b_jobs j ON j.id=json_extract(r.definition,'$.action.jobId') AND j.client_id=json_extract(r.definition,'$.clientIds[0]')
+    JOIN b_clients c ON c.id=j.client_id AND c.lifecycle='active' AND c.merged_into IS NULL
+    WHERE r.status='active' AND o.status='active' AND o.role='owner' AND json_extract(r.definition,'$.action.kind')='document_followup'
+      AND NOT EXISTS(SELECT 1 FROM b_automation_attempts a WHERE a.rule_id=r.id AND ${finishedFollowupSql})
+      AND COALESCE((SELECT unixepoch(a.created_at,'subsec') + json_extract(r.definition,'$.action.intervalHours') * 3600
+        FROM b_automation_attempts a WHERE a.rule_id=r.id ORDER BY a.event_key DESC LIMIT 1),
+        unixepoch(json_extract(r.definition,'$.trigger.at'),'subsec')) <= ?
+    ORDER BY r.created_at,r.id LIMIT 100`, at.getTime() / 1000);
+  for (const r of due) await runDocumentFollowup(db, r, JSON.parse(r.definition), at);
+  return due.length;
+}
+
+async function runDocumentFollowup(db: D1Database, rule: Data, definition: Data, at: Date) {
   const { action, trigger } = definition;
   if (at.toISOString() < trigger.at) return;
   const previous = await stmt(db, "SELECT * FROM b_automation_attempts WHERE rule_id=? ORDER BY event_key DESC LIMIT 1", rule.id).first<Data>();
@@ -73,7 +91,7 @@ export async function runDocumentFollowup(db: D1Database, rule: Data, definition
 
   // Claim, outcome, portal item and any staff alert commit together. A concurrent
   // run or a change to the job, requests or authority rolls back the entire step.
-  const actor: Actor = { id: principal.id, email: principal.email, name: principal.display_name, role: 'owner', channel: 'agent', label: 'Automation', agentRuleId: rule.id };
+  const actor: Actor = { id: rule.principal_id, email: rule.principal_email, name: rule.principal_name, role: 'owner', channel: 'agent', label: 'Automation', agentRuleId: rule.id };
   const eventKey = KEY + step;
   const [claim, release] = guard(db, `EXISTS(SELECT 1 FROM b_automation_rules r JOIN oa_operators o ON o.id=r.principal_id
     JOIN b_jobs j ON j.id=json_extract(r.definition,'$.action.jobId') JOIN b_clients c ON c.id=j.client_id
@@ -82,7 +100,7 @@ export async function runDocumentFollowup(db: D1Database, rule: Data, definition
       AND j.client_id=json_extract(r.definition,'$.clientIds[0]') AND c.lifecycle='active' AND c.merged_into IS NULL
       AND r.used<=r.budget AND (?=1 OR r.used<r.budget))
     AND NOT EXISTS(SELECT 1 FROM b_automation_attempts WHERE rule_id=? AND event_key=?)`,
-    rule.id, principal.id, principal.email, j.id, j.revision, j.status, j.client_revision, Number(final), rule.id, eventKey);
+    rule.id, actor.id, actor.email, j.id, j.revision, j.status, j.client_revision, Number(final), rule.id, eventKey);
   const { snapshot, labels } = await missingDocuments(db, j.id, action.contactId);
   const changes = [claim, ...guard(db, `(${requestSnapshot})=?`, j.id, action.contactId, snapshot)];
   const alert = (to: string, summary: string) => noticeStatement(db, to, { kind: 'document_followup', jobId: j.id, summary });
@@ -123,7 +141,7 @@ export async function runDocumentFollowup(db: D1Database, rule: Data, definition
       status = 'blocked';
       outcome = error.message;
       next = 'Review the job and create a new approved sequence if needed.';
-      changes.push(alert(principal.email, 'A scheduled document follow-up needs your attention. See its outcome in Automation.'));
+      changes.push(alert(actor.email, 'A scheduled document follow-up needs your attention. See its outcome in Automation.'));
     }
   }
   if (!final && status !== 'stopped') changes.push(stmt(db, 'UPDATE b_automation_rules SET used=used+1 WHERE id=?', rule.id));
