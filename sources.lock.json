@@ -708,7 +708,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "546419b8b6a3347cfbdac1cb3ab8a399966a05c3abee8d72942ea6fbd78f65a6",
+      "sha256": "a885ce66e02fb695409b174a7db67bbbe55b3b4dcd6eab2f999138062e1dd6a0",
       "executable": false
     },
     "packaging.json": {
@@ -720,7 +720,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "04cb3bde9f74ad098c44b4b944a9f8a705bed8fac76f92a87d17d5aab5720119",
+      "sha256": "047b478025ae4bf0b7c946b1fc42af2fc250a9129f433f1d1f97d5525a7d5c8b",
       "executable": false
     },
     "public/app/base.css": {
