@@ -10,7 +10,7 @@ import { forecastPipeline, pipelineChoices } from './forecast-pipeline';
 // someone's hours, drops lost clients or scales a service, and is compared
 // with the baseline; neither forecasting nor saving a scenario changes live work.
 import { DEFAULT_WEEKLY, shift, weekOf } from './capacity';
-import { dueFor, periods } from './recurrence';
+import { dueFunction, periods } from './recurrence';
 import { periodLabel } from './jobs';
 import { pipeline } from './prospects';
 import { atomic, audit, date, email, human, id, insist, integer, need, now, rows, stmt, text, type Actor, type Data } from './model';
@@ -65,8 +65,9 @@ async function lines(db: D1Database, from: string, to: string): Promise<Line[]> 
   const out: Line[] = [];
   for (const r of rules) {
     const estimate = budgetEstimate(r.budget_minutes, r.type_budget, r.steps);
+    const dueOf = await dueFunction(db, r);
     for (const start of periods(r, r.recurrence, to)) {
-      const due = dueFor(start, r.recurrence, r.due_days);
+      const due = dueOf(start);
       if (due < from || due > to) continue;
       const h = held.find(p => p.rule_id === r.id && p.period_start === start);
       if (h?.kind === 'skipped' || h?.status === 'signed_off' || history.some(j => j.client_id === r.client_id && j.template_id === r.template_id && j.period_start === start)) continue;

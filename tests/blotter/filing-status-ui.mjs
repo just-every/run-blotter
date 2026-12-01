@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 
-// Invoked unconditionally from the deadline public-door journey in push Verify.
-export async function filingStatusJourney(h, fixture) {
+async function withWorkspacePage(h, journey) {
   const browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}), args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
@@ -11,6 +10,28 @@ export async function filingStatusJourney(h, fixture) {
     const page = await context.newPage(); page.setDefaultTimeout(20_000);
     await page.goto(h.origin + '/app');
     if (new URL(page.url()).pathname === '/setup') { await page.getByRole('checkbox').check(); await page.getByRole('button', { name: 'Finish setup' }).click(); await page.waitForURL('**/app'); }
+    await journey(page);
+  } finally { await browser.close(); }
+}
+
+export async function payrollScheduleJourney(h, client, jobs, filings) {
+  await withWorkspacePage(h, async page => {
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Clients & templates', exact: true }).click();
+    for (const { rule } of filings.values()) {
+      const record = page.getByRole('article').filter({ has: page.getByText(`${client.name} · ${rule.form}`, { exact: true }) });
+      assert.match(await record.innerText(), /due date from client obligation/i);
+    }
+    for (const job of jobs) {
+      const { source } = filings.get(job.template_id);
+      await page.goto(`${h.origin}/app?job=${job.id}`);
+      assert.equal(await page.getByRole('link', { name: source.title, exact: true }).getAttribute('href'), source.url);
+    }
+  });
+}
+
+// Invoked unconditionally from the deadline public-door journey in push Verify.
+export async function filingStatusJourney(h, fixture) {
+  await withWorkspacePage(h, async page => {
     await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
     const row = page.locator('table tbody tr').filter({ has: page.getByText(fixture.client.name, { exact: true }) }).filter({ hasText: '2024' });
     await row.getByRole('button', { name: 'Open', exact: true }).click();
@@ -41,7 +62,7 @@ export async function filingStatusJourney(h, fixture) {
     assert.ok((await panel.innerText()).includes(fixture.body.submissionId));
     assert.equal(await panel.getByRole('link', { name: fixture.file.name, exact: true }).getAttribute('href'), `/api/blotter/files/${fixture.file.id}`);
     assert.match(await panel.innerText(), /Acknowledgment recorded by.+Source mapped by/s);
-    const download = await context.request.get(h.origin + `/api/blotter/files/${fixture.file.id}`);
+    const download = await page.context().request.get(h.origin + `/api/blotter/files/${fixture.file.id}`);
     assert.equal(download.status(), 200); assert.equal((await download.body()).toString(), fixture.bytes);
     await capture('practitioner-filing');
     const search = page.getByRole('button', { name: 'Search', exact: true });
@@ -50,6 +71,5 @@ export async function filingStatusJourney(h, fixture) {
     await search.blur(); await page.mouse.move(1, 999); await search.hover(); await page.waitForTimeout(150);
     assert.equal(await page.getByRole('tooltip').count(), 0);
     await page.getByRole('tooltip', { name: 'Search workspace', exact: true }).waitFor();
-    await context.close();
-  } finally { await browser.close(); }
+  });
 }

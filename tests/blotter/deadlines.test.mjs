@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
-import { filingStatusJourney } from './filing-status-ui.mjs';
+import { filingStatusJourney, payrollScheduleJourney } from './filing-status-ui.mjs';
 
 const b64 = s => Buffer.from(s).toString('base64');
 const people = { preparerEmail: 'prep@example.test', reviewerEmail: 'reviewer@example.test' };
@@ -251,6 +251,10 @@ test('DUE-003 North Carolina quarterly payroll: approved withholding and unemplo
       filings.set(work.id, { obligationId, rule, source: entry.source });
     }
 
+    const forecast = await h.json('/capacity/forecast', { from: '2026-09-28', weeks: 6 }, h.owner);
+    assert.deepEqual(forecast.baseline.lines.map(l => [l.workType, l.periodStart, l.due, l.weekStart]).sort(), payroll.map(rule =>
+      [rule.form, '2026-07-01', '2026-11-02', '2026-11-02']).sort(), 'Both Q3 filings count in the shifted due week');
+
     const runAt = '2026-04-01T00:17:00Z'; // Q2 starts today and Q3 is within the three-month lead time.
     const clientJobs = async () => (await h.json('/state', undefined, h.owner)).jobs.filter(j => j.client_id === client.id);
     await h.scheduled(runAt);
@@ -272,6 +276,19 @@ test('DUE-003 North Carolina quarterly payroll: approved withholding and unemplo
       assert.equal(shifted.statutory_due, '2026-10-31');
       assert.match(shifted.shift_note, /2026-10-31 is a Saturday/);
     }
+    await payrollScheduleJourney(h, client, jobs, filings);
+
+    const restored = await harness();
+    try {
+      const catalog = (await restored.json('/deadlines', undefined, restored.owner)).catalog;
+      for (const { key } of payroll) assert.equal(catalog.find(entry => entry.key === key)?.approved, false);
+      await restored.json('/jobs/' + jobs[0].id, undefined, restored.owner, 404);
+      const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+      await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+      const path = `/clients/${client.id}/obligations`;
+      assert.deepEqual(await restored.json(path, undefined, restored.owner), await h.json(path, undefined, h.owner));
+      for (const job of jobs) assert.deepEqual(await deadline(restored, job.id), await deadline(h, job.id));
+    } finally { await restored.close(); }
   } finally { await h.close(); }
 });
 

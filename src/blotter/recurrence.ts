@@ -77,7 +77,7 @@ export async function ruleBody(db: D1Database, body: Data) {
   };
 }
 
-const dueFunction = async (db: D1Database, rule: Data) => rule.obligation_id ? obligationDue(db, rule.obligation_id) : (start: string) => dueFor(start, rule.recurrence, rule.due_days);
+export const dueFunction = async (db: D1Database, rule: Data) => rule.obligation_id ? obligationDue(db, rule.obligation_id) : (start: string) => dueFor(start, rule.recurrence, rule.due_days);
 
 /** Previews a rule's schedule without saving it. */
 export async function previewRule(db: D1Database, actor: Actor, body: Data) {
