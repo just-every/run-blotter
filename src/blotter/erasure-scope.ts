@@ -32,6 +32,10 @@ export function prospectSteps(prospectId: string, at: string): Step[] {
       where: `prospect_id=${p} AND released_at IS NOT NULL`, set: `reason=${lit(MARK)},release_reason=${lit(MARK)}` },
     { cls: 'prospect', table: 'b_prospect_events', action: 'redact', label: 'Pipeline notes',
       where: `prospect_id=${p} AND note<>''`, set: "note=''" },
+    { cls: 'prospect', table: 'b_capacity_scenarios', action: 'redact', label: 'Saved workload scenarios containing this prospect',
+      where: `EXISTS(SELECT 1 FROM json_each(changes,'$.pipeline') c WHERE json_extract(c.value,'$.prospectId')=${p})`,
+      set: `changes=json_set(changes,'$.pipeline',json((SELECT json_group_array(json(c.value) ORDER BY c.key)
+        FROM json_each(changes,'$.pipeline') c WHERE json_extract(c.value,'$.prospectId') IS NOT ${p})))` },
     { cls: 'link', table: 'b_document_shares', action: 'delete', label: 'Document share links', where: `file_key IN ${fileKeys}` },
     { cls: 'link', table: 'b_document_grants', action: 'delete', label: 'Document grants', where: `file_key IN ${fileKeys}` },
     { cls: 'link', table: 'b_document_access', action: 'delete', label: 'Document access entries', where: `file_key IN ${fileKeys}` },

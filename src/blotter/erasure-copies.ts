@@ -26,7 +26,7 @@ export function prospectCopyEvents(prospectId: string) {
     UNION ALL SELECT 'archive-downloads',actor FROM b_audit WHERE action='archive.snapshot_downloaded'
       AND json_extract(detail,'$.exportedAt') >= (SELECT created_at FROM b_prospects WHERE id=${p})
       AND (json_extract(detail,'$.table') IS NULL OR json_extract(detail,'$.table') IN
-        ('b_prospects','b_prospect_files','b_prospect_events','b_prospect_holds','b_audit','b_sensitive_documents'))`;
+        ('b_prospects','b_prospect_files','b_prospect_events','b_prospect_holds','b_capacity_scenarios','b_audit','b_sensitive_documents'))`;
 }
 
 export async function observedProspectCopies(db: D1Database, prospectId: string) {

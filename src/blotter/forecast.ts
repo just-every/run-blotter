@@ -13,7 +13,7 @@ import { DEFAULT_WEEKLY, shift, weekOf } from './capacity';
 import { dueFor, periods } from './recurrence';
 import { periodLabel } from './jobs';
 import { pipeline } from './prospects';
-import { atomic, audit, date, email, human, id, insist, integer, need, now, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, email, guard, human, id, insist, integer, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 type Range = { point: number; low: number; high: number };
 type Line = Data & Range & { client: string; skill: string; weekStart: string; samples: Data[]; reason: string | null };
@@ -156,9 +156,11 @@ export async function saveScenario(db: D1Database, actor: Actor, body: Data) {
   const name = text(body.name, 'Scenario name', 120), from = date(body.from, 'Forecast from'), weeks = integer(body.weeks, 'Weeks', 1, 53), changes = await changesFrom(db, body.changes);
   insist(new Date(from + 'T00:00:00Z').getUTCDay() === 1, 'A forecast starts on a Monday');
   const scenarioId = id(), summary = [changes.hires.length && `${changes.hires.length} hire(s)`, changes.staffing.length && `${changes.staffing.length} hours change(s)`, changes.lostClients.length && `${changes.lostClients.length} lost client(s)`, changes.services.length && `${changes.services.length} service change(s)`].filter(Boolean).join(', ') || 'no changes';
-  await atomic(db, actor, [
+  const [live, done] = guard(db, `NOT EXISTS(SELECT 1 FROM json_each(?) c LEFT JOIN b_prospects p
+    ON p.id=json_extract(c.value,'$.prospectId') WHERE p.id IS NULL OR p.erased_at IS NOT NULL)`, JSON.stringify(changes.pipeline));
+  await atomic(db, actor, [live,
     stmt(db, 'INSERT INTO b_capacity_scenarios(id,name,from_week,weeks,changes,created_by,created_at) VALUES(?,?,?,?,?,?,?)', scenarioId, name, from, weeks, JSON.stringify(changes), actor.email, now()),
-    audit(db, actor, 'capacity.scenario_saved', scenarioId, `${name}: ${weeks} weeks from ${from}; ${summary}`)]);
+    audit(db, actor, 'capacity.scenario_saved', scenarioId, `${name}: ${weeks} weeks from ${from}; ${summary}`), done]);
   return { id: scenarioId, name };
 }
 

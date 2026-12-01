@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "04bcb3dc48e2795cdb3164deaad6d261198ec76260d20de695c4331397318163",
+      "sha256": "6c69440105c0127547bd4788ee9b9fe41cc6ba82ee44317bfcfea335b34168b4",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "a2fb7bde8e952d411091cacca896928de1c6d01801f64fc8f0b8c66d47c2e8db",
+      "sha256": "7202b1ec3b6f30ac1b8b96e9c439243c6e2e43e1c53a49361d049e6b2afbeb13",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "45d3340bb0c4e508ca7f37bac5979c0e969e7e6206a8f64fe3b54f2230c32c5e",
+      "sha256": "e54148733979c4bd4f998919e0ee28bbe0186ce16ad409718c2967097ad7f59c",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2212,7 +2212,7 @@
       "executable": false
     },
     "src/blotter/erasure-copies.ts": {
-      "sha256": "c551090067748532a41021ba5e70a394638f3f3bee6fd964463095ee1c94eedc",
+      "sha256": "837a1287441e095cbfe75f757e7460686ee5641ad76cc84ac14ad15e3ace6881",
       "executable": false
     },
     "src/blotter/erasure-expiry.ts": {
@@ -2232,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "3702f37a7be130f21f1f23f7f0b29b4422d3d60062479dca2d6c72d8035210a6",
+      "sha256": "8bcc984dce02ab77360f994bbaa69a9545b2872b7f3a9640094a0b2dca5b5e1f",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2268,7 +2268,7 @@
       "executable": false
     },
     "src/blotter/forecast.ts": {
-      "sha256": "1842c68edf2cb1a47ed044929800f099f10202660b7813c8e7ca33307382473e",
+      "sha256": "c5066a5ed8057ca7f6fc588172e0384473b6069e01fe61a166a5fcf7a0e7b2d2",
       "executable": false
     },
     "src/blotter/forms/f2848.pdf": {
@@ -6068,7 +6068,7 @@
       "executable": false
     },
     "tests/blotter/prospect-erasure.test.mjs": {
-      "sha256": "c1f6335b72c66dab5c86e0a6666c83515704431453f364bb430abefa74175815",
+      "sha256": "185ad079f31f8cf29b1c80b5e60afeaf3671b74f7500a22adbc9d424a52a2dbc",
       "executable": false
     },
     "tests/blotter/rate-worktypes-ui.mjs": {

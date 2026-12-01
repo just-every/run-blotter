@@ -14,7 +14,7 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
       for (const [name, value] of Object.entries({
         token: html.match(/name="token" value="([^"]+)"/)[1], name: label + ' Business',
         contactName: label + ' Contact', contactEmail: label.toLowerCase() + '@intake.example',
-        details: label + ' private answer', services: 'Bookkeeping', source: label + ' referral',
+        details: label + ' private answer', services: label + ' private service', source: label + ' referral',
         consent: 'yes', marketing: 'yes',
       })) fields.set(name, value);
       fields.append('uploads', new File([label + ' private upload'], label + '-private.txt', { type: 'text/plain' }));
@@ -32,6 +32,16 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     const other = prospects.find(p => p.name === 'Keep Business');
     assert.equal(lost.answers.details, 'Discard private answer');
     assert.ok(lost.answers.marketing);
+    const scenarioChoice = p => ({ prospectId: p.id, service: p.services[0], workTypeId: '', firstDueDate: '2032-04-12' });
+    const survivor = scenarioChoice(other);
+    const scenarioInput = {
+      name: 'Intake assumptions', from: '2032-04-12', weeks: 2,
+      changes: { pipeline: [scenarioChoice(lost), survivor] },
+    };
+    const scenario = await h.json('/capacity/scenarios', scenarioInput, h.owner);
+    const scenarioChoices = async (site = h) => (await site.json('/capacity/scenarios', undefined, site.owner))
+      .find(s => s.id === scenario.id).changes.pipeline;
+    assert.deepEqual(await scenarioChoices(), scenarioInput.changes.pipeline);
     const file = (p, site = h) => site.request(`/api/blotter/prospects/${p.id}/files/${p.files[0].id}`, undefined, site.owner);
     const path = `/prospects/${lost.id}`;
     const preview = (actor = h.owner, status = 200) => h.json(path + '/erasure/preview', undefined, actor, status);
@@ -137,6 +147,8 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     assert.deepEqual([marker.contact_name, marker.contact_email, marker.lost_reason], ['', '', null]);
     assert.deepEqual([marker.answers, marker.contacts, marker.files], [{}, [], []]);
     assert.deepEqual(after.find(p => p.id === other.id), other);
+    assert.deepEqual(await scenarioChoices(), [survivor]);
+    await h.json('/capacity/scenarios', scenarioInput, h.owner, 409);
     assert.equal(await (await file(other)).text(), 'Keep private upload');
     assert.equal((await file(lost)).status, 404);
     await h.json(exportPath + '/download', undefined, h.owner, 404);
@@ -188,6 +200,7 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     const roundTrip = await pipeline(target);
     assert.deepEqual(roundTrip.find(p => p.id === lost.id), marker);
     assert.deepEqual(roundTrip.find(p => p.id === other.id), other);
+    assert.deepEqual(await scenarioChoices(target), [survivor]);
     assert.equal((await file(lost, target)).status, 404);
     assert.equal(await (await file(other, target)).text(), 'Keep private upload');
     assert.deepEqual((await target.json('/erasure-journal', undefined, target.owner)).receipts, [receipt]);
