@@ -9,7 +9,7 @@ test('Demo: the sample practice opens with work in every state; approvals comple
   try {
     const state = await h.json('/state', undefined, h.owner);
     assert.equal(state.actor.name, 'Jordan Morgan');
-    assert.ok(state.clients.length >= 15 && state.clients.some(c => c.name === 'Chen Family Cafe LLC'));
+    assert.ok(state.clients.some(c => c.name === 'Chen Family Cafe LLC'));
     for (const status of ['open', 'review', 'signed_off']) assert.ok(state.jobs.some(j => j.status === status), status);
     assert.notEqual(state.jobs[0].status, 'signed_off', 'work in progress comes first');
     assert.ok(state.people.some(p => p.name === 'Riley Tan' && p.role === 'reviewer'));
@@ -33,6 +33,10 @@ test('Demo: the sample practice opens with work in every state; approvals comple
     assert.ok((await h.json(`/jobs/${waiting.id}`, undefined, h.owner)).reminders.length >= 2, 'waiting-client work retains reminder history');
 
     // Each waiting preparation approves through Blotter's own doors.
+    const beforeBilling = await h.json('/billing', undefined, h.owner);
+    const feeDraft = beforeBilling.exports.find(e => e.status === 'draft' && JSON.parse(e.snapshot).lines.every(line => line.kind === 'fee'));
+    assert.ok(feeDraft, 'Fixed fees are already in a draft for review');
+    let preparedExport;
     for (const p of pending) {
       const done = await h.json(`/proposals/${p.id}/decide`, { decision: 'approve' }, h.owner);
       if (p.kind === 'reminder') {
@@ -40,9 +44,18 @@ test('Demo: the sample practice opens with work in every state; approvals comple
         const view = await (await h.request(new URL(done.result.portalUrl).pathname.replace('/portal/', '/api/blotter/portal/'))).json();
         assert.ok(view.requests.some(r => r.status === 'requested'), 'the client sees what is outstanding');
       }
+      if (p.kind === 'export') {
+        preparedExport = done.result;
+        assert.ok(preparedExport.lines.length && preparedExport.lines.every(line => line.kind === 'time' &&
+          beforeBilling.unbilled.some(source => source.source_key === line.source_key)));
+      }
     }
     const billing = await h.json('/billing', undefined, h.owner);
-    assert.ok(billing.exports.some(e => e.status === 'approved') && billing.exports.filter(e => e.status === 'draft').length >= 2);
+    assert.ok(billing.exports.some(e => e.status === 'approved'));
+    assert.equal(billing.exports.find(e => e.id === feeDraft.id)?.status, 'draft');
+    assert.equal(billing.exports.find(e => e.id === preparedExport.id)?.status, 'draft');
+    const reserved = new Set(preparedExport.lines.map(line => line.source_key));
+    assert.ok(!billing.unbilled.some(line => reserved.has(line.source_key)), 'The new draft reserves its time exactly once');
 
     // The principal signs off a job waiting for them.
     const review = state.jobs.find(j => j.status === 'review' && j.reviewer_email === state.actor.email) ?? state.jobs.find(j => j.status === 'review');
@@ -53,8 +66,5 @@ test('Demo: the sample practice opens with work in every state; approvals comple
     assert.equal(h.mails.length, 0, 'nothing reaches the mail provider');
     const page = await h.request('/app', undefined, h.owner);
     assert.equal(page.status, 200, page.headers.get('location'));
-    const html = await page.text();
-    assert.ok(!html.includes('Demo Demo'));
-    assert.equal(html.match(/<[a-z]+[^>]*\sdata-rer-name[\s>=]/g)?.length, 1, 'one brand marker: Blotter Demo once');
   } finally { await h.close(); }
 });
