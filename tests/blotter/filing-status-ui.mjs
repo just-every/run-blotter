@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 
-async function withFilingPanel(h, jobId, visit) {
+async function withFilingPanel(h, open, visit) {
   const browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}), args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
@@ -10,7 +10,7 @@ async function withFilingPanel(h, jobId, visit) {
     const page = await context.newPage(); page.setDefaultTimeout(20_000);
     await page.goto(h.origin + '/app');
     if (new URL(page.url()).pathname === '/setup') { await page.getByRole('checkbox').check(); await page.getByRole('button', { name: 'Finish setup' }).click(); await page.waitForURL('**/app'); }
-    await page.goto(h.origin + '/app?job=' + jobId);
+    await open(page);
     const panel = page.getByRole('region', { name: 'Practitioner filing source', exact: true });
     await visit({ panel, page, context });
     await context.close();
@@ -26,7 +26,11 @@ async function fillDeclaration(panel, body) {
 
 // Invoked unconditionally from the deadline public-door journeys in push Verify.
 export async function filingStatusJourney(h, fixture) {
-  await withFilingPanel(h, fixture.body.jobId, async ({ panel, page, context }) => {
+  await withFilingPanel(h, async page => {
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
+    const row = page.locator('table tbody tr').filter({ has: page.getByText(fixture.client.name, { exact: true }) }).filter({ hasText: '2024' });
+    await row.getByRole('button', { name: 'Open', exact: true }).click();
+  }, async ({ panel, page, context }) => {
     await panel.getByText('Record a no-status fallback', { exact: true }).click();
     await fillDeclaration(panel, fixture.body);
     await panel.getByLabel('Fallback acknowledgment file', { exact: true }).selectOption(fixture.body.fileId);
@@ -63,21 +67,19 @@ export async function filingStatusJourney(h, fixture) {
 }
 
 export async function filingReworkJourney(h, { rejection, acceptance, afterRejection }) {
-  await withFilingPanel(h, rejection.jobId, async ({ panel }) => {
+  await withFilingPanel(h, page => page.goto(h.origin + '/app?job=' + rejection.jobId), async ({ panel }) => {
     await panel.getByText('Record a no-status fallback', { exact: true }).click();
     await fillDeclaration(panel, rejection);
     await panel.getByLabel('Acknowledgment outcome', { exact: true }).selectOption('rejected');
     await panel.getByLabel('Rejected on', { exact: true }).fill(rejection.rejectedOn);
     await panel.getByLabel('Reject code', { exact: true }).fill(rejection.rejectCode);
-    await panel.getByLabel('Or upload an acknowledgment file', { exact: true }).setInputFiles({
-      name: 'synthetic-rejection.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetic agency rejection'),
-    });
+    await chooseOriginal(panel, rejection.attachment);
     await panel.getByRole('button', { name: 'Save practitioner source', exact: true }).click();
     await panel.getByText('rejected · practitioner-recorded', { exact: true }).waitFor();
     await afterRejection();
     await panel.getByText('Record a later acknowledgment', { exact: true }).click();
     await fillDeclaration(panel, acceptance);
-    await panel.getByLabel('Fallback acknowledgment file', { exact: true }).selectOption(acceptance.fileId);
+    await chooseOriginal(panel, acceptance.attachment);
     await panel.getByLabel('Fallback accepted on', { exact: true }).fill(acceptance.acceptedOn);
     await panel.getByRole('button', { name: 'Save practitioner source', exact: true }).click();
     await panel.getByText('accepted · practitioner-recorded', { exact: true }).waitFor();
@@ -86,5 +88,11 @@ export async function filingReworkJourney(h, { rejection, acceptance, afterRejec
     assert.ok((await history.nth(0).innerText()).includes(rejection.rejectCode));
     assert.ok((await history.nth(0).innerText()).includes(rejection.submissionId));
     assert.ok((await history.nth(1).innerText()).includes(acceptance.submissionId));
+  });
+}
+
+function chooseOriginal(panel, attachment) {
+  return panel.getByLabel('Or upload an acknowledgment file', { exact: true }).setInputFiles({
+    name: attachment.name, mimeType: attachment.mime, buffer: Buffer.from(attachment.contentBase64, 'base64'),
   });
 }

@@ -38,14 +38,14 @@ export async function filingStatus(db: D1Database, actor: Actor, jobId: string) 
   insist(latest.can_read, 'Document not found', 404);
   const acknowledgments = records.filter(r => r.can_read).map(r => ({
     status: r.status, kind: 'practitioner-recorded', stack: r.stack, noStatusDeclaration: r.no_status_declaration,
+    return: { jobId: r.job_id, clientId: r.client_id, form: r.form, jurisdiction: r.jurisdiction, taxYear: r.tax_year },
     fileId: r.file_id, fileSha256: r.file_sha256, fileName: r.file_name, evidenceAvailable: !r.erased_at && !r.file_erased_at,
     submissionId: r.submission_id, acceptedOn: r.accepted_on, rejectedOn: r.rejected_on, rejectCode: r.reject_code,
     acknowledgmentRecordedBy: r.acknowledgment_by, acknowledgmentRecordedAt: r.acknowledgment_at,
     recordedBy: r.recorded_by, recordedAt: r.recorded_at,
   }));
   const source = acknowledgments.at(-1)!;
-  const mappedReturn = { jobId: latest.job_id, clientId: latest.client_id, form: latest.form, jurisdiction: latest.jurisdiction, taxYear: latest.tax_year };
-  return { return: mappedReturn, stacks: TAX_STACKS, status: source.evidenceAvailable ? source.status : 'acknowledgment unavailable', source, acknowledgments };
+  return { return: identity, stacks: TAX_STACKS, status: source.evidenceAvailable ? source.status : 'acknowledgment unavailable', source, acknowledgments };
 }
 
 type ReturnContext = Awaited<ReturnType<typeof returnFor>>;
@@ -66,17 +66,25 @@ function writableStaff(actor: Actor) {
   insist(actor.channel === 'person' && actor.sessionId && !actor.readOnly, 'A writable staff session is required', 403);
 }
 
-/** Agency evidence can arrive after sign-off. File it on an internal request with no client upload door. */
-export async function attachAcknowledgment(db: D1Database, actor: Actor, jobId: string, body: Data) {
-  writableStaff(actor);
-  const context = await returnFor(db, actor, jobId);
-  const requestId = id(), at = now();
-  const { fileId, statements } = await fileStatements(db, { id: requestId, job_id: jobId }, decodeFile(body), actor.email, 'person');
-  const [check, release] = returnGuard(db, actor, context);
-  await atomic(db, actor, [check, stmt(db, `INSERT INTO b_requests(id,job_id,ordinal,label,status,updated_by,updated_at,organizer_active)
-    SELECT ?,?,COALESCE(MAX(ordinal),0)+1,'Agency acknowledgment','accepted',?,?,0 FROM b_requests WHERE job_id=?`, requestId, jobId, actor.email, at, jobId),
-    ...statements, audit(db, actor, 'file.uploaded', fileId, 'Agency acknowledgment'), release]);
-  return { id: fileId };
+/** File a new original and its acknowledgment together, or resolve the original on retry. */
+async function acknowledgmentFile(db: D1Database, actor: Actor, jobId: string, body: Data, savedFileId?: string) {
+  if (body.attachment === undefined) return { file: await filingFile(db, actor, jobId, body.fileId), statements: [] };
+  insist(body.fileId === undefined && body.attachment && typeof body.attachment === 'object' && !Array.isArray(body.attachment),
+    'Choose an existing acknowledgment file or upload an original');
+  const original = decodeFile(body.attachment);
+  if (savedFileId) {
+    const file = await filingFile(db, actor, jobId, savedFileId);
+    insist(file.name === original.name && file.mime === original.mime && file.sha256 === await digest(original.bytes),
+      'This acknowledgment already has a different original', 409);
+    return { file, statements: [] };
+  }
+  const requestId = id();
+  const { fileId, sha256, statements } = await fileStatements(db, { id: requestId, job_id: jobId }, original, actor.email, 'person');
+  return { file: { id: fileId, name: original.name, sha256 }, statements: [
+    stmt(db, `INSERT INTO b_requests(id,job_id,ordinal,label,status,updated_by,updated_at,organizer_active)
+      SELECT ?,?,COALESCE(MAX(ordinal),0)+1,'Agency acknowledgment','accepted',?,?,0 FROM b_requests WHERE job_id=?`, requestId, jobId, actor.email, now(), jobId),
+    ...statements, audit(db, actor, 'file.uploaded', fileId, 'Agency acknowledgment'),
+  ] };
 }
 
 // A firm's active In progress – rework sub-status wins when offered to this work type.
@@ -87,13 +95,13 @@ const reworkSql = `SELECT id FROM b_sub_statuses
 
 async function recordRejection(db: D1Database, actor: Actor, context: ReturnContext, body: Data, stack: string, declaration: string) {
   const { j, d, identity } = context;
-  const file = await filingFile(db, actor, j.id, body.fileId);
   const submission = text(body.submissionId, 'Submission ID', 60);
   const rejected = date(body.rejectedOn, 'Rejected on'), code = text(body.rejectCode, 'Reject code', 80);
-  const fingerprint = await digest(JSON.stringify([identity, stack, declaration, file.id, file.sha256, submission, rejected, code]));
-  const bySubmission = () => stmt(db, 'SELECT intent_sha256,erased_at FROM b_filing_rejections WHERE job_id=? AND submission_id=?', j.id, submission).first<Data>();
+  const fingerprint = (file: Data) => digest(JSON.stringify([identity, stack, declaration, file.id, file.sha256, submission, rejected, code]));
+  const bySubmission = () => stmt(db, 'SELECT file_id,intent_sha256,erased_at FROM b_filing_rejections WHERE job_id=? AND submission_id=?', j.id, submission).first<Data>();
   const replay = async (saved: Data) => {
-    insist(!saved.erased_at && saved.intent_sha256 === fingerprint, 'This submission already has a different rejected acknowledgment', 409);
+    const { file } = await acknowledgmentFile(db, actor, j.id, body, saved.file_id);
+    insist(!saved.erased_at && saved.intent_sha256 === await fingerprint(file), 'This submission already has a different rejected acknowledgment', 409);
     return filingStatus(db, actor, j.id);
   };
   const saved = await bySubmission();
@@ -101,6 +109,7 @@ async function recordRejection(db: D1Database, actor: Actor, context: ReturnCont
   insist(!d.filing_recorded_at, 'This return already has an accepted acknowledgment', 409);
   const latest = await latestRejection(db, j.id);
   insist(!latest || rejected >= latest.rejected_on, 'A new rejection cannot predate the preceding acknowledgment', 409);
+  const { file, statements } = await acknowledgmentFile(db, actor, j.id, body);
   const sub = await stmt(db, reworkSql, j.work_type_id).first<string>('id');
   const from = { stage: stageOf(j), sub: subOf(j) }, to = { stage: 'in_progress', sub };
   const moved = from.stage !== to.stage || from.sub !== to.sub;
@@ -111,11 +120,11 @@ async function recordRejection(db: D1Database, actor: Actor, context: ReturnCont
     AND EXISTS(SELECT 1 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL AND sha256=?)
     AND ${documentAuthority(actor, '?')}`, j.id, j.work_type_id, sub, file.id, j.id, file.sha256, file.id, file.id);
   try {
-    await atomic(db, actor, [check, current,
+    await atomic(db, actor, [check, ...statements, current,
       stmt(db, `INSERT INTO b_filing_rejections(id,job_id,client_id,form,jurisdiction,tax_year,position,stack,no_status_declaration,file_id,file_sha256,
         submission_id,rejected_on,reject_code,intent_sha256,previous_revision,recorded_by,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         revision, j.id, identity.clientId, identity.form, identity.jurisdiction, identity.taxYear, (latest?.position ?? 0) + 1, stack, declaration,
-        file.id, file.sha256, submission, rejected, code, fingerprint, j.revision, actor.email, at),
+        file.id, file.sha256, submission, rejected, code, await fingerprint(file), j.revision, actor.email, at),
       stmt(db, `UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=?,revision=?,submitted_by=NULL,submitted_at=NULL,
         reviewed_by=NULL,reviewed_at=NULL,signed_off_by=NULL,signed_off_at=NULL,sign_off_note=NULL WHERE id=?`, sub, revision, j.id),
       audit(db, actor, 'deadline.filing_rejected', j.id, `${stack}: practitioner-recorded rejection`),
@@ -124,10 +133,7 @@ async function recordRejection(db: D1Database, actor: Actor, context: ReturnCont
   } catch (error) {
     if (error instanceof Fault && error.status === 409) {
       const winner = await bySubmission();
-      if (winner) {
-        await filingFile(db, actor, j.id, body.fileId);
-        return replay(winner);
-      }
+      if (winner) return replay(winner);
     }
     throw error;
   }
@@ -139,7 +145,7 @@ export async function recordFallback(db: D1Database, actor: Actor, jobId: string
   const status = body.status === undefined ? 'accepted' : body.status;
   insist(status === 'accepted' || status === 'rejected', 'Choose accepted or rejected');
   const fields = status === 'rejected' ? ['rejectedOn', 'rejectCode'] : ['acceptedOn'];
-  insist(Object.keys(body).every(key => ['jobId','clientId','form','jurisdiction','taxYear','stack','noStatus','noStatusDeclaration','fileId','submissionId','status', ...fields].includes(key)),
+  insist(Object.keys(body).every(key => ['jobId','clientId','form','jurisdiction','taxYear','stack','noStatus','noStatusDeclaration','fileId','attachment','submissionId','status', ...fields].includes(key)),
     'Supply only the fields for the selected acknowledgment outcome');
   const context = await returnFor(db, actor, jobId), { j, identity } = context;
   insist(body.jobId === jobId && body.clientId === identity.clientId && body.form === identity.form && body.jurisdiction === identity.jurisdiction
@@ -148,30 +154,29 @@ export async function recordFallback(db: D1Database, actor: Actor, jobId: string
   insist(TAX_STACKS.includes(stack), 'Choose the named tax stack');
   insist(body.noStatus === true, 'Explicitly confirm this stack exposes no status for this return');
   if (status === 'rejected') return recordRejection(db, actor, context, body, stack, declaration);
-  const prepared = await prepareFiling(db, actor, jobId, body, true);
-  const fingerprint = await digest(JSON.stringify([identity, stack, declaration, prepared.file.id, prepared.file.sha256, prepared.submission, prepared.accepted]));
+  const prepare = async (fileId?: string) => prepareFiling(db, actor, jobId, body, await acknowledgmentFile(db, actor, jobId, body, fileId));
+  const fingerprint = ({ file, submission, accepted }: Awaited<ReturnType<typeof prepareFiling>>) =>
+    digest(JSON.stringify([identity, stack, declaration, file.id, file.sha256, submission, accepted]));
   const replay = async (saved: Data) => {
-    insist(!saved.erased_at && saved.intent_sha256 === fingerprint, 'This return already has a different practitioner source mapping', 409);
+    const prepared = await prepare(saved.file_id);
+    insist(!saved.erased_at && saved.intent_sha256 === await fingerprint(prepared), 'This return already has a different practitioner source mapping', 409);
     return filingStatus(db, actor, jobId);
   };
   const saved = await savedFor(db, jobId);
   if (saved) return replay(saved);
+  const prepared = await prepare(context.d.filing_file_id ?? undefined);
   const latest = await latestRejection(db, jobId);
   insist(!latest || prepared.accepted >= latest.rejected_on, 'Acceptance cannot predate the preceding rejection', 409);
   const [check, release] = returnGuard(db, actor, context);
   try {
     await atomic(db, actor, [check, ...prepared.statements,
       stmt(db, `INSERT INTO b_filing_status(job_id,client_id,form,jurisdiction,tax_year,stack,no_status_declaration,file_id,file_sha256,intent_sha256,recorded_by,recorded_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, jobId, j.client_id, identity.form, identity.jurisdiction, identity.taxYear, stack, declaration, prepared.file.id, prepared.file.sha256, fingerprint, actor.email, now()),
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, jobId, j.client_id, identity.form, identity.jurisdiction, identity.taxYear, stack, declaration, prepared.file.id, prepared.file.sha256, await fingerprint(prepared), actor.email, now()),
       audit(db, actor, 'deadline.filing_source_recorded', jobId, `${stack}: practitioner-recorded acknowledgment; Form ${identity.form}, ${identity.jurisdiction}, tax year ${identity.taxYear}`), release]);
   } catch (error) {
     if (error instanceof Fault && error.status === 409) {
       const winner = await savedFor(db, jobId);
-      if (winner) {
-        // Re-read the live file too: erasure must never be accepted as a replay.
-        await prepareFiling(db, actor, jobId, body, true);
-        return replay(winner);
-      }
+      if (winner) return replay(winner);
     }
     throw error;
   }

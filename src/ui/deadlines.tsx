@@ -63,8 +63,12 @@ export function JobDeadline({ detail, actor, run }: { detail: Row; actor: Row; r
   const d = detail.deadline, job = detail.job, base = `/jobs/${job.id}/deadline`;
   const [filing, setFiling] = useState<Row>();
   useEffect(() => {
-    setFiling(undefined);
-    if (d && d.kind !== 'firm' && job.access === 'full') api(`/jobs/${job.id}/filing-status`).then(setFiling).catch(() => setFiling(undefined));
+    let active = true;
+    if (d && d.kind !== 'firm' && job.access === 'full') {
+      api(`/jobs/${job.id}/filing-status`).then(result => { if (active) setFiling(result); })
+        .catch(() => { if (active) setFiling(undefined); });
+    } else setFiling(undefined);
+    return () => { active = false; };
   }, [job.id, detail]);
   if (!d) return null;
   const files = (detail.requests as Row[]).flatMap(r => r.files ?? []).filter(f => !f.erased_at), open = job.status !== 'signed_off';
@@ -111,26 +115,21 @@ export function JobDeadline({ detail, actor, run }: { detail: Row; actor: Row; r
 
 function PractitionerAcknowledgment({ filing, deadline, files, run }: { filing: Row; deadline: Row; files: Row[]; run: Run }) {
   const [status, setStatus] = useState('accepted');
-  const [attachment, setAttachment] = useState<Row>();
-  const [fileId, setFileId] = useState(deadline.filing_file_id ?? files[0]?.id ?? '');
+  const [saving, setSaving] = useState(false);
   const rejected = status === 'rejected';
   const door = `/jobs/${filing.return.jobId}/filing-status`;
   return <details><summary>{filing.source ? 'Record a later acknowledgment' : 'Record a no-status fallback'}</summary>
     <p>Use the agency’s acknowledgment when the named stack exposes no status for this return.</p>
-    <Form label="Save practitioner source" submit={async (data, form) => run(async () => {
-      const input = form.querySelector<HTMLInputElement>('input[name=attachment]');
-      const upload = input?.files?.[0];
-      let selectedFileId = fileId;
-      if (input && upload) {
-        const saved = await api(door + '/attachment', await readFile(upload));
-        selectedFileId = saved.id;
-        setAttachment({ id: saved.id, name: upload.name });
-        setFileId(saved.id);
-        input.value = '';
-      }
-      const { attachment: _attachment, ...fields } = data;
-      await api(door, { ...fields, fileId: selectedFileId, ...filing.return, status, noStatus: data.noStatus === 'on' });
-    }, rejected ? 'Rejection recorded. The return is open for rework.' : 'Practitioner filing source recorded')}>
+    <Form label="Save practitioner source" disabled={saving} submit={async data => {
+      setSaving(true);
+      try {
+        await run(async () => {
+          const { attachment, fileId, ...fields } = data;
+          const original = attachment?.name ? { attachment: await readFile(attachment) } : { fileId };
+          await api(door, { ...fields, ...original, ...filing.return, status, noStatus: data.noStatus === 'on' });
+        }, rejected ? 'Rejection recorded. The return is open for rework.' : 'Practitioner filing source recorded');
+      } finally { setSaving(false); }
+    }}>
       <Field label="Tax stack" name="stack"><select name="stack" defaultValue={filing.source?.stack}>{filing.stacks.map((stack: string) => <option key={stack}>{stack}</option>)}</select></Field>
       <Field label="This stack exposes no status for this return" name="noStatus" type="checkbox" />
       <Field label="No-status declaration" name="noStatusDeclaration"><textarea name="noStatusDeclaration" required maxLength={500} /></Field>
@@ -138,9 +137,8 @@ function PractitionerAcknowledgment({ filing, deadline, files, run }: { filing: 
         <option value="accepted">Accepted</option><option value="rejected">Rejected</option>
       </select></Field>}
       <div className="row">
-        <Field label="Fallback acknowledgment file" name="fileId"><select name="fileId" value={fileId} onChange={e => setFileId(e.target.value)}>
+        <Field label="Fallback acknowledgment file" name="fileId"><select name="fileId" defaultValue={deadline.filing_file_id ?? ''}>
           <option value="">Choose an existing file</option>
-          {attachment && !files.some(f => f.id === attachment.id) && <option value={attachment.id}>{attachment.name}</option>}
           {files.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
         {!deadline.filing_recorded_at && <Field label="Or upload an acknowledgment file" name="attachment" type="file" required={false} />}
         <Field label="Fallback submission ID" name="submissionId" value={deadline.filing_submission_id ?? ''} />

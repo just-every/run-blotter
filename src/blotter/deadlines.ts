@@ -210,27 +210,27 @@ export async function overrideDeadline(db: D1Database, actor: Actor, jobId: stri
 export async function filingFile(db: D1Database, actor: Actor, jobId: string, fileId: unknown) {
   const key = text(fileId, 'Acknowledgment file');
   await requireDocument(db, actor, key);
-  const file = await stmt(db, 'SELECT id,name,sha256 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL', key, jobId).first<Data>();
+  const file = await stmt(db, 'SELECT id,name,mime,sha256 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL', key, jobId).first<Data>();
   insist(file, 'Attach the acknowledgment file to this job first', 404);
   return file;
 }
 
 /** The agency's acknowledgment, with its file on this job, is the only filing evidence. */
-export async function prepareFiling(db: D1Database, actor: Actor, jobId: string, body: Data, reuse = false) {
+export async function prepareFiling(db: D1Database, actor: Actor, jobId: string, body: Data, attachment?: { file: Data; statements: D1PreparedStatement[] }) {
   human(actor);
   const { j, d } = await deadlineJob(db, actor, jobId);
-  if (!reuse) insist(!await stmt(db, 'SELECT 1 FROM b_filing_rejections WHERE job_id=?', jobId).first(),
+  if (!attachment) insist(!await stmt(db, 'SELECT 1 FROM b_filing_rejections WHERE job_id=?', jobId).first(),
     'Record the acceptance in the practitioner filing source to keep the acknowledgments together', 409);
-  const file = await filingFile(db, actor, jobId, body.fileId);
+  const file = attachment?.file ?? await filingFile(db, actor, jobId, body.fileId);
   const submission = text(body.submissionId, 'Submission ID', 60), accepted = date(body.acceptedOn, 'Accepted on');
-  insist(!d.filing_recorded_at || (reuse && d.filing_file_id === file.id && d.filing_submission_id === submission && d.filing_accepted_on === accepted), 'Filing evidence is already recorded', 409);
+  insist(!d.filing_recorded_at || (attachment && d.filing_file_id === file.id && d.filing_submission_id === submission && d.filing_accepted_on === accepted), 'Filing evidence is already recorded', 409);
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL AND sha256=?)
     AND ${documentAuthority(actor, '?')}
     AND EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?)
     AND EXISTS(SELECT 1 FROM b_job_deadlines WHERE job_id=? AND COALESCE(filing_recorded_at,'')=?)`,
     file.id, jobId, file.sha256, file.id, file.id, jobId, j.revision, jobId, d.filing_recorded_at ?? '');
   const at = now();
-  return { j, d, file, submission, accepted, statements: [check,
+  return { file, submission, accepted, statements: [...(attachment?.statements ?? []), check,
     ...(!d.filing_recorded_at ? [stmt(db, 'UPDATE b_job_deadlines SET filing_submission_id=?,filing_file_id=?,filing_accepted_on=?,filing_recorded_by=?,filing_recorded_at=? WHERE job_id=? AND filing_recorded_at IS NULL',
       submission, file.id, accepted, actor.email, at, jobId), audit(db, actor, 'deadline.filing_recorded', jobId, `${submission} accepted ${accepted} (${file.name})`)] : []), release] };
 }
