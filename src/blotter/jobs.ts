@@ -223,7 +223,7 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
   const at = now();
   if (body.decision === 'return') {
     await atomic(db, actor, [check, stmt(db, "UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=NULL,reviewed_by=NULL,reviewed_at=NULL,revision=? WHERE id=?", id(), j.id), release,
-      historyRow(db, j.id, from, { stage: 'in_progress', sub: null }, actor.email), audit(db, actor, 'job.returned', j.id, note),
+      historyRow(db, j.id, from, { stage: 'in_progress', sub: null }, actor.email, at), audit(db, actor, 'job.returned', j.id, note),
       jobReviewEvent(db, actor, j.id, 'job.returned', at)]);
     await notify(env, [j.preparer_email], { kind: 'review_returned', jobId: j.id, summary: `${actor.name || actor.email} returned ${j.title} ${j.period_label} to you: ${note}` }, actor.email);
     await advance(env, await dependents(db, j), actor.email);
@@ -241,14 +241,14 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
   const recorded = selfReview ? `${note} [self-review acknowledged]` : note;
   if (j.partner_email && !partnerStep) {
     await atomic(db, actor, [check, stmt(db, 'UPDATE b_jobs SET sub_status_id=NULL,reviewed_by=?,reviewed_at=?,revision=? WHERE id=?', actor.email, at, id(), j.id), release,
-      historyRow(db, j.id, from, { stage: 'in_review', sub: PARTNER_SIGN_OFF }, actor.email), audit(db, actor, 'job.reviewed', j.id, `${recorded} (partner sign-off by ${j.partner_email})`),
+      historyRow(db, j.id, from, { stage: 'in_review', sub: PARTNER_SIGN_OFF }, actor.email, at), audit(db, actor, 'job.reviewed', j.id, `${recorded} (partner sign-off by ${j.partner_email})`),
       jobReviewEvent(db, actor, j.id, 'job.reviewed', at)]);
     await notify(env, [j.partner_email], { kind: 'partner_sign_off', jobId: j.id, summary: `${actor.name || actor.email} reviewed ${j.title} ${j.period_label}; it waits for your partner sign-off` }, actor.email);
     return jobDetail(db, actor, j.id);
   }
   await atomic(db, actor, [check,
     stmt(db, "UPDATE b_jobs SET status='signed_off',sub_status_id=NULL,signed_off_by=?,signed_off_at=?,sign_off_note=?,revision=? WHERE id=?", actor.email, at, recorded, id(), j.id),
-    historyRow(db, j.id, from, { stage: 'completed', sub: null }, actor.email),
+    historyRow(db, j.id, from, { stage: 'completed', sub: null }, actor.email, at),
     stmt(db, 'UPDATE b_portal_links SET revoked_at=? WHERE job_id=? AND revoked_at IS NULL', now(), j.id), release,
     audit(db, actor, 'job.signed_off', j.id, recorded),
     jobReviewEvent(db, actor, j.id, 'job.signed_off', at)]);

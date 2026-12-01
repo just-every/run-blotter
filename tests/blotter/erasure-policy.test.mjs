@@ -97,6 +97,7 @@ test('ERASURE-002 / BASE-001 / policy journey: principal-only doors, clocks and 
     preview = await h.json(`/clients/${id}/erasure/preview`, undefined, h.owner);
     assert.deepEqual(preview.blockers, [], preview.blockers.join(' | '));
     assert.equal(preview.eligible, true);
+    assert.ok(preview.erase.some(step => step.table === 'agent_door_events' && step.count > 0), 'Client erasure includes review events written before agent admission');
     const byClass = Object.fromEntries(preview.classes.map(c => [c.class, c]));
     assert.deepEqual(Object.keys(byClass).sort(), ['api', 'billing', 'contact', 'derived_ai', 'efile_auth', 'engagement', 'link', 'message', 'notification', 'organizer', 'prospect', 'readiness', 'signed_documents', 'signed_work', 'vault']);
     assert.ok(byClass.signed_work.retained >= 4 && byClass.billing.retained >= 2 && byClass.engagement.retained === 1 && byClass.vault.marker >= 1 && byClass.message.marker > 0 && byClass.readiness.removed === 1 && byClass.derived_ai.removed + byClass.derived_ai.marker >= 1);

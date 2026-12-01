@@ -6,6 +6,7 @@ import { readinessTools } from './readiness.ts';
 import { learningTools } from './learning.ts';
 import { resources } from './resources.ts';
 import { businessSettings } from './business.ts';
+import { adoptPolicyWithEvent } from './policy-events.ts';
 import { nativeTrust } from './trust.ts';
 
 export function blotterAgentOptions(original:Bindings):AgentDoorOptions {
@@ -26,6 +27,7 @@ export async function agentResponse(request:Request,original:Bindings) {
  const path=new URL(request.url).pathname;
  if(!['/mcp','/api/rer/agent-policy','/api/rer/agent-decisions','/api/rer/business-settings','/agents','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path)&&!path.startsWith('/agents/'))return null;
  try {
+  if(path==='/api/rer/agent-policy')return await adoptPolicyWithEvent(request,blotterAgentOptions(original));
   const settings=await businessSettings(runtimeBindings(original)).handle(request);
   return settings??await blotterAgentDoor(original).handle(request);
  } catch {return Response.json({code:'agent_door_unavailable'},{status:503,headers:{'cache-control':'no-store'}});}

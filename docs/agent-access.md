@@ -84,13 +84,24 @@ The practice coordinator currently supports these MCP jobs:
 | `blotter.learning.evidence` | Principal-only repeated review evidence; sensitive | LEARN-001, AGENT-001 |
 | `blotter.learning.prepare` | Principal-only template-improvement draft; standard | LEARN-001, AGENT-001 |
 | `blotter.learning.read` | Principal-only improvement and supporting sources; sensitive | LEARN-001, AGENT-001 |
-| `blotter.events.list` | Shared door decision/effect history; standard | BASE-AGENT-010 |
+| `blotter.events.list` | Visible job review transitions and shared door decisions and effects (standard) | BASE-AGENT-010 |
 
-`blotter://engagements/{id}` returns native readiness evidence;
-`blotter://proposals/{id}` returns the preparing person's internal proposal.
-Fresh reads recheck current native access through company policy, approval and audit.
-Missing and restricted resources are indistinguishable. Imported/source text is
-untrusted; neither resource returns document bytes, vault values or bearer links.
+To follow job reviews, use a Business grant with `events:read` and `context:read`.
+Call `blotter.events.list` with `{"limit":50}`, then pass the returned `cursor`
+as `after` on your next call. For a `blotter://jobs/{id}` URI, expect these events:
+
+| Event | Job transition |
+| --- | --- |
+| `job.submitted` | The preparer requested review, including after a return. |
+| `job.returned` | The reviewer or partner returned the job for more work. |
+| `job.reviewed` | The reviewer signed off and the job awaits its partner. |
+| `job.signed_off` | The job received final sign-off. |
+
+Blotter records these transitions from the time this version is installed.
+Each review event carries its stable ID, type, job URI, acting person and time.
+Review notes stay in the native job history. The same cursor replays retained
+events in commit order, subject to the sponsor’s current job and client access.
+Use the event ID to deduplicate retries.
 
 The company policy decides autonomous, review, approval or blocked calls. No
 policy, an unanswered class, expired policy, Business/local Pause or revoked
@@ -120,23 +131,13 @@ policy, pending execution and shared door evidence never move in domain archives
 retain installation evidence separately. This adoption makes no claim of complete
 shared-door client erasure or portability.
 
-**Runtime and verification.** The agent-door and Business settings runtime source
-is pinned to Base `5381ab872b5ab4de80e811bcb4b1a803dd713e0f`, the published
-`rer-v0.2.87` release. The installed CLI is `@runeditrun/rer@0.2.87`.
-Other maintained Base copies retain their recorded pins. No applied migration
-was replaced. Normal `rer verify` runs the production owner claim, native MFA
+**Runtime and verification.** `base-copies.json` records the pinned shared door
+source and `package.json` records the verifier version. Normal `rer verify` runs the production owner claim, native MFA
 enrollment and independent reviewer invitation before the specialist journey.
 The journey also proves that a native key receives only its original scopes and
 that revoking it stops the next MCP call. It explicitly replays a completed
 preparation under Pause, changed policy and removed scope, requiring refusal
 without another native effect or retained-result disclosure.
 
-**Base follow-ups.** The 0.2.87 shared runtime can return the retained result of an
-approved aggregate context read after the sponsor’s native grants narrow. Fresh
-context reads and record resources recheck native access; complete held-aggregate
-replay authority needs a Base revalidation hook before production use of that
-path. This release also still advertises Base resources/subscriptions and serves
-the built-in event tool regardless of the seed's declared core capabilities.
-The subset switch and atomic client-scoped retained-artifact redaction remain
-Base follow-ups. Shared-door clauses remain partial; these limits do not expand
-the coordinator's preparation-only native authority.
+The installation declares the events capability. Subscriptions and webhook
+delivery for job review events remain outside this release.
