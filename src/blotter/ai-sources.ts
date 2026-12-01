@@ -5,7 +5,7 @@ import { documentAuthority, requireDocument } from './permissions';
 import { digest, Fault, guard, human, insist, readableJob, readableJobParams, readableJobSql, rows, stmt, type Actor, type Data } from './model';
 
 // A contact-directed reply stays out of the job-wide conversation sent to the provider.
-export const portalSourceItems = "job_id=? AND kind IN ('message','question') AND recipient_contact_id IS NULL";
+export const portalSourceItems = "job_id=? AND kind IN ('message','question') AND recipient_contact_id IS NULL AND ai_reply_review_id IS NULL";
 
 export function aiScope(db: D1Database, actor: Actor, jobId: string, kind: string, sourceId: string) {
   const file = "'" + sourceId.replaceAll("'", "''") + "'";

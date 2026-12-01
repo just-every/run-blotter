@@ -4,7 +4,7 @@ import { contactGuard, recipientFor } from './client-recipients';
 import { documentBytes } from './document-packets';
 import { accessRow, liveAccess, scopeGuard, staffFile } from './document-source';
 import { documentAuthority } from './permissions';
-import { reviewedPortalMessage } from './portal-items';
+import { currentJobPortalContacts, reviewedPortalMessage } from './portal-items';
 import { atomic, audit, digest, Fault, guard, human, id, insist, job, need, now, rows, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
 const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
@@ -37,10 +37,11 @@ export async function replyReviewState(db: D1Database, actor: Actor, draftId: st
   const draft = await readAiDraft(db, actor, draftId);
   insist(draft.output.reply, 'Choose a saved reply draft');
   const recipients: Data[] = [], attachments: Data[] = [];
+  const linkedContacts = await currentJobPortalContacts(db, draft.job_id);
   for (const c of await rows(db, 'SELECT id FROM b_client_contacts WHERE client_id=? ORDER BY name,id', draft.client_id)) {
     try {
       const contact = await recipientFor(db, draft.client_id, 'request', c.id);
-      recipients.push({ id: contact.id, revision: contact.revision, name: contact.name, email: contact.email });
+      recipients.push({ id: contact.id, revision: contact.revision, name: contact.name, email: contact.email, hasPortalLink: linkedContacts.has(contact.id) });
     } catch (error) { if (!(error instanceof Fault && error.status === 409)) throw error; }
   }
   for (const f of await rows(db, "SELECT file_key FROM b_document_sources WHERE client_id=? AND kind='file' AND content_base64 IS NOT NULL ORDER BY name,file_key", draft.client_id)) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api, Field, type Row, type Run } from './common';
 
 type PanelProps = { detail: Row; actor: Row; run: Run; tick: number };
@@ -112,7 +112,8 @@ function AiReview({ result, writable, portalSender, targets, busy, act, changed 
 
 function AiReplyReview({ draftId, value, writable, portalSender, busy, act, legacyDecision }: { draftId: string; value: string; writable: boolean; portalSender?: string; busy: boolean; act: Act; legacyDecision?: Row }) {
   const [state, setState] = useState<Row>(), [wording, setWording] = useState(value), [error, setError] = useState('');
-  const [recipients, setRecipients] = useState<string[]>([]), [attachments, setAttachments] = useState<string[]>([]), [confirmed, setConfirmed] = useState(false);
+  const [recipientId, setRecipientId] = useState(''), [attachments, setAttachments] = useState<string[]>([]), [confirmed, setConfirmed] = useState(false);
+  const recipientGroup = useId();
   useEffect(() => {
     let active = true;
     api(`/ai/drafts/${draftId}/reply-review`).then(data => { if (active) setState(data); }).catch(error => { if (active) setError(error.message); });
@@ -120,22 +121,22 @@ function AiReplyReview({ draftId, value, writable, portalSender, busy, act, lega
   }, [draftId]);
   const review = state?.review;
   const delivery = state?.delivery;
+  const recipient: Row | undefined = state?.recipients.find((c: Row) => c.id === recipientId);
+  const eligibleFiles: Row[] = state?.attachments.filter((f: Row) => f.contactIds.includes(recipientId)) ?? [];
   const send = () => act(async () => {
     const result = await api(`/ai/drafts/${draftId}/send-to-portal`, { reviewId: review.id });
     setState(current => ({ ...current, delivery: result.delivery }));
   }, 'Reply sent to portal');
-  const toggle = (id: string, selected: string[], changed: (values: string[]) => void) => { changed(selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id]); setConfirmed(false); };
   const decide = (decision: string) => act(async () => {
     const bytes = new TextEncoder().encode(wording.trim()), hash = await crypto.subtle.digest('SHA-256', bytes);
     const textSha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
-    const selectedContacts = decision === 'accept' ? state!.recipients.filter((c: Row) => recipients.includes(c.id)).map((c: Row) => ({ id: c.id, revision: c.revision })) : [];
-    const selectedFiles = decision === 'accept' ? state!.attachments.filter((f: Row) => attachments.includes(f.id)).map((f: Row) => ({ id: f.id, sha256: f.sha256, accessRevision: f.accessRevision })) : [];
+    const selectedContacts = decision === 'accept' && recipient ? [{ id: recipient.id, revision: recipient.revision }] : [];
+    const selectedFiles = decision === 'accept' ? eligibleFiles.filter(f => attachments.includes(f.id)).map(f => ({ id: f.id, sha256: f.sha256, accessRevision: f.accessRevision })) : [];
     const result = await api(`/ai/drafts/${draftId}/reply-review`, { decision, value: wording, textSha256, sourceFingerprint: state!.sourceFingerprint, recipients: selectedContacts, attachments: selectedFiles });
     setState(current => ({ ...current, review: result.review }));
   }, decision === 'accept' ? 'Reply review recorded; nothing sent' : 'Reply rejected; nothing sent');
   return <fieldset disabled={busy}>
     <legend>Review reply recipients and attachments</legend>
-    <p>Choose one contact with a current job portal link to send after accepting the review.</p>
     <Field label="Reply draft" name="reviewedReply"><textarea rows={4} maxLength={1200} value={review?.value ?? wording} readOnly={!writable || !!review || !!legacyDecision} onChange={event => { setWording(event.target.value); setConfirmed(false); }} /></Field>
     {error && <p role="alert">{error}</p>}
     {!state && !error && <p>Loading review choices…</p>}
@@ -152,17 +153,24 @@ function AiReplyReview({ draftId, value, writable, portalSender, busy, act, lega
       )}
     </> : legacyDecision ? <p>Earlier text-only decision: {legacyDecision.decision}. Prepare a fresh draft to review exact recipients and attachments.</p> : state && writable && <>
       {!state.sourceFingerprint ? <p>This older draft has no source fingerprint. Prepare and save a fresh draft before reviewing recipients.</p> : <>
-        <fieldset><legend>Intended recipients</legend>
+        <fieldset><legend>Intended recipient</legend>
           {!state.recipients.length && <p>No current consented contacts are available.</p>}
-          {state.recipients.map((c: Row) => <label className="check" key={c.id}><input type="checkbox" checked={recipients.includes(c.id)} onChange={() => toggle(c.id, recipients, setRecipients)} /> {c.name} · {c.email}</label>)}
+          {state.recipients.map((c: Row) => <label className="check" key={c.id}>
+            <input type="radio" name={recipientGroup} checked={recipientId === c.id} onChange={() => { setRecipientId(c.id); setAttachments([]); setConfirmed(false); }} />
+            {c.name} · {c.email}{!c.hasPortalLink && ' · Needs a job portal link before sending'}
+          </label>)}
         </fieldset>
         <fieldset><legend>Original attachments</legend>
-          <p>Only originals with existing explicit contact access appear. Each intended recipient must already have access to every selected file.</p>
-          {!state.attachments.length && <p>No eligible attachments. You may review a reply without attachments.</p>}
-          {state.attachments.map((f: Row) => <label className="check" key={f.id} style={{ overflowWrap: 'anywhere' }}><input type="checkbox" checked={attachments.includes(f.id)} onChange={() => toggle(f.id, attachments, setAttachments)} /> {f.name} · {f.sha256}</label>)}
+          {!recipient ? <p>Choose a recipient to see their shared originals.</p> : !eligibleFiles.length && <p>No originals are shared with this contact.</p>}
+          {eligibleFiles.map(f => <label className="check" key={f.id} style={{ overflowWrap: 'anywhere' }}>
+            <input type="checkbox" checked={attachments.includes(f.id)} onChange={event => {
+              setAttachments(event.target.checked ? [...attachments, f.id] : attachments.filter(id => id !== f.id));
+              setConfirmed(false);
+            }} /> {f.name} · {f.sha256}
+          </label>)}
         </fieldset>
         <label className="check"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> I reviewed this exact wording, intended recipients and selected original attachments.</label>
-        <div className="actions"><button className="quiet" disabled={!confirmed || !recipients.length || !wording.trim()} onClick={() => decide('accept')}>Accept reply draft</button><button className="quiet" disabled={!wording.trim()} onClick={() => decide('reject')}>Reject reply draft</button></div>
+        <div className="actions"><button className="quiet" disabled={!confirmed || !recipient || !wording.trim()} onClick={() => decide('accept')}>Accept reply draft</button><button className="quiet" disabled={!wording.trim()} onClick={() => decide('reject')}>Reject reply draft</button></div>
       </>}
     </>}
   </fieldset>;

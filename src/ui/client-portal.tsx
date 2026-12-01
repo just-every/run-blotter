@@ -39,7 +39,7 @@ export function PortalConversation({ view, path, busy, act, reload }: { view: Ro
       <h2 id="messages-title">{t('messages.title')}</h2>
       <p className="muted">{t('messages.intro')}</p>
       {thread(view.messages, m => m.replyTo).filter(m => !m.replyTo).map(m => <article key={m.id} className="record">
-        <p><strong>{m.from === 'you' ? t('messages.you') : t('messages.accountant')}</strong> <small className="muted">{when(m.createdAt)}</small>{m.kind === 'question' && <> <Status value={m.status} /></>}<br />{m.subject && <strong>{m.subject}</strong>}</p>{m.subject ? <MessageText>{m.body}</MessageText> : <p>{m.body}</p>}
+        <p><strong>{m.from === 'you' ? t('messages.you') : t('messages.accountant')}</strong> <small className="muted">{when(m.createdAt)}</small>{m.kind === 'question' && <> <Status value={m.status} /></>}<br />{m.subject && <strong>{m.subject}</strong>}</p>{m.subject ? <MessageText>{m.body}</MessageText> : <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.body}</p>}
         {m.files?.length > 0 && <ul className="list">{m.files.map((f: Row) => <li key={f.ordinal}><a href={`${path}/messages/${m.id}/files/${f.ordinal}`}>{f.name}</a> <small className="muted">· {t('messages.bytes', { size: f.size })}</small></li>)}</ul>}
         {m.answer.map((r: Row) => <p key={r.id}><strong>{t('messages.accountant')}</strong> <small className="muted">{when(r.createdAt)}</small><br />{r.subject && <strong>{r.subject}<br /></strong>}{r.body}</p>)}
         {m.answer.flatMap((r: Row) => r.files ?? []).length > 0 && <ul className="list">{m.answer.flatMap((r: Row) => (r.files ?? []).map((f: Row) => <li key={`${r.id}-${f.ordinal}`}><a href={`${path}/messages/${r.id}/files/${f.ordinal}`}>{f.name}</a></li>))}</ul>}

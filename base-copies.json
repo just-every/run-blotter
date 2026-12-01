@@ -56,7 +56,7 @@
       },
       "acknowledged": {
         ".github/workflows/verify.yml": {
-          "sha256": "dc3f70ec621c72f6c86e9005ef998f3d0e6776fb8ea83fe2cda9d9869be91c3e",
+          "sha256": "f5703e8fc3dc8b9319ef223d9e57b07a1ccba949ae94c086ff9104852c8bbfb0",
           "mode": "100644"
         }
       }

@@ -9,6 +9,7 @@ export async function aiJourney(h,s) {
  const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
  try {
   const f=await replyFixture(h,s);
+  await f.grant(f.file.id,[f.primary.id]);
   await h.json(`/jobs/${s.j.id}/portal/messages`,{body:noticeText},s.prep);
   await h.json(`/requests/${s.d.requests[0].id}/decide`,{decision:'return',note:'Please provide the requested-period original.'},s.prep);
   const portal=await h.json(`/jobs/${s.j.id}/reminders`,{message:'Synthetic fixture access to the client portal'},s.prep);
@@ -39,15 +40,20 @@ export async function aiJourney(h,s) {
    await ai.getByLabel('Source',{exact:true}).selectOption('portal:'+s.j.id);assert.equal(h.aiCalls.length,before);
    const confirmation=ai.getByRole('checkbox',{name:/I confirm that masked text/});await confirmation.check();await ai.getByRole('button',{name:'Process selected source',exact:true}).click();
    const review=ai.getByRole('region',{name:'AI proposals'});await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();
-   await review.getByLabel('Reply draft',{exact:true}).fill('Reviewed by the principal; please confirm the discrepancy.');await capture('ai-summary-unsaved',review);
+   const wording=`Reviewed by the principal; please confirm the discrepancy.\n\nReply prepared at ${width}px.`;
+   await review.getByLabel('Reply draft',{exact:true}).fill(wording);await capture('ai-summary-unsaved',review);
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    const reply=review.getByRole('group',{name:'Review reply recipients and attachments',exact:true});
-   await reply.getByRole('checkbox',{name:new RegExp(f.primary.name)}).check();
-   await reply.getByRole('checkbox',{name:new RegExp('synthetic-blotter-attachment.txt')}).check();
+   const primary=reply.getByRole('radio',{name:new RegExp(f.primary.name)});
+   const second=reply.getByRole('radio',{name:/Second intended contact.*Needs a job portal link/});
+   const attachment=reply.getByRole('checkbox',{name:/synthetic-blotter-attachment.txt/});
+   await primary.check();await attachment.check();
+   await second.check();assert.equal(await primary.isChecked(),false);assert.equal(await attachment.count(),0);
+   await primary.check();assert.equal(await attachment.isChecked(),false);await attachment.check();
    assert.equal(await reply.getByRole('button',{name:'Accept reply draft',exact:true}).isEnabled(),false);
    await reply.getByRole('checkbox',{name:/I reviewed this exact wording/}).focus();await page.keyboard.press('Space');
    await reply.getByRole('button',{name:'Accept reply draft',exact:true}).click();await reply.getByText('Accepted',{exact:true}).waitFor();
-   assert.ok((await reply.innerText()).includes(sha256('Reviewed by the principal; please confirm the discrepancy.')));
+   assert.ok((await reply.innerText()).includes(sha256(wording)));
    const recorded=(await h.db.prepare('SELECT * FROM b_ai_reply_reviews ORDER BY rowid DESC LIMIT 1').first());
    assert.deepEqual(JSON.parse(recorded.recipients).map(c=>c.id),[f.primary.id]);
    assert.deepEqual(JSON.parse(recorded.attachments).map(a=>a.id),[f.file.id]);
@@ -82,8 +88,12 @@ export async function aiJourney(h,s) {
    await search.blur();await page.mouse.move(1,999);await search.hover();await page.waitForTimeout(150);assert.equal(await page.getByRole('tooltip').count(),0);await page.getByRole('tooltip',{name:'Search workspace',exact:true}).waitFor();
    await page.mouse.move(1,999);const account=page.locator('summary[aria-label]').first();await account.focus();await page.getByRole('tooltip',{name:'Account menu',exact:true}).waitFor();await capture('ai-account-tooltip',page.locator('body'));await account.blur();
    await page.goto(portal.portalUrl);
-   await page.getByText('Reviewed by the principal; please confirm the discrepancy.',{exact:true}).last().waitFor();
-   await page.getByRole('link',{name:'synthetic-blotter-attachment.txt',exact:true}).last().waitFor();
+   const delivered=page.getByText(wording,{exact:true});await delivered.waitFor();
+   assert.equal(await delivered.innerText(),wording);
+   const deliveredFile=delivered.locator('..').getByRole('link',{name:'synthetic-blotter-attachment.txt',exact:true});
+   const filePath=await deliveredFile.getAttribute('href');assert.ok(filePath);
+   const fileResponse=await page.request.get(new URL(filePath,h.origin).href);
+   assert.equal(fileResponse.status(),200);assert.equal(await fileResponse.text(),'synthetic-blotter-8: original attachment bytes');
    await page.getByText('Firm disclosure',{exact:true}).click();await page.getByText(/Firm staff may use an AI provider/).waitFor();await capture('ai-portal-disclosure');
    await page.goto(h.origin+'/client');await page.getByText('Firm disclosure',{exact:true}).click();await page.getByText(/Firm staff may use an AI provider/).waitFor();await capture('ai-account-disclosure');
    await page.goto(h.origin+'/client?lang=es');await page.getByText('Información de la firma',{exact:true}).click();await page.getByText(/El personal de la firma puede utilizar/).waitFor();await capture('ai-account-disclosure-spanish');
