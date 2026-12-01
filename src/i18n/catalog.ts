@@ -22,6 +22,7 @@ const C = {
   "upload.progress": { en: "Confirmed upload bytes", es: "Bytes de carga confirmados" },
   "upload.pause": { en: "Pause after this chunk", es: "Pausar después de este bloque" },
   "upload.resume": { en: "Retry upload", es: "Reintentar carga" },
+  "upload.refresh": { en: "Check upload status", es: "Consultar el estado de la carga" },
   "upload.cancel": { en: "Cancel pending upload", es: "Cancelar carga pendiente" },
   "upload.expires": { en: "Expires {date}", es: "Vence {date}" },
   'scan.start': { en: 'Scan with camera', es: 'Escanear con la cámara' },

@@ -193,13 +193,40 @@ export async function mobileScanJourney(h,f) {
  let browser;
  try{
   const videoPath=join(directory,'statement.y4m');await cameraFixture(videoPath);
-  browser=await launch(['--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+videoPath]);
+  browser=await launch(['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+videoPath]);
   const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:1000},permissions:['camera']});
   const page=await context.newPage();
+  await page.addInitScript(()=>{
+   const devices=navigator.mediaDevices,getCamera=devices.getUserMedia.bind(devices);
+   devices.getUserMedia=()=>{
+    devices.getUserMedia=getCamera;
+    return new Promise(resolve=>{
+     window.answerCameraPrompt=()=>{
+      const stream=document.createElement('canvas').captureStream();
+      window.lateCameraTrack=stream.getVideoTracks()[0];
+      resolve(stream);
+     };
+    });
+   };
+  });
   await page.goto(h.origin+'/portal/'+f.token);
   const request=panel(page,'Multi-page statement');
-  await keyboard(request.getByRole('button',{name:'Scan with camera',exact:true}));
-  await keyboard(request.getByRole('button',{name:'Open camera',exact:true}));
+  const scan=request.getByRole('button',{name:'Scan with camera',exact:true});
+  await expect(scan).toBeEnabled();
+  await keyboard(scan);
+  const open=request.getByRole('button',{name:'Open camera',exact:true});
+  await keyboard(open);
+  await expect(request.getByRole('button',{name:'Close camera',exact:true})).toBeVisible();
+  const picker=request.getByLabel('Take or choose a page photo');
+  await expect(picker).toBeEnabled();
+  const jpeg=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]);
+  await picker.setInputFiles({name:'page.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpeg,'base64')});
+  await expect(request.getByRole('img',{name:'Photo of page 1',exact:true})).toBeVisible();
+  await page.evaluate(()=>window.answerCameraPrompt());
+  await page.waitForFunction(()=>window.lateCameraTrack?.readyState==='ended');
+  await expect(request.locator('video')).toHaveCount(0);
+  await keyboard(request.getByRole('button',{name:'Remove page 1',exact:true}));
+  await keyboard(open);
   const take=request.getByRole('button',{name:'Take photo',exact:true});
   await expect(take).toBeEnabled();
   const track=await request.locator('video').evaluateHandle(video=>video.srcObject.getVideoTracks()[0]);
@@ -230,20 +257,40 @@ export async function mobileScanJourney(h,f) {
   const download=await downloadEvent,saved=await readFile(await download.path());
   assert.equal(download.suggestedFilename(),'Scanned statement.pdf');
   assert.ok(saved.length>262144,'The scanned PDF spans multiple chunks');
-  await page.route('**/packet-uploads/*/chunks',async route=>{
+  const statusUrl=h.origin+'/api/blotter'+f.path;
+  const loseStatus=async route=>{
+   if(route.request().method()==='GET')await route.abort('connectionreset');
+   else await route.fallback();
+  };
+  const loseResponse=async route=>{
    const response=await route.fetch();assert.equal(response.status(),200);await route.abort('connectionreset');
-  },{times:1});
+  };
+  await page.route(statusUrl,loseStatus);
+  await page.route('**/packet-uploads/*/chunks',loseResponse,{times:1});
   await keyboard(request.getByRole('button',{name:'Upload file',exact:true}));
   await expect(request.getByRole('alert')).toContainText('Confirmed chunks remain');
+  const refresh=request.getByRole('button',{name:'Check upload status',exact:true});
+  await expect(refresh).toBeVisible();
+  await expect(request.getByRole('button',{name:'Upload file',exact:true})).toBeDisabled();
+  await page.unroute(statusUrl,loseStatus);
+  await keyboard(refresh);
+  const retry=request.getByRole('button',{name:'Retry upload',exact:true});
+  await expect(retry).toBeEnabled();
+  await expect(request.getByRole('status')).toContainText('262144 of');
   const [staged,...otherUploads]=await h.json(f.path);
   assert.deepEqual(otherUploads,[]);
   assert.deepEqual([staged.name,staged.pageCount,staged.receivedBytes],['Scanned statement.pdf',2,262144]);
   await page.reload();
-  const retry=request.getByRole('button',{name:'Retry upload',exact:true});
   await expect(retry).toBeDisabled();
   await request.getByLabel('Reselect the exact original to resume').setInputFiles({name:staged.name,mimeType:'application/pdf',buffer:saved});
+  await page.route(statusUrl,loseStatus);
+  await page.route('**/packet-uploads/*/complete',loseResponse,{times:1});
   await keyboard(retry);
+  await expect(refresh).toBeVisible();
+  await page.unroute(statusUrl,loseStatus);
+  await keyboard(refresh);
   await expect(request.getByRole('status')).toContainText('Filed');
+  await expect(request.getByRole('button',{name:'Upload file',exact:true})).toBeDisabled();
 
   await ready(h,context,page);await page.goto(h.origin+'/app?job='+f.job.id);
   const link=page.getByRole('link',{name:staged.name,exact:true});

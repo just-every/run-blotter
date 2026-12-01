@@ -9,7 +9,7 @@ const base64 = (bytes: Uint8Array) => { let s = ''; for (let i = 0; i < bytes.le
 
 /** Only the server stores progress. Original bytes remain in memory until reselection. */
 export function PortalUpload({ path, requestId, reload }: { path: string; requestId: string; reload: () => Promise<void> }) {
-  const t = useT(), [uploads, setUploads] = useState<Row[]>([]), [current, setCurrent] = useState<Row>();
+  const t = useT(), [uploads, setUploads] = useState<Row[]>(), [current, setCurrent] = useState<Row>();
   const [selection, setSelection] = useState<{ file: File; scanPages?: number }>();
   const [scanning, setScanning] = useState(false), [scanUrl, setScanUrl] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [pages, setPages] = useState('1');
@@ -19,15 +19,34 @@ export function PortalUpload({ path, requestId, reload }: { path: string; reques
     const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const b = await r.json() as Row; if (!r.ok) throw new Error(b.error ?? t('portal.uploadFailed')); return b;
   };
-  const load = async () => { const list = await call(requestPath); setUploads(list as unknown as Row[]); return list as unknown as Row[]; };
-  useEffect(() => { load().catch(e => setError(e.message)); return () => { pause.current = true; }; }, [requestPath]);
+  const load = async () => {
+    const list = await call(requestPath) as unknown as Row[];
+    setUploads(list);
+    setCurrent(previous => list.find(u => u.id === previous?.id) ?? previous);
+    return list;
+  };
+  const filed = async (state: Row) => {
+    setCurrent(state);
+    setSelection(undefined);
+    if (input.current) input.current.value = '';
+    await reload();
+  };
+  const refresh = async () => {
+    setError('');
+    try {
+      const list = await load();
+      const confirmed = list.find(u => u.id === current?.id);
+      if (confirmed?.state === 'completed' && current?.state !== 'completed') await filed(confirmed);
+    } catch (e) { setError((e as Error).message); }
+  };
+  useEffect(() => { void refresh(); return () => { pause.current = true; }; }, [requestPath]);
   useEffect(() => {
     if (!selection?.scanPages) { setScanUrl(''); return; }
     const url = URL.createObjectURL(selection.file);
     setScanUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [selection]);
-  const pending = uploads.filter(u => u.state === 'pending');
+  const pending = uploads?.filter(u => u.state === 'pending') ?? [];
   const closeScan = () => { setScanning(false); scanButton.current?.focus(); };
   const saveScan = (file: File, scanPages: number) => {
     if (input.current) input.current.value = '';
@@ -36,7 +55,7 @@ export function PortalUpload({ path, requestId, reload }: { path: string; reques
     closeScan();
   };
   const upload = async (resume?: Row) => {
-    if (!selection) return;
+    if (!selection || !uploads) return;
     const { file, scanPages } = selection;
     setBusy(true); setError(''); pause.current = false;
     let activeId: string | undefined;
@@ -53,19 +72,28 @@ export function PortalUpload({ path, requestId, reload }: { path: string; reques
         setCurrent(state);
       }
       if (!pause.current) {
-        state = await call(`${path}/packet-uploads/${state.id}/complete`, {}); setCurrent(state); setSelection(undefined);
-        if (input.current) input.current.value = '';
-        await reload();
+        await filed(await call(`${path}/packet-uploads/${state.id}/complete`, {}));
       }
       await load();
     } catch (e) {
       setError(`${(e as Error).message} ${t('upload.retryHelp')}`);
-      try { const list = await load(); const confirmed = list.find(u => u.id === activeId); if (confirmed) setCurrent(confirmed); if (confirmed?.state === 'completed') { setSelection(undefined); if (input.current) input.current.value = ''; setError(''); await reload(); } } catch { /* Keep the refusal visible; never retry writes automatically. */ }
+      try {
+        const list = await load();
+        const confirmed = list.find(u => u.id === activeId);
+        if (confirmed) setCurrent(confirmed);
+        if (confirmed?.state === 'completed') {
+          setError('');
+          await filed(confirmed);
+        }
+      } catch {
+        // With stale status, a fresh start could create a second upload.
+        setUploads(undefined);
+      }
     } finally { setBusy(false); }
   };
   return <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
     <p className="muted">{t('upload.help')}</p>
-    {!pending.length && <button type="button" ref={scanButton} className="quiet" aria-expanded={scanning} disabled={busy} onClick={() => setScanning(!scanning)}>{t('scan.start')}</button>}
+    {!pending.length && <button type="button" ref={scanButton} className="quiet" aria-expanded={scanning} disabled={busy || !uploads} onClick={() => setScanning(!scanning)}>{t('scan.start')}</button>}
     {scanning && !pending.length && <PortalScan maxBytes={maxUploadBytes} onSave={saveScan} onClose={closeScan} />}
     <div hidden={scanning && !pending.length}>
       <label className="upload">{pending.length ? t('upload.reselect') : t('portal.chooseFile')}<input ref={input} type="file" disabled={busy} onChange={e => {
@@ -79,20 +107,21 @@ export function PortalUpload({ path, requestId, reload }: { path: string; reques
         </p>}
       </>}
       {!pending.length && !selection?.scanPages && <label>{t('upload.pages')}<input type="number" min="1" max="2000" value={pages} disabled={busy} onChange={e => setPages(e.target.value)} /></label>}
-      {!pending.length && <button type="button" disabled={busy || !selection} onClick={() => upload()}>{t('upload.start')}</button>}
+      {!pending.length && <button type="button" disabled={busy || !selection || !uploads} onClick={() => upload()}>{t('upload.start')}</button>}
     </div>
     {current && <div role="status" aria-live="polite"><p>{current.name}: {t('upload.confirmed', { received: current.receivedBytes, total: current.size })} · {current.state === 'completed' ? t('upload.filed') : busy ? t('upload.uploading') : t('upload.paused')}</p>
       <progress aria-label={t('upload.progress')} max={current.size} value={current.receivedBytes} />
     </div>}
     {busy && <button type="button" className="quiet" onClick={() => { pause.current = true; }}>{t('upload.pause')}</button>}
     {error && <p className="error" role="alert">{error}</p>}
+    {!uploads && error && !busy && <button type="button" className="quiet" onClick={refresh}>{t('upload.refresh')}</button>}
     {pending.map(u => <div className="record" key={u.id}>
       <p><strong>{u.name}</strong> · {t('upload.confirmed', { received: u.receivedBytes, total: u.size })} · {t('upload.expires', { date: when(u.expiresAt) })}</p>
       <button type="button" disabled={busy || !selection} onClick={() => upload(u)}>{t('upload.resume')}</button>{' '}
       <button type="button" className="quiet" disabled={busy} onClick={async () => {
         setBusy(true); setError('');
         try { await call(`${path}/packet-uploads/${u.id}/cancel`, {}); if (current?.id === u.id) setCurrent(undefined); await load(); }
-        catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+        catch (e) { setUploads(undefined); setError((e as Error).message); } finally { setBusy(false); }
       }}>{t('upload.cancel')}</button>
     </div>)}
   </div>;

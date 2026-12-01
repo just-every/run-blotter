@@ -13,9 +13,11 @@ export function PortalScan({ maxBytes, onSave, onClose }: { maxBytes: number; on
   const [pages, setPages] = useState<ScanPage[]>([]);
   const [stream, setStream] = useState<MediaStream>();
   const [ready, setReady] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const camera = useRef<MediaStream | null>(null);
+  const cameraRequest = useRef<AbortController | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const urls = useRef(new Set<string>());
   const mounted = useRef(false);
@@ -24,6 +26,7 @@ export function PortalScan({ maxBytes, onSave, onClose }: { maxBytes: number; on
     mounted.current = true;
     return () => {
       mounted.current = false;
+      cameraRequest.current?.abort();
       stopCamera(camera.current);
       for (const url of urls.current) URL.revokeObjectURL(url);
       urls.current.clear();
@@ -32,23 +35,33 @@ export function PortalScan({ maxBytes, onSave, onClose }: { maxBytes: number; on
   useEffect(() => { if (video.current && stream) video.current.srcObject = stream; }, [stream]);
 
   const openCamera = async () => {
-    setWorking(true);
+    const request = new AbortController();
+    cameraRequest.current = request;
+    setOpening(true);
     setError('');
     try {
       const opened = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
         facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 },
       } });
-      if (!mounted.current) { stopCamera(opened); return; }
+      if (request.signal.aborted) { stopCamera(opened); return; }
       camera.current = opened;
       setStream(opened);
     } catch {
-      if (mounted.current) setError(t('scan.cameraError'));
-    } finally { if (mounted.current) setWorking(false); }
+      if (!request.signal.aborted) setError(t('scan.cameraError'));
+    } finally {
+      if (!request.signal.aborted) {
+        cameraRequest.current = null;
+        setOpening(false);
+      }
+    }
   };
 
   const closeCamera = () => {
+    cameraRequest.current?.abort();
+    cameraRequest.current = null;
     stopCamera(camera.current);
     camera.current = null;
+    setOpening(false);
     setStream(undefined);
     setReady(false);
   };
@@ -101,13 +114,22 @@ export function PortalScan({ maxBytes, onSave, onClose }: { maxBytes: number; on
   return <div className="statement-scan">
     {stream && <video className="scan-preview" ref={video} autoPlay playsInline muted onPlaying={() => setReady(true)} />}
     <div className="actions">
-      {stream ? <>
-        <button type="button" disabled={!ready || working || pages.length >= 2000} onClick={takePhoto}>{t('scan.take')}</button>
-        <button type="button" className="quiet" onClick={closeCamera}>{t('scan.closeCamera')}</button>
-      </> : <button type="button" disabled={working || pages.length >= 2000} onClick={openCamera}>{t('scan.openCamera')}</button>}
+      <button type="button" className={stream || opening ? 'quiet' : undefined}
+        disabled={!stream && !opening && (working || pages.length >= 2000)}
+        onClick={stream || opening ? closeCamera : openCamera}>
+        {t(stream || opening ? 'scan.closeCamera' : 'scan.openCamera')}
+      </button>
+      {stream && <button type="button" disabled={!ready || working || pages.length >= 2000} onClick={takePhoto}>{t('scan.take')}</button>}
     </div>
     <label className="upload">{t('scan.photo')}<input type="file" accept="image/*" capture="environment" disabled={working || pages.length >= 2000}
-      onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void addPhoto(() => importPhoto(file)); }} /></label>
+      onChange={e => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) {
+          closeCamera();
+          void addPhoto(() => importPhoto(file));
+        }
+      }} /></label>
     {pages.length > 0 && <>
       <p className="muted">{t('scan.cropHelp')}</p>
       <ol className="scan-pages" role="list">{pages.map((page, index) => {
