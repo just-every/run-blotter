@@ -27,18 +27,41 @@ export async function aiJourney(h,s) {
    const settings=page.locator('section').filter({has:page.getByRole('heading',{name:'AI assistance',exact:true})});
    await settings.getByText('Enable source review assistance',{exact:true}).click();
    assert.equal(await settings.getByRole('checkbox').isChecked(),false);await capture('ai-settings-off',settings);
+   const saveSettings=async action=>{
+    const [response]=await Promise.all([
+     page.waitForResponse(r=>new URL(r.url()).pathname==='/api/blotter/ai/settings'&&r.request().method()==='POST'),
+     action(),
+    ]);
+    assert.equal(response.status(),200,await response.text());
+    await page.getByRole('status').filter({hasText:'Saved'}).first().waitFor();
+    return response.json();
+   };
    const ref=settings.getByLabel('Recorded attestation reference',{exact:true});
-   await ref.fill('synthetic-blotter-5: fictional provider no-training and no-retention attestation');await ref.blur();
-   await settings.getByLabel('Document review confidence threshold',{exact:true}).fill('0.95');await settings.getByLabel('Document review confidence threshold',{exact:true}).blur();
-   await settings.getByLabel('Maximum requests under this approval',{exact:true}).fill('4');await settings.getByLabel('Maximum requests under this approval',{exact:true}).blur();
-   await settings.getByRole('checkbox').check();await page.getByRole('status').filter({hasText:'Saved'}).first().waitFor();
+   const reference='synthetic-blotter-5: fictional provider no-training and no-retention attestation';
+   await ref.fill(reference);assert.equal((await saveSettings(()=>ref.blur())).attestationRef,reference);
+   const threshold=settings.getByLabel('Document review confidence threshold',{exact:true});
+   await threshold.fill('0.95');assert.equal((await saveSettings(()=>threshold.blur())).reviewThreshold,0.95);
+   const limit=settings.getByLabel('Maximum requests under this approval',{exact:true});
+   await limit.fill('4');assert.equal((await saveSettings(()=>limit.blur())).requestLimit,4);
+   const enabled=await saveSettings(()=>settings.getByRole('checkbox').check());
+   assert.deepEqual([enabled.enabled,enabled.requestLimit,enabled.reviewThreshold],[true,4,0.95]);
    assert.equal(h.aiCalls.length,before);await capture('ai-settings-enabled',settings);
    await page.goto(h.origin+`/app?job=${s.j.id}`);
    const ai=page.locator('details').filter({has:page.locator(':scope > summary').getByText('AI assistance',{exact:true})});
    await ai.locator(':scope > summary').click();await ai.getByLabel('Source',{exact:true}).waitFor();
    await ai.getByLabel('Source',{exact:true}).selectOption('portal:'+s.j.id);assert.equal(h.aiCalls.length,before);
-   const confirmation=ai.getByRole('checkbox',{name:/I confirm that masked text/});await confirmation.check();await ai.getByRole('button',{name:'Process selected source',exact:true}).click();
-   const review=ai.getByRole('region',{name:'AI proposals'});await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();
+   const confirmation=ai.getByRole('checkbox',{name:/I confirm that masked text/});
+   const review=ai.getByRole('region',{name:'AI proposals'});
+   const processSource=async()=>{
+    await confirmation.check();
+    const [response]=await Promise.all([
+     page.waitForResponse(r=>new URL(r.url()).pathname===`/api/blotter/jobs/${s.j.id}/ai`&&r.request().method()==='POST'),
+     ai.getByRole('button',{name:'Process selected source',exact:true}).click(),
+    ]);
+    assert.equal(response.status(),200,await response.text());
+    await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();
+   };
+   await processSource();
    await review.getByLabel('Reply draft',{exact:true}).fill('Reviewed by the principal; please confirm the discrepancy.');await capture('ai-summary-unsaved',review);
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    const reply=review.getByRole('group',{name:'Review reply recipients and attachments',exact:true});
@@ -53,12 +76,12 @@ export async function aiJourney(h,s) {
    assert.deepEqual(JSON.parse(recorded.recipients).map(c=>c.id).sort(),[f.primary.id,f.second.id].sort());
    assert.deepEqual(JSON.parse(recorded.attachments).map(a=>a.id),[f.file.id]);
    await capture('ai-summary-saved',review);
-   await confirmation.check();await ai.getByRole('button',{name:'Process selected source',exact:true}).click();await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();
+   await processSource();
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    const rejectedReply=review.getByRole('group',{name:'Review reply recipients and attachments',exact:true});
    await rejectedReply.getByRole('button',{name:'Reject reply draft',exact:true}).click();await rejectedReply.getByText('Rejected',{exact:true}).waitFor();await capture('ai-reply-rejected',review);
-   await ai.getByLabel('Preparation',{exact:true}).selectOption('document');await ai.getByLabel('Source',{exact:true}).selectOption('document:'+s.file.id);await confirmation.check();
-   await ai.getByRole('button',{name:'Process selected source',exact:true}).click();await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();assert.ok((await review.innerText()).includes('Below threshold: needs manual review.'));await capture('ai-document-proposals',review);
+   await ai.getByLabel('Preparation',{exact:true}).selectOption('document');await ai.getByLabel('Source',{exact:true}).selectOption('document:'+s.file.id);
+   await processSource();assert.ok((await review.innerText()).includes('Below threshold: needs manual review.'));await capture('ai-document-proposals',review);
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    await review.getByRole('button',{name:'Accept document validation',exact:true}).locator('..').getByRole('button',{name:'Reject',exact:true}).click();
    await review.getByLabel('Proposed filename for a copy',{exact:true}).fill('Reviewed-notice-'+width+'.txt');await review.getByRole('button',{name:'Accept proposed filename for a copy',exact:true}).click();
@@ -67,8 +90,8 @@ export async function aiJourney(h,s) {
    const copyHref=await copied.getAttribute('href');assert.ok(copyHref);
    const downloaded=await page.request.get(new URL(copyHref,h.origin).href);assert.equal(downloaded.status(),200);assert.equal(await downloaded.text(),noticeText);
    await page.locator(`a[href="/api/blotter/documents/${s.file.id}/file"]`).first().waitFor();await capture('ai-original-and-copy',copied.locator('xpath=ancestor::section[1]'));
-   await ai.getByLabel('Preparation',{exact:true}).selectOption('notice');await ai.getByLabel('Source',{exact:true}).selectOption('document:'+s.file.id);await confirmation.check();
-   await ai.getByRole('button',{name:'Process selected source',exact:true}).click();await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();
+   await ai.getByLabel('Preparation',{exact:true}).selectOption('notice');await ai.getByLabel('Source',{exact:true}).selectOption('document:'+s.file.id);
+   await processSource();
    assert.ok(await review.getByText('Proposed — verify against the notice',{exact:true}).count()>=2);assert.ok((await review.innerText()).includes('No recorded authorization is on file'));await capture('ai-notice-proposals',review);
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    const firstQuestion=review.locator('p').filter({hasText:'Why does the notice differ from your records?'}).locator('..');

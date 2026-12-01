@@ -5944,7 +5944,7 @@
       "executable": false
     },
     "tests/blotter/ai-ui.mjs": {
-      "sha256": "8649fe283d74acad089e55d74640a9fbd5fa2f823c3566f0d326c57a903f7359",
+      "sha256": "34ea6c021c0500d1218cee54fd584a932ca49121a8262d90b04bf72ca5db68d3",
       "executable": false
     },
     "tests/blotter/ai.test.mjs": {
