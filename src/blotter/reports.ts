@@ -5,8 +5,9 @@ import { firmSettings, localClock } from './firm';
 import { listJobs, parseFilters } from './filters';
 import { capacity, shift } from './capacity';
 import { unbilled } from './billing';
+import { documentAuthority } from './permissions';
 import { STAGE_LABELS } from './statuses';
-import { canReadBilling, date, human, insist, now, optional, rows, type Actor, type Data } from './model';
+import { canReadBilling, date, human, insist, now, optional, rows, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
 export function reportFilters(q: Data) {
   const from = date(q.from, 'Period from'), to = date(q.to, 'Period to');
@@ -16,12 +17,49 @@ export function reportFilters(q: Data) {
 const minutes = (a: string, b: string) => Math.max(0, Math.floor((Date.parse(b) - Date.parse(a)) / 60_000));
 const mean = (values: number[]) => values.length ? Math.floor(values.reduce((a,b) => a+b,0) / values.length) : null;
 
+type FilingReturn = {
+  jobId: string; jobSource: string; clientName: string; form: string; period: string;
+  acknowledgment: { acceptedOn: string; source: string } | null;
+};
+export type FilingTallyGroup = {
+  preparerEmail: string; preparerName: string; jurisdiction: string; accepted: number; returns: FilingReturn[];
+};
+
+async function filingTally(db: D1Database, actor: Actor, jobIds: string[]) {
+  const filings = await rows(db, `SELECT b_jobs.id job_id,b_jobs.preparer_email,b_jobs.period_label,c.name client_name,
+      COALESCE(m.name,o.display_name,b_jobs.preparer_email) preparer_name,
+      json_extract(r.definition,'$.form') form,json_extract(r.definition,'$.jurisdiction') jurisdiction,
+      f.id file_id,CASE WHEN f.id IS NOT NULL THEN d.filing_accepted_on END accepted_on
+    FROM b_job_deadlines d JOIN b_deadline_rules r ON r.key=d.rule_key AND r.kind='agency'
+    JOIN b_jobs ON b_jobs.id=d.job_id JOIN b_clients c ON c.id=b_jobs.client_id
+    LEFT JOIN b_members m ON m.email=b_jobs.preparer_email
+    LEFT JOIN oa_operators o ON o.email=b_jobs.preparer_email AND o.role='owner'
+    LEFT JOIN b_files f ON f.id=d.filing_file_id AND f.job_id=d.job_id
+      AND d.filing_recorded_at IS NOT NULL AND d.filing_accepted_on IS NOT NULL AND NULLIF(d.filing_submission_id,'') IS NOT NULL
+      AND f.erased_at IS NULL AND f.content_base64 IS NOT NULL AND ${documentAuthority(actor, 'f.id')}
+    WHERE b_jobs.id IN (SELECT value FROM json_each(?)) AND c.erased_at IS NULL AND c.merged_into IS NULL AND ${visibleJobSql}
+    ORDER BY preparer_name,b_jobs.preparer_email,jurisdiction<>'US',jurisdiction,c.name,b_jobs.period_start,b_jobs.id`,
+    JSON.stringify(jobIds), ...visibleJobParams(actor));
+  const groups = new Map<string, FilingTallyGroup>();
+  for (const f of filings) {
+    const key = `${f.preparer_email}|${f.jurisdiction}`;
+    const group: FilingTallyGroup = groups.get(key) ?? { preparerEmail: f.preparer_email, preparerName: f.preparer_name,
+      jurisdiction: f.jurisdiction, accepted: 0, returns: [] };
+    const acknowledgment = f.file_id ? { acceptedOn: f.accepted_on, source: `/api/blotter/files/${encodeURIComponent(f.file_id)}` } : null;
+    group.returns.push({ jobId: f.job_id, jobSource: `/app?job=${encodeURIComponent(f.job_id)}`,
+      clientName: f.client_name, form: f.form, period: f.period_label, acknowledgment });
+    group.accepted += Number(!!acknowledgment);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 export async function performanceReport(db: D1Database, actor: Actor, query: Data) {
   human(actor); insist(canReadBilling(actor), 'Your role cannot perform this action', 403);
   const filters = reportFilters(query), generatedAt = now(), clock = localClock(await firmSettings(db), new Date(generatedAt));
   const selected = (await listJobs(db, actor, parseFilters(filters))).filter(j => j.period_start >= filters.from && j.period_start <= filters.to);
   const keys = new Set(selected.map(j => j.id));
-  const [jobs, history, requests, time, adjustments, expenses, exports, wip, returns] = await Promise.all([
+  const [jobs, history, requests, time, adjustments, expenses, exports, wip, returns, filings] = await Promise.all([
     rows(db, 'SELECT id,created_at,signed_off_at,fee_cents,currency,due_note FROM b_jobs'),
     rows(db, `SELECT h.*,s.name sub FROM b_job_status_history h LEFT JOIN b_sub_statuses s ON s.id=h.to_sub_status_id ORDER BY h.job_id,h.at,h.rowid`),
     rows(db, `SELECT r.id,r.job_id,r.label,r.status,r.updated_at,(SELECT MIN(m.sent_at) FROM b_reminders m WHERE m.job_id=r.job_id AND m.delivery LIKE 'accepted%' AND EXISTS(SELECT 1 FROM json_each(m.outstanding) WHERE value=r.label)) asked_at,
@@ -31,6 +69,7 @@ export async function performanceReport(db: D1Database, actor: Actor, query: Dat
     rows(db, "SELECT id,job_id,date,description,cost_cents,billable,charge_cents,currency,decided_by,decided_at FROM b_expenses WHERE status='approved'"),
     rows(db, "SELECT id,snapshot,approved_at FROM b_exports WHERE status='approved'"), unbilled(db),
     rows(db, "SELECT id,object_id job_id,actor,at,detail FROM b_audit WHERE action='job.returned' ORDER BY at"),
+    filingTally(db, actor, [...keys]),
   ]);
   const statuses = new Map<string,Data>();
   const details: Data[] = selected.map(j => {
@@ -90,5 +129,5 @@ export async function performanceReport(db: D1Database, actor: Actor, query: Dat
     basis:'Period-start cohort, inclusive. Elapsed minutes from native UTC instants. Capacity includes whole Monday–Sunday weeks overlapping the period. Approved native money in stored currency; margin is before staff cost. Reviewed billing-export totals remain separate from native invoice receivables and provider settlement.',
     totals:{jobs:details.length,completed:details.filter(j=>j.status==='signed_off').length,overdue:details.filter(j=>j.status!=='signed_off'&&j.due_date<clock.localDate).length,blocked:details.filter(j=>j.blocked).length,
       averageTurnaroundMinutes:mean(details.flatMap(j=>j.turnaroundMinutes===null?[]:[j.turnaroundMinutes])),averageClientDelayMinutes:mean(details.flatMap(j=>j.requestDelays.flatMap((r:Data)=>r.delayMinutes===null?[]:[r.delayMinutes]))),reviewReturns:details.reduce((n,j)=>n+j.reviewReturns.length,0)},
-    jobs:details,invoiceReporting,financialBreakdowns,statuses:[...statuses.values()],people:[...people.values()],money:[...money.values()] };
+    jobs:details,filingTally:filings,invoiceReporting,financialBreakdowns,statuses:[...statuses.values()],people:[...people.values()],money:[...money.values()] };
 }

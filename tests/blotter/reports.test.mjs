@@ -2,9 +2,108 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
 import { reportFixture } from './reports-fixture.mjs';
-import { reportAppJourney } from './reports-ui.mjs';
+import { filingTallyJourney, reportAppJourney } from './reports-ui.mjs';
 const filters={from:'2026-01-01',to:'2026-03-31'};
 const path=f=>'/reports/performance?'+new URLSearchParams(f);
+
+test('REPORT-001: filing tally uses accessible agency acknowledgments and keeps sign-off separate', async () => {
+  const h = await harness();
+  let restored;
+  try {
+    const preparerEmail = 'preparer@example.test', reviewerEmail = 'reviewer@example.test';
+    for (const [email, name, role] of [[preparerEmail, 'Jordan Ellis', 'preparer'], [reviewerEmail, 'Morgan Chen', 'reviewer']]) {
+      await h.json('/team', { email, name, role }, h.owner);
+      await h.json('/team/invite', { email }, h.owner);
+    }
+    const preparer = await h.login(preparerEmail), reviewer = await h.login(reviewerEmail);
+    for (const rule of ['us-1040', 'ca-sales']) await h.json(`/deadlines/rules/${rule}/approve`, {}, h.owner);
+    const template = (name, recurrence) => h.json('/templates', { name, recurrence, steps: 'Check return', requests: 'Agency evidence' }, h.owner);
+    const annual = await template('Individual income return', 'annual'), quarterly = await template('State sales return', 'quarterly');
+    const start = async (name, ruleKey, model, assigned = preparerEmail) => {
+      const client = await h.json('/clients', { name, entityType: 'individual' }, h.owner);
+      const obligation = await h.json(`/clients/${client.id}/obligations`, { ruleKey, state: 'CA', fiscalYearEnd: 12, internalDays: 0 }, h.owner);
+      const job = await h.json('/jobs', { clientId: client.id, templateId: model.id, obligationId: obligation.id,
+        periodStart: '2026-01-01', preparerEmail: assigned, reviewerEmail }, h.owner);
+      const detail = await h.json(`/jobs/${job.id}`, undefined, h.owner);
+      const bytes = `${name} agency acknowledgment`;
+      const file = await h.json(`/requests/${detail.requests[0].id}/files`, { name: 'agency.txt', mime: 'text/plain',
+        contentBase64: Buffer.from(bytes).toString('base64') }, h.owner);
+      return { client, job, request: detail.requests[0], file, bytes };
+    };
+    const federal = await start('Federal acceptance', 'us-1040', annual);
+    const signed = await start('Signed off only', 'us-1040', annual);
+    const state = await start('California acceptance', 'ca-sales', quarterly, 'owner@example.test');
+    await h.json(`/requests/${signed.request.id}/decide`, { decision: 'accept' }, preparer);
+    await h.json(`/jobs/${signed.job.id}/steps`, { ordinal: 1, done: true }, preparer);
+    const jobDoor = `/jobs/${signed.job.id}`;
+    const submitted = await h.json(`${jobDoor}/submit`, { revision: (await h.json(jobDoor, undefined, preparer)).job.revision }, preparer);
+    await h.json(`${jobDoor}/review`, { revision: submitted.job.revision, decision: 'signoff', note: 'Independently reviewed' }, reviewer);
+
+    const filing = (item, submissionId) => ({ fileId: item.file.id, submissionId, acceptedOn: '2026-04-15' });
+    await h.json(`/jobs/${federal.job.id}/deadline/filing`, filing(federal, 'federal-001'), preparer);
+    await h.json(`/jobs/${state.job.id}/filing-status`, { ...filing(state, 'california-001'), jobId: state.job.id, clientId: state.client.id,
+      form: 'CDTFA-401', jurisdiction: 'CA', taxYear: 2026, stack: 'Drake', noStatus: true,
+      noStatusDeclaration: 'The tax stack has no status for this return.' }, h.owner);
+
+    const report = async (actor = h.owner, query = filters, instance = h) => instance.json(path(query), undefined, actor);
+    const filePath = file => `/api/blotter/files/${file.id}`;
+    const result = await report();
+    const tally = result.filingTally;
+    const group = (groups, jurisdiction) => groups.find(g => g.jurisdiction === jurisdiction);
+    const us = group(tally, 'US'), ca = group(tally, 'CA');
+    assert.equal(result.jobs.find(j => j.id === signed.job.id).status, 'signed_off');
+    assert.deepEqual([us.preparerEmail, us.preparerName, us.returns.length, us.accepted], [preparerEmail, 'Jordan Ellis', 2, 1]);
+    assert.deepEqual([ca.preparerEmail, ca.returns.length, ca.accepted], ['owner@example.test', 1, 1]);
+    assert.deepEqual(us.returns.map(f => [f.jobId, f.acknowledgment?.source ?? null]), [[federal.job.id, filePath(federal.file)], [signed.job.id, null]]);
+    assert.equal(ca.returns[0].acknowledgment.source, filePath(state.file));
+    assert.deepEqual((await report(h.owner, { ...filters, from: '2026-01-02' })).filingTally, []);
+    assert.deepEqual((await report(h.owner, { ...filters, assignee: preparerEmail })).filingTally, [us]);
+    const download = await h.request(us.returns[0].acknowledgment.source, undefined, h.owner);
+    assert.equal(download.status, 200);
+    assert.equal(await download.text(), federal.bytes);
+    for (const format of ['csv', 'pdf']) {
+      const response = await h.request(`/api/blotter/reports/performance/${format}?${new URLSearchParams(filters)}`, undefined, reviewer);
+      assert.equal(response.status, 200);
+      const data = await response.text();
+      for (const item of [federal, state]) assert.ok(data.includes(h.origin + filePath(item.file)));
+      assert.ok(!data.includes(filePath(signed.file)));
+      if (format === 'csv') assert.ok(data.includes(`"Jordan Ellis","${preparerEmail}","US","2","1"`));
+      else assert.ok(data.includes(`/URI (${h.origin}${filePath(state.file)})`));
+    }
+    await filingTallyJourney(h, h.origin + filePath(federal.file));
+
+    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    restored = await harness();
+    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.deepEqual((await report(restored.owner, filters, restored)).filingTally, tally);
+
+    await h.json(path(filters), undefined, preparer, 403);
+    await h.json('/access/people', { email: reviewerEmail, clientIds: [federal.client.id, signed.client.id, state.client.id], readOnly: false }, h.owner);
+    await h.json('/access/delegations', { email: reviewerEmail, permissions: ['financial_authority'], reason: 'Scoped report review' }, h.owner);
+    await h.json(`/access/documents/${federal.file.id}`, { classification: 'Tax acknowledgment', reason: 'Principal only', emails: [] }, h.owner);
+    assert.equal(group((await report(reviewer)).filingTally, 'US').accepted, 0);
+    assert.equal((await h.request(filePath(federal.file), undefined, reviewer)).status, 404);
+    const restrictedCsv = await (await h.request(`/api/blotter/reports/performance/csv?${new URLSearchParams(filters)}`, undefined, reviewer)).text();
+    assert.ok(!restrictedCsv.includes(filePath(federal.file)));
+    await h.json('/access/people', { email: reviewerEmail, clientIds: [signed.client.id], readOnly: false }, h.owner);
+    const scoped = (await report(reviewer)).filingTally;
+    assert.deepEqual(scoped.flatMap(g => g.returns.map(f => f.jobId)), [signed.job.id]);
+    await h.json('/access/people', { email: reviewerEmail, clientIds: [], readOnly: false }, h.owner);
+    assert.deepEqual((await report(reviewer)).filingTally, []);
+
+    await h.json(`/files/${state.file.id}/erase`, { confirm: 'agency.txt', reason: 'Acknowledgment erased' }, h.owner);
+    const erased = group((await report()).filingTally, 'CA');
+    assert.equal(erased.accepted, 0);
+    assert.equal(erased.returns[0].acknowledgment, null);
+    const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const stale = await harness();
+    try { await stale.json('/restore', { archive, journal, confirm: 'RESTORE' }, stale.owner, 409); }
+    finally { await stale.close(); }
+  } finally {
+    await restored?.close();
+    await h.close();
+  }
+});
 
 test('REPORT-001 / BILL-003 / WORK-007 / BASE-001: period/team/client/service analytics, source drill-down, approved financial inputs and private CSV/PDF exports',async()=>{
  const h=await harness();try{

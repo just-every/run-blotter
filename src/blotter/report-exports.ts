@@ -1,5 +1,5 @@
 import {invoiceReportRows} from './report-invoices';
-import { performanceReport } from './reports';
+import { performanceReport, type FilingTallyGroup } from './reports';
 import { audit, type Actor, type Data } from './model';
 
 const cell = (v:unknown) => {let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
@@ -8,6 +8,11 @@ function lines(r:Data,origin:string) {
     ...Object.entries(r.totals),
     ['job_id','client','service','stage','due_date','overdue','blocked','turnaround_minutes','review_returns','currency','unbilled_cents','approved_export_cents','margin_before_staff_cost_cents','source'],
     ...r.jobs.map((j:Data)=>[j.id,j.client_name,j.work_type,j.stage,j.due_date,j.due_date<r.today&&j.status!=='signed_off',j.blocked,j.turnaroundMinutes,j.reviewReturns.length,j.financial.currency,j.financial.unbilledCents,j.financial.approvedExportCents,j.financial.marginBeforeStaffCostCents,j.source]),
+    ['filing_preparer','preparer_email','jurisdiction','filings','accepted_with_available_acknowledgment'],
+    ...r.filingTally.map((g:FilingTallyGroup)=>[g.preparerName,g.preparerEmail,g.jurisdiction,g.returns.length,g.accepted]),
+    ['filing_preparer_email','jurisdiction','filing_job_id','client','form','period','accepted_on','job_source','acknowledgment_source'],
+    ...r.filingTally.flatMap((g:FilingTallyGroup)=>g.returns.map(f=>[g.preparerEmail,g.jurisdiction,f.jobId,f.clientName,f.form,f.period,
+      f.acknowledgment?.acceptedOn,origin+f.jobSource,f.acknowledgment && origin+f.acknowledgment.source])),
     ['currency','approved_time_cents','fixed_fee_cents','expense_charge_cents','expense_cost_cents','margin_before_staff_cost_cents','unbilled_cents','approved_export_cents'],
     ...r.money.map((m:Data)=>[m.currency,m.approvedTimeCents,m.fixedFeeCents,m.expenseChargeCents,m.expenseCostCents,m.marginBeforeStaffCostCents,m.unbilledCents,m.approvedExportCents]),
     ['work_type','stage','sub_status','entries','current','minutes','source_job_ids'],...r.statuses.map((s:Data)=>[s.workType,s.stage,s.subStatus,s.entries,s.current,s.minutes,s.jobIds.join(' ')]),

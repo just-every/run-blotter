@@ -132,7 +132,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "b1819a8fd567ba368a330bb792a46a976d0856051f38e551748db26d9efbee82",
+      "sha256": "a8681cae1a27773f8553bf0b3d69db10f6fc191e45ef0cc9064187df4fabcc4c",
       "executable": false
     },
     "base-copies.json": {
@@ -2592,7 +2592,7 @@
       "executable": false
     },
     "src/blotter/report-exports.ts": {
-      "sha256": "6166a2d654230c6fb4771c7b73ac751ec68296fb1a1db639310a5535dc58f7f6",
+      "sha256": "17f8d710a9cf3430b0286554785f3b5c7428574f61ac859f976801926e57c899",
       "executable": false
     },
     "src/blotter/report-financials.ts": {
@@ -2612,7 +2612,7 @@
       "executable": false
     },
     "src/blotter/reports.ts": {
-      "sha256": "1bdd961f7d70801d34819b20d2b4fc9c7cdf1668474961cc2482991703356405",
+      "sha256": "671074410f5c039b7b6176de73d9d285e2496101b8274761b9c13a72243e10fe",
       "executable": false
     },
     "src/blotter/rescue-context.ts": {
@@ -5640,7 +5640,7 @@
       "executable": false
     },
     "src/ui/reports.tsx": {
-      "sha256": "e7daee96b63023a7c33f754f4c6ece8fe8445cd2af3cd7e42f796a1492d52ebc",
+      "sha256": "4961484221f90880bedac7bec5524425b36d0ae4235cf4c79c682dac0ecb1092",
       "executable": false
     },
     "src/ui/rescue-context.tsx": {
@@ -6092,11 +6092,11 @@
       "executable": false
     },
     "tests/blotter/reports-ui.mjs": {
-      "sha256": "fbcc3b06c1cc43b4abd375b6794c38e35b52584492788c4119d0085e6722e4cc",
+      "sha256": "cd8ce93a66f3e775eb9d51aa342a10719ae7e90aeb3232d8129c8abed944f1d6",
       "executable": false
     },
     "tests/blotter/reports.test.mjs": {
-      "sha256": "20da757bc71e4d794876ed62164b842d681d74c46029a186cbf1ed2ea13aec70",
+      "sha256": "bbb89d369149b2142807022073afc484fc4752c217f4508d4facffafcedbc263",
       "executable": false
     },
     "tests/blotter/rescue-context-ui.mjs": {

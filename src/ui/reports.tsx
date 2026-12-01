@@ -3,7 +3,25 @@ import { ReportFinancialGroups } from './report-financials';
 import { ReportReceivables } from './report-receivables';
 import { ReportSources, ReportCapacitySources } from './report-sources';
 import { useEffect, useState } from 'react';
-import { api, Field, Form, money, type Row, type Run, today, when, ExportLink } from './common';
+import type { FilingTallyGroup } from '../blotter/reports';
+import { api, day, Field, Form, money, type Row, type Run, today, when, ExportLink } from './common';
+
+function FilingTally({ groups, open }: { groups: FilingTallyGroup[]; open: (id: string) => void }) {
+  return <section className="stack" aria-labelledby="filing-tally">
+    <h3 id="filing-tally">Filing tally by preparer</h3>
+    {groups.length === 0 ? <p>No agency filings in this period and selection.</p> : <>
+      <p className="muted">Acceptance requires a recorded agency acknowledgment with a file you can access.</p>
+      {groups.map(group => <details className="record" key={`${group.preparerEmail}|${group.jurisdiction}`}>
+        <summary>{group.preparerName} · {group.jurisdiction === 'US' ? 'Federal' : `State (${group.jurisdiction})`} · {group.accepted} of {group.returns.length} accepted</summary>
+        <ul>{group.returns.map(filing => <li key={filing.jobId}>
+          <button onClick={() => open(filing.jobId)}>{filing.clientName} · {filing.form} · {filing.period}</button>{' '}
+          {filing.acknowledgment ? <a href={filing.acknowledgment.source}>Download acknowledgment for {filing.clientName} · accepted {day(filing.acknowledgment.acceptedOn)}</a>
+            : 'No available acceptance evidence'}
+        </li>)}</ul>
+      </details>)}
+    </>}
+  </section>;
+}
 
 export function Reports({state,run,tick,open}:{state:Row;run:Run;tick:number;open:(id:string)=>void}) {
   const year=today().slice(0,4),[filters,setFilters]=useState<Row>({from:year+'-01-01',to:year+'-12-31',client:'',workType:'',assignee:''}),[report,setReport]=useState<Row>(),[saved,setSaved]=useState<Row>({views:[],schedules:[],runs:[]}),[loaded,setLoaded]=useState(false),[types,setTypes]=useState<Row[]>([]);
@@ -20,6 +38,7 @@ export function Reports({state,run,tick,open}:{state:Row;run:Run;tick:number;ope
       <p role="status">{report.totals.jobs} jobs · {report.totals.completed} completed · {report.totals.overdue} overdue · {report.totals.blocked} blocked · {report.totals.reviewReturns} review returns</p>
       <p>Average turnaround: {report.totals.averageTurnaroundMinutes??'—'} min. Average client document response/wait: {report.totals.averageClientDelayMinutes??'—'} min.</p>
       <div className="actions">{['csv','pdf'].map(f=><ExportLink key={f} className="button" href={'/api/blotter/reports/performance/'+f+'?'+new URLSearchParams(filters)}>Download report {f.toUpperCase()}</ExportLink>)}</div>
+      <FilingTally groups={report.filingTally} open={open}/>
       <h3>Work and source records</h3><div className="stack">{report.jobs.map((j:Row)=><details className="record" key={j.id}><summary>{j.client_name} · {j.title} · {j.period_label} · {j.overdue?'overdue':j.stage}{j.blocked?' · blocked':''}</summary>
         <p><button onClick={()=>open(j.id)}>Open source job</button> Due {j.due_date}: {j.dueSource}. Turnaround {j.turnaroundMinutes??'pending'} min.</p>
         <p>Margin before staff cost {money(j.financial.marginBeforeStaffCostCents,j.financial.currency)} · unbilled {money(j.financial.unbilledCents,j.financial.currency)} · approved exports {money(j.financial.approvedExportCents,j.financial.currency)}</p>

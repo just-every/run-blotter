@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict';
 import {chromium} from '@playwright/test';
 import {mkdir} from 'node:fs/promises';
+
+export async function filingTallyJourney(h, acknowledgmentUrl) {
+ const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
+ try {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
+  await context.addCookies(h.owner.split('; ').map(c => { const at = c.indexOf('='); return { name: c.slice(0, at), value: c.slice(at + 1), url: h.origin }; }));
+  const page = await context.newPage();
+  await page.goto(h.origin + '/app');
+  if (new URL(page.url()).pathname === '/setup') {
+   await page.getByRole('checkbox').check();
+   await page.getByRole('button', { name: 'Finish setup' }).click();
+  }
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Time & billing', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Performance reports' });
+  await panel.getByLabel('Period from', { exact: true }).fill('2026-01-01');
+  await panel.getByLabel('Period to', { exact: true }).fill('2026-03-31');
+  await panel.getByRole('button', { name: 'Run report', exact: true }).click();
+  const tally = panel.getByRole('region', { name: 'Filing tally by preparer' });
+  await tally.getByText('Jordan Ellis · Federal · 1 of 2 accepted', { exact: true }).click();
+  await tally.getByText('Principal · State (CA) · 1 of 1 accepted', { exact: true }).waitFor();
+  await tally.getByText('No available acceptance evidence', { exact: true }).waitFor();
+  const link = tally.getByRole('link', { name: /Download acknowledgment for Federal acceptance/ });
+  const download = page.waitForEvent('download');
+  await link.click();
+  assert.equal((await download).url(), acknowledgmentUrl);
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await tally.scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+ } finally { await browser.close(); }
+}
+
 export async function reportAppJourney(h,s){
  const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});
  try{
