@@ -11,9 +11,10 @@ export function ResolutionCases({ jobId, actor, run, tick }: { jobId: string; ac
   if (error) return <p role="alert" className="error">{error}</p>;
   if (!view) return null;
   const record = view.case, candidate = view.candidate, organizer = view.organizer;
+  const form = record?.form ?? candidate?.definition.collectionForm;
   return <>
     {(record || candidate) && <section className="panel" id="resolution-case" aria-label="Resolution case">
-      <h2>Resolution case · 433-A collection</h2>
+      <h2>Resolution case · {form} collection</h2>
       <p className="muted">Transcript context unavailable. Collection answers are client supplied. The practitioner chooses the resolution path; this case makes no recommendation and takes no agency action.</p>
       {record ? <>
         <p>Case {record.id} · organizer version {record.definition_version}<br />Question set reviewed by {record.reviewed_by} · {when(record.reviewed_at)}</p>
@@ -29,14 +30,20 @@ export function ResolutionCases({ jobId, actor, run, tick }: { jobId: string; ac
           <a href={`#organizer-${record.organizer_id}`}>Inspect answers, corrections and staff review</a>
         </>}
       </> : <>
-        <p>Review the job’s frozen question set before collecting financial information. This is a firm-authored organizer, not a prepared IRS form.</p>
+        <p>Review the job’s frozen question set before collecting financial information for Form {form}. Use these answers to prepare the form separately.</p>
+        {form === '433-F' && <p><a href="https://www.irs.gov/pub/irs-pdf/f433f.pdf" target="_blank" rel="noreferrer">IRS Form 433-F and instructions</a></p>}
         <h3>{candidate.definition.name} · version {candidate.definition.version}</h3>
-        <ul>{candidate.definition.questions.map((q: Row) => <li key={q.key}>{q.label}{q.required ? ' · required' : ''}{q.when ? ' · conditional' : ''}{q.request ? ` · supporting file: ${q.request}` : ''}</li>)}</ul>
+        <ul>{candidate.definition.questions.map((q: Row) => <li key={q.key}>
+          {q.label}{q.required ? ' · required' : ''}
+          {q.type === 'choice' && ` · choices: ${q.options.join(', ')}`}
+          {q.when && ` · show when “${candidate.definition.questions.find((parent: Row) => parent.key === q.when.question)?.label}” is answered ${q.when.values.join(' or ')}`}
+          {q.request && ` · supporting file: ${q.request}`}
+        </li>)}</ul>
         {view.canCreate ? <form onSubmit={e => { e.preventDefault(); const data = new FormData(e.currentTarget); refresh(() => api(`/jobs/${jobId}/resolution-case`, { organizerId: candidate.id, revision: candidate.revision, version: candidate.definition.version, reviewed: data.get('reviewed') === 'on' }), 'Resolution case created with reviewed questions'); }}>
-          <label><input type="checkbox" name="reviewed" required /> I reviewed this version’s questions for 433-A collection on this job.</label><button>Create resolution case</button>
+          <label><input type="checkbox" name="reviewed" required /> I reviewed this version’s questions for {form} collection on this job.</label><button>Create resolution case</button>
         </form> : <p>A principal or reviewer must review this organizer and create the case.</p>}
       </>}
     </section>}
-    {!view.erased && <OrganizerStaff jobId={jobId} run={refresh} actorRole={actor.role} />}
+    {!view.erased && <OrganizerStaff key={record?.id ?? jobId} jobId={jobId} run={refresh} actorRole={actor.role} />}
   </>;
 }

@@ -28,15 +28,21 @@ export async function resolutionStaffJourney(h, s, phase) {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } }), page = await context.newPage();
     await ready(h, context, page); await page.goto(h.origin + '/app?job=' + s.job.id);
     const panel = page.getByRole('region', { name: 'Resolution case', exact: true });
-    await panel.getByRole('heading', { name: 'Resolution case · 433-A collection', exact: true }).waitFor();
+    const form = s.organizer.definition.collectionForm;
+    await panel.getByRole('heading', { name: `Resolution case · ${form} collection`, exact: true }).waitFor();
     if (phase === 'create') {
-      assert.ok((await panel.innerText()).includes('Business income and expenses'));
-      await capture(page, panel, 'resolution-review-questions', 1440);
-      await panel.getByRole('checkbox').check();
+      await expect(panel).toContainText(form === '433-F' ? 'Recent account or line-of-credit statements' : 'Business income and expenses');
+      if (form === '433-F') {
+        await expect(panel.getByRole('link', { name: 'IRS Form 433-F and instructions' })).toBeVisible();
+        await expect(panel).toContainText('choices: Yes, No');
+      }
+      await capture(page, panel, form === '433-F' ? 'resolution-433-f-review-questions' : 'resolution-review-questions', 1440);
+      await panel.getByRole('checkbox', { name: `I reviewed this version’s questions for ${form} collection on this job.` }).check();
       const response = page.waitForResponse(r => r.url().endsWith('/resolution-case') && r.request().method() === 'POST');
       await panel.getByRole('button', { name: 'Create resolution case', exact: true }).click();
       assert.equal((await response).status(), 200);
       await panel.getByText('No confirmed submission yet.', { exact: false }).waitFor();
+      await expect(page.getByRole('region', { name: s.organizer.definition.name, exact: true }).getByRole('button', { name: 'Send organizer' })).toBeVisible();
     } else {
       await expect(panel).toContainText('3 of 3 required current answers submitted and confirmed');
       await expect(panel).toContainText('Corrected monthly business profit 2400');

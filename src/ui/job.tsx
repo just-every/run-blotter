@@ -107,7 +107,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
     </div></Blotter>
     <Deliverables contacts={detail.contacts} job={job} deliverables={detail.deliverables} run={run} />
     <DocumentCustody jobId={job.id} run={run} tick={tick} />
-    {job.access === 'full' && <ResolutionCases jobId={job.id} run={run} actor={actor} tick={tick} />}
+    {job.access === 'full' && <ResolutionCases key={job.id} jobId={job.id} run={run} actor={actor} tick={tick} />}
     <JobStatus detail={detail} run={run} tick={tick} />
     {job.access === 'full' && <EfileAuthorizations detail={detail} actor={actor} run={run} tick={tick} />}
     <ClientLink detail={detail} run={run} />

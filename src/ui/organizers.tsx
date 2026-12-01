@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { collectionForms } from '../blotter/organizers-definition';
 import { api, readFile, Status, when, type Row, type Run } from './common';
 import { useT } from './i18n';
 
@@ -79,7 +80,7 @@ export function OrganizerTemplateEditor({ templates, run }: { templates: Row[]; 
     <label>Work template<select value={selected} onChange={e => { setSelected(e.target.value); const raw = templates.find(t => t.id === e.target.value)?.organizer, prior = raw ? typeof raw === 'string' ? JSON.parse(raw) : raw : null; setExpected(prior?.version ?? 0); setDefinition(prior ? { ...prior, version: prior.version + 1 } : { name: '', kind: 'tax', version: 1, questions: [blankQuestion()] }); }}><option value="">Choose a template</option>{templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
     {selected && <form onSubmit={e => { e.preventDefault(); run(async () => { const saved = await api(`/templates/${selected}/organizer`, { expectedVersion: expected, organizer: definition }); setExpected(saved.organizer.version); setDefinition({ ...saved.organizer, version: saved.organizer.version + 1 }); }, 'Organizer version published for future jobs'); }}>
       <label>Organizer name<input required maxLength={120} value={definition.name} onChange={e => setDefinition({ ...definition, name: e.target.value })} /></label><label>Spanish organizer name (optional)<input maxLength={120} value={definition.es?.name ?? ''} onChange={e => setDefinition({ ...definition, es: e.target.value ? { name: e.target.value } : undefined })} /></label><label>Kind<select value={definition.kind} onChange={e => setDefinition({ ...definition, kind: e.target.value, collectionForm: undefined })}><option value="tax">Tax</option><option value="bookkeeping">Bookkeeping</option></select></label>
-      {definition.kind === 'tax' && <label>Collection form<select value={definition.collectionForm ?? ''} onChange={e => setDefinition({ ...definition, collectionForm: e.target.value || undefined })}><option value="">General tax organizer</option><option value="433-A">433-A financial collection</option></select></label>}
+      {definition.kind === 'tax' && <label>Collection form<select value={definition.collectionForm ?? ''} onChange={e => setDefinition({ ...definition, collectionForm: e.target.value || undefined })}><option value="">General tax organizer</option>{collectionForms.map(form => <option key={form} value={form}>{form} financial collection</option>)}</select></label>}
       {definition.questions.map((q: Row, n: number) => <fieldset key={n}><legend>Question {n + 1}</legend>
         <label>Key<input required maxLength={40} pattern="[a-z][a-z0-9_-]*" value={q.key} onChange={e => patchQuestion(n, { key: e.target.value })} /></label>
         <label>Question<input required maxLength={200} value={q.label} onChange={e => patchQuestion(n, { label: e.target.value })} /></label>
