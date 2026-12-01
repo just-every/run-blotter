@@ -75,7 +75,8 @@ export async function onboardingJourney(h, fixture) {
       plan: reviewed,
       launch: async schedule => {
         await retained.getByText('Configure selected schedules', { exact: true }).click();
-        const form = retained.locator('form').filter({has:retained.getByRole('button',{name:'Launch selected schedules',exact:true})});
+        const form = retained.locator('form').filter({ has: page.getByRole('button', { name: 'Launch selected schedules', exact: true }) });
+        await form.waitFor();
         assert.equal(await form.locator('fieldset').count(),1);
         assert.match(await form.locator('legend').innerText(), /Monthly bookkeeping with QBO/);
         await form.getByLabel('First period starts', { exact: true }).fill(schedule.firstPeriod);

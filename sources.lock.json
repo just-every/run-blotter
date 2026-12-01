@@ -5988,7 +5988,7 @@
       "executable": false
     },
     "tests/blotter/onboarding-ui.mjs": {
-      "sha256": "92db0fd4e0c58e6e56e8f8dcc198d2c895b9842eda526168e94d7335f0afac27",
+      "sha256": "cf0752317ad4f0099f713ba200738839ae6e1347b18bd6b1db26fbac33140b12",
       "executable": false
     },
     "tests/blotter/organizers-fixture.mjs": {
