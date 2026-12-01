@@ -1,4 +1,5 @@
 import { clientGrantSql } from './access-sql';
+import { planNotificationAuthority } from './invoice-installments';
 // Native membership exists before a person's first sign-in. Delivery preserves
 // that existing recipient authority; the center additionally requires a session.
 const principal = `EXISTS(SELECT 1 FROM oa_operators o WHERE o.email=n.to_email AND o.role='owner' AND o.status='active')`;
@@ -12,7 +13,10 @@ export const notificationJobAuthority = `EXISTS(SELECT 1 FROM b_jobs j WHERE j.i
 const coverageReceipt = `(n.kind='coverage' AND EXISTS(SELECT 1 FROM b_coverage_plans p JOIN json_each(p.lines) l
   WHERE json_extract(l.value,'$.jobId')=n.job_id AND json_extract(l.value,'$.action')='change'
     AND n.to_email IN (p.person_email,json_extract(l.value,'$.to.preparer'),json_extract(l.value,'$.to.reviewer'))))`;
+export const planNoticeInvoice = `SELECT i.id FROM b_invoice_installment_plans p JOIN b_invoices i ON i.id=p.invoice_id
+  WHERE p.id=n.invoice_plan_id AND ${planNotificationAuthority('i', 'n.to_email')}`;
 export const notificationAuthority = `${activeStaff}
+ AND (n.invoice_plan_id IS NULL OR EXISTS(${planNoticeInvoice}))
  AND (n.job_id IS NULL OR EXISTS(SELECT 1 FROM b_jobs aj WHERE aj.id=n.job_id AND ${clientGrantSql('aj.client_id','n.to_email',principal)}))
  AND (n.thread_id IS NULL OR EXISTS(SELECT 1 FROM b_threads at WHERE at.id=n.thread_id AND ${clientGrantSql('at.client_id','n.to_email',principal)}))
  AND (n.job_id IS NULL OR ${notificationJobAuthority} OR ${coverageReceipt})

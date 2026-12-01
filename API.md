@@ -680,8 +680,35 @@ and other contacts' billing records are excluded.
 
 The English and Spanish account page shows the current statement, open invoices,
 recorded payment history and readable invoice PDFs. Reads never change invoices,
-payment records or mandates and never contact a payment provider. Multi-invoice
-payment, method management, auto-pay and installment mandates remain unimplemented.
+payment records or mandates and never contact a payment provider.
+
+### Portal installment plans
+
+Financial staff offer one schedule per open native invoice through
+`POST /api/blotter/invoices/:id/installment-plans`. Supply 2–24
+`installments`, each with a `dueDate` and integer USD `amountCents`. Dates
+must increase and the amounts must total the open invoice balance. The current
+invoice recipient must be an authorized portal billing contact.
+
+The billing response includes `installmentPlans` when visible plans exist. The recipient confirms the
+specific offer at `POST /api/blotter/client/entities/:id/billing/installment-plans/:plan/accept`
+with their current portal session. An accepted plan pauses ordinary invoice
+reminders. Staff record a settled external receipt using `amountCents` and
+`reference` at `POST /api/blotter/invoices/:id/installment-plans/:plan/receipts`.
+Confirmed balance reductions cover the earliest installments first. The
+current invoice owner gets a notice for each unpaid installment after its due
+day in the firm's time zone, while they can read that client's billing records.
+Staff can end the plan with a `reason` at
+`POST /api/blotter/invoices/:id/installment-plans/:plan/withdraw`.
+
+Native archives carry installment schedules, acceptance dates, applied receipts
+and linked notices. Open offers and accepted plans are exported as held history.
+Restoring an archive does not resume plan notices or allow new receipts against
+a held plan.
+
+Plan acceptance only records agreement to the dates and amounts. Multi-invoice
+payment, saved-method management, auto-pay and installment debit mandates
+remain unimplemented.
 
 
 ### Optional engagement-text consent

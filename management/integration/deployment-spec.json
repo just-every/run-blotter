@@ -729,6 +729,12 @@
     },
     {
       "binding": "DB",
+      "name": "0124_invoice_installment_plans.sql",
+      "sha256": "1c5c09a8da5d41cc8766e73739608fbcbd2886fd5d7280cef2168a0a0dda48dc",
+      "sql": "CREATE TABLE b_invoice_installment_plans (\n  id TEXT PRIMARY KEY,\n  invoice_id TEXT NOT NULL REFERENCES b_invoices(id),\n  contact_id TEXT REFERENCES b_client_contacts(id),\n  status TEXT NOT NULL CHECK(status IN ('offered','accepted','withdrawn','held')),\n  total_cents INTEGER NOT NULL CHECK(total_cents > 0),\n  schedule TEXT NOT NULL CHECK(json_valid(schedule)),\n  offered_by TEXT NOT NULL,\n  offered_at TEXT NOT NULL,\n  accepted_at TEXT\n);\nCREATE UNIQUE INDEX b_invoice_installment_current ON b_invoice_installment_plans(invoice_id)\n  WHERE status IN ('offered','accepted');\nALTER TABLE b_notifications ADD COLUMN invoice_plan_id TEXT REFERENCES b_invoice_installment_plans(id);\n"
+    },
+    {
+      "binding": "DB",
       "name": "0124_karbon_work_sources.sql",
       "sha256": "740fbc0fc7c6e8578efe46a9c3432268161002158133d0101f7854a21414c2c6",
       "sql": "-- Source identifiers belong to a native job and follow it through client merges.\n-- The digest stays as a replay fence after client erasure drops the source ID.\nCREATE TABLE b_karbon_work_sources(\n source_digest TEXT PRIMARY KEY,\n source_id TEXT,\n row_digest TEXT,\n review_digest TEXT,\n job_id TEXT NOT NULL UNIQUE REFERENCES b_jobs(id),\n CHECK ((source_id IS NULL AND row_digest IS NULL AND review_digest IS NULL)\n     OR (source_id IS NOT NULL AND row_digest IS NOT NULL AND review_digest IS NOT NULL))\n);\n"

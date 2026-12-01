@@ -1,11 +1,16 @@
-import { day, moneyText, when } from './common';
+import { day, Form, moneyText, when } from './common';
 import { useT } from './i18n';
 import type { Key } from '../i18n/catalog';
 
 type Invoice = { id: string; number: number | string; title: string; issueDate: string; dueDate: string; currency: 'USD'; totalCents: number; creditsAppliedCents: number; writtenOffCents: number; paidCents: number; balanceCents: number };
 type Payment = { id: string; invoiceId: string; invoiceNumber: number | string; currency: 'USD'; kind: null | 'card' | 'us_bank_account'; state: string; amountCents: number; refundedCents: number; netCents: number; lastObservedAt: string | null; historical: boolean };
 type Totals = { invoicedCents: number; creditsAppliedCents: number; writtenOffCents: number; paidCents: number; openCents: number };
-type Billing = { asOf: string; invoices: Invoice[]; payments: Payment[]; totals: Totals; currency: 'USD' };
+type InstallmentPlan = {
+  id: string; invoiceId: string; status: 'offered' | 'accepted' | 'held'; acceptedAt: string | null;
+  totalCents: number; balanceCents: number; canAccept: boolean;
+  installments: { ordinal: number; dueDate: string; amountCents: number; remainingCents: number; missed: boolean }[];
+};
+type Billing = { installmentPlans?: InstallmentPlan[]; asOf: string; invoices: Invoice[]; payments: Payment[]; totals: Totals; currency: 'USD' };
 const numberText = (number: number | string) => /^\d+$/.test(String(number)) ? `INV-${String(number).padStart(6, '0')}` : String(number);
 const states: Record<string, Key> = {
   creating: 'billing.state.creating', pending: 'billing.state.pending', requires_action: 'billing.state.requiresAction', held: 'billing.state.held',
@@ -52,9 +57,8 @@ function PaymentRecord({ payment }: { payment: Payment }) {
   </li>;
 }
 
-/** Client balances and recorded payment observations are read only. */
-export function ClientBilling({ billing, path }: { billing: Billing; path: string }) {
-  const t = useT(), open = billing.invoices.filter(invoice => invoice.balanceCents > 0);
+export function ClientBilling({ billing, path, accept }: { billing: Billing; path: string; accept: (planId: string) => Promise<void> }) {
+  const t = useT(), open = billing.invoices.filter(invoice => invoice.balanceCents > 0), plans = billing.installmentPlans ?? [];
   return <section className="panel stack" aria-labelledby="billing" style={{ minWidth: 0, overflowWrap: 'anywhere', fontSize: '1rem' }}>
     <h2 id="billing">{t('billing.title')}</h2>
     <p className="muted">{t('billing.asOf', { when: when(billing.asOf) })}</p>
@@ -69,6 +73,24 @@ export function ClientBilling({ billing, path }: { billing: Billing; path: strin
       <h3 id="billing-open">{t('billing.openInvoices')}</h3>
       {open.length ? <ul className="list">{open.map(invoice => <InvoiceRecord key={invoice.id} invoice={invoice} path={path} />)}</ul> : <p className="muted">{t('billing.noOpen')}</p>}
     </section>
+    {plans.length > 0 && <section className="stack" aria-labelledby="billing-plans">
+      <h3 id="billing-plans">{t('billing.plans')}</h3>
+      <ul className="list">{plans.map(plan => {
+        const invoice = billing.invoices.find(i => i.id === plan.invoiceId)!;
+        const status = plan.status === 'offered' ? (plan.canAccept ? 'billing.planOffered' : 'billing.planUnavailable')
+          : plan.status === 'held' ? 'billing.planHeld' : plan.balanceCents === 0 ? 'billing.planPaid' : 'billing.planAccepted';
+        return <li key={plan.id} className="stack">
+          <strong>{numberText(invoice.number)} · {invoice.title} · {t(status)}</strong>
+          <Amounts values={plan.acceptedAt ? [['billing.planTotal', plan.totalCents], ['billing.balance', plan.balanceCents]] : [['billing.planTotal', plan.totalCents]]} />
+          <ol>{plan.installments.map(line => <li key={line.ordinal}>{day(line.dueDate)} · {moneyText(line.amountCents, 'USD')}
+            {plan.acceptedAt && ` · ${t('billing.planRemaining', { amount: moneyText(line.remainingCents, 'USD') })}`}
+            {line.missed && <> · <strong>{t('billing.planMissed')}</strong></>}</li>)}</ol>
+          {plan.canAccept && <Form label={t('billing.acceptPlan')} submit={() => accept(plan.id)}>
+            <p>{t('billing.planConsent')}</p>
+          </Form>}
+        </li>;
+      })}</ul>
+    </section>}
     <section className="stack" aria-labelledby="billing-payments">
       <h3 id="billing-payments">{t('billing.paymentHistory')}</h3><p>{t('billing.provenance')}</p>
       {billing.payments.length ? <ul className="list">{billing.payments.map(payment => <PaymentRecord key={payment.id} payment={payment} />)}</ul> : <p className="muted">{t('billing.noPayments')}</p>}

@@ -157,7 +157,8 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     { cls: 'structure', table: 'b_karbon_work_sources', action: 'redact', label: 'Karbon work source IDs (a replay digest stays)', where: `job_id IN ${s.JE} AND source_id IS NOT NULL`, set: 'source_id=NULL,row_digest=NULL,review_digest=NULL' },
     { cls: 'structure', table: 'b_time_suggestions', action: 'delete', label: 'Time suggestions', where: `job_id IN ${s.JE}` },
     { cls: 'structure', table: 'b_plan_items', action: 'delete', label: 'Daily plan items', where: `job_id IN ${s.JE}` },
-    { cls: 'notification', table: 'b_notifications', action: 'redact', label: 'Staff notification text (alerts, not evidence; held jobs too)', where: `job_id IN ${s.JALL}`, set: `summary='${MARK}'` },
+    { cls: 'notification', table: 'b_notifications', action: 'redact', label: 'Staff notification text (alerts, not evidence; held jobs too)', where: `job_id IN ${s.JALL} OR invoice_plan_id IN (
+      SELECT p.id FROM b_invoice_installment_plans p JOIN b_invoices i ON i.id=p.invoice_id WHERE i.client_id=${s.c})`, set: `summary='${MARK}'` },
     { cls: 'derived_ai', table: 'b_recurrence_rules', action: 'redact', label: 'Due-rule notes from onboarding schedules (rule and assignments stay)',
       where: `client_id=${s.c} AND due_note<>'${MARK}' AND id IN (SELECT json_extract(item.value,'$.ruleId') FROM b_onboarding_plans p,json_each(p.plan,'$.scheduleLaunch.receipt.schedules') item WHERE p.client_id=${s.c})`, set: `due_note='${MARK}'` },
     { cls: 'derived_ai', table: 'b_onboarding_plans', action: 'delete', label: 'Onboarding scope reviews, observations and schedule launch receipts', where: `client_id=${s.c}` },
