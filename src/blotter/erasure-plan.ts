@@ -6,13 +6,35 @@ import { invoiceOpenBalances } from './invoices-sources';
 // that execution must present. The same predicates later apply the erasure inside one batch.
 import { CLIENT_CLASSES, unclassified, type ClientClass } from './erasure-registry';
 import { observedCopies } from './erasure-copies';
-import { active, firmToday } from './client-retention';
-import { lit, retained, rowsOf, selectors, steps, suppressionDigest, unheld, type Context, type Held, type Step } from './erasure-scope';
+import { active, firmToday, LOST_PROSPECT, prospectHolds } from './client-retention';
+import { lit, prospectSteps, retained, rowsOf, selectors, steps, suppressionDigest, unheld, type Context, type Held, type Step } from './erasure-scope';
 import { identityOf } from './retained-records';
 import { clocks } from './retention-clock';
 import { digest, insist, now, rows, stmt, type Actor, type Data } from './model';
 
 const count = async (db: D1Database, table: string, where: string) => rowsOf(await stmt(db, `SELECT count(*) n FROM ${table} WHERE ${where}`).first<Data>());
+
+async function registryBlockers(db: D1Database) {
+  const missing = await unclassified(db);
+  return missing.length ? [`Unclassified stores hold or may hold client data: ${missing.join(', ')}. The record class registry fails closed (ERASURE-002).`] : [];
+}
+
+export async function prospectPlan(db: D1Database, prospectId: string) {
+  const prospect = await stmt(db, `SELECT name,stage_since,erased_at,(${LOST_PROSPECT}) eligible FROM b_prospects WHERE id=?`, prospectId).first<Data>();
+  insist(prospect, 'Prospect not found', 404);
+  const at = now(), list = prospectSteps(prospectId, at);
+  const holds = await prospectHolds(db, prospectId), blockers = await registryBlockers(db);
+  if (!prospect.eligible) blockers.push(prospect.erased_at ? 'This prospect was already erased' : 'Only a lost, unconverted prospect can be erased');
+  if (holds.length) blockers.push('Legal holds must be released before this prospect can be erased');
+
+  const counts = await Promise.all(list.map(async ({ table, action, label, where }) => ({ table, action, label, count: await count(db, table, where) })));
+  const subject = { id: prospectId, name: prospect.name };
+  const planHash = await digest(JSON.stringify({ subject, stageSince: prospect.stage_since, counts, holds, blockers }));
+  return { at, prospect, list, counts, preview: {
+    prospect: subject, eligible: !blockers.length, blockers, holds, planHash,
+    erase: counts.filter(step => step.count > 0),
+  } };
+}
 
 /** Audit values that name this client or its contacts, never staff addresses. */
 async function auditedValues(db: D1Database, clientId: string) {
@@ -82,9 +104,7 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   const auditRows = rowsOf(await stmt(db, `SELECT count(*) n FROM b_audit WHERE object_id=${s.c} OR object_id IN ${s.JALL} OR object_id IN ${s.K} OR object_id IN (SELECT id FROM b_files WHERE job_id IN ${s.JALL})`).first<Data>());
   const copies = await rows(db, 'SELECT id,kind,system,holder,note,recorded_by,closed_at FROM b_external_copies WHERE client_id=? ORDER BY recorded_at,id', clientId);
   const observed = await observedCopies(db, clientId);
-  const blockers: string[] = [];
-  const missing = await unclassified(db);
-  if (missing.length) blockers.push(`Unclassified stores hold or may hold client data: ${missing.join(', ')}. The record class registry fails closed (ERASURE-002).`);
+  const blockers = await registryBlockers(db);
   if (client.erased_at) blockers.push('This client was already erased');
   if (client.lifecycle !== 'archived') blockers.push('Archive the client before requesting erasure');
   blockers.push(...await openWork(db, clientId));

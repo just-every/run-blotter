@@ -6,7 +6,7 @@ import { CLIENT_CLASSES, type ClientClass } from './erasure-registry';
 import { lit } from './erasure-scope';
 import { firmSettings } from './firm';
 import { clocks, localDate, periods, type Clocked } from './retention-clock';
-import { atomic, audit, date, human, id, insist, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, guard, human, id, insist, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
 
 const COPY_KINDS = ['document', 'provider', 'buyer'] as const;
 const SCOPES = ['client', 'job', 'file', 'engagement', 'export','signature', 'class'] as const;
@@ -15,6 +15,12 @@ export const SUBJECTS = ['client', 'contact', 'prospect'] as const;
 /** Today in the firm's time zone, the calendar every clock and mark is read in. */
 export const firmToday = async (db: D1Database) => localDate(now(), (await firmSettings(db)).timeZone);
 export const active = (today: string) => `released_at IS NULL AND (kind='hold' OR until>=${lit(today)})`;
+export const LOST_PROSPECT = "stage_id='ps-lost' AND client_id IS NULL AND onboarding_job_id IS NULL AND erased_at IS NULL";
+export const prospectHoldSql = `kind='hold' AND released_at IS NULL AND
+  ((scope='prospect' AND target_id=?) OR (scope='class' AND client_id IS NULL AND class='prospect'))`;
+export const directProspectHoldSql = "scope='prospect' AND target_id=? AND released_at IS NULL";
+export const prospectHolds = (db: D1Database, prospectId: string) =>
+  rows(db, `SELECT id,scope,target_id,class,kind,owner,review_date,reason,placed_by FROM b_retention_marks WHERE ${prospectHoldSql} ORDER BY placed_at,id`, prospectId);
 
 async function clientRow(db: D1Database, clientId: string) {
   const c = await stmt(db, 'SELECT id,name,lifecycle,erased_at FROM b_clients WHERE id=?', clientId).first<Data>();
@@ -76,8 +82,27 @@ export async function retentionState(db: D1Database, actor: Actor, clientId: str
 export async function firmHolds(db: D1Database, actor: Actor) {
   human(actor); need(actor, 'owner');
   const today = await firmToday(db);
-  return { today, holds: (await rows(db, `SELECT m.id,m.client_id,c.name client_name,m.scope,m.target_id,m.class,m.owner,m.review_date,m.reason,m.placed_by,m.placed_at FROM b_retention_marks m LEFT JOIN b_clients c ON c.id=m.client_id WHERE m.kind='hold' AND m.released_at IS NULL ORDER BY m.review_date,m.id`))
+  return { today, holds: (await rows(db, `SELECT m.id,m.client_id,coalesce(c.name,p.name) client_name,m.scope,m.target_id,m.class,m.owner,m.review_date,m.reason,m.placed_by,m.placed_at
+    FROM b_retention_marks m LEFT JOIN b_clients c ON c.id=m.client_id LEFT JOIN b_prospects p ON m.scope='prospect' AND p.id=m.target_id
+    WHERE m.kind='hold' AND m.released_at IS NULL ORDER BY m.review_date,m.id`))
     .map(m => ({ ...m, reviewDue: m.review_date <= today })) };
+}
+
+export async function holdProspect(db: D1Database, actor: Actor, prospectId: string, body: Data) {
+  human(actor); need(actor, 'owner');
+  const prospect = await stmt(db, `SELECT (${LOST_PROSPECT}) eligible FROM b_prospects WHERE id=?`, prospectId).first<Data>();
+  insist(prospect, 'Prospect not found', 404);
+  insist(prospect.eligible, 'Choose a lost, unconverted prospect', 409);
+  const owner = await holdOwner(db, actor, body.owner);
+  const reviewDate = date(body.reviewDate, 'Review date');
+  insist(reviewDate > await firmToday(db), 'Choose a review date after today');
+  const reason = text(body.reason, 'Reason', 1000), markId = id();
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND ${LOST_PROSPECT})`, prospectId);
+  await atomic(db, actor, [check,
+    stmt(db, `INSERT INTO b_retention_marks(id,scope,target_id,kind,owner,review_date,reason,placed_by,placed_at)
+      VALUES(?,'prospect',?,'hold',?,?,?,?,?)`, markId, prospectId, owner, reviewDate, reason, actor.email, now()),
+    audit(db, actor, 'retention.held', prospectId, `prospect hold ${markId}; owner ${owner}; review ${reviewDate}`), release]);
+  return { id: markId, scope: 'prospect', targetId: prospectId, kind: 'hold', owner, reviewDate };
 }
 
 /** Hold a client, a job, a file, a record or a record class (for this client or the whole firm); or retain a client, job or record to a later date. */
@@ -126,9 +151,10 @@ export async function releaseMark(db: D1Database, actor: Actor, markId: string, 
   insist(mark, 'Retention mark not found', 404);
   insist(!mark.released_at, 'This mark was already released', 409);
   const reason = text(body.reason, 'Release reason', 1000);
-  await atomic(db, actor, [
+  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_retention_marks WHERE id=? AND released_at IS NULL)', markId);
+  await atomic(db, actor, [check,
     stmt(db, 'UPDATE b_retention_marks SET released_by=?,released_at=?,release_reason=? WHERE id=? AND released_at IS NULL', actor.email, now(), reason, markId),
-    audit(db, actor, 'retention.released', mark.client_id ?? 'firm', `${mark.scope} ${mark.target_id ?? mark.class ?? ''}: ${reason}`)]);
+    audit(db, actor, 'retention.released', mark.client_id ?? (mark.scope === 'prospect' ? mark.target_id : 'firm'), `${mark.scope} ${mark.target_id ?? mark.class ?? ''}: ${reason}`), release]);
   return { id: markId, released: true };
 }
 

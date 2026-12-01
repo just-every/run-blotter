@@ -2,7 +2,7 @@ import { agentCustodyHeld } from './agent-door/custody.ts';
 // Whole-practice archive and restore on Base portability, and file erasure that
 // fences older archives. Adapted from just-every/run-satchel src/satchel/archive.ts (MIT).
 import { ensureLegacyContacts } from './client-contacts';
-import { refuseHeld } from './client-retention';
+import { prospectHolds, prospectHoldSql, refuseHeld } from './client-retention';
 import { requireAcknowledgement, withReport } from './erasure-restore';
 import { createPortability, readArchive } from '@runeditrun/rer/modules/portability';
 import policy from './archive-policy.mjs';
@@ -67,6 +67,7 @@ export async function eraseFile(db: D1Database, actor: Actor, fileId: string, bo
   const intake = await stmt(db, 'SELECT * FROM b_prospect_files WHERE id=?', fileId).first<Data>();
   const regular = await stmt(db, 'SELECT * FROM b_files WHERE id=?', intake?.job_file_id ?? fileId).first<Data>();
   const file = regular ?? intake;
+  let unconvertedProspect: string | null = null;
   insist(file, 'File not found', 404);
   if (regular) await job(db, actor, file.job_id);
   insist(!file.erased_at, 'This file was already erased', 409);
@@ -75,6 +76,11 @@ export async function eraseFile(db: D1Database, actor: Actor, fileId: string, bo
   else {
     const owner = await stmt(db, 'SELECT client_id FROM b_prospects WHERE id=?', intake!.prospect_id).first<Data>();
     if (owner?.client_id) await refuseHeld(db, { clientIds: [String(owner.client_id)], cls: 'prospect' }, 'Erasing this intake file');
+    else {
+      unconvertedProspect = String(intake!.prospect_id);
+      const holds = await prospectHolds(db, unconvertedProspect);
+      insist(!holds.length, `Erasing this intake file is refused: legal hold (${holds.map(h => `${h.reason}; owner ${h.owner}`).join('; ')}). Release the hold first.`, 409);
+    }
   }
   if (regular && await stmt(db, 'SELECT 1 FROM b_efile_authorizations WHERE file_id=? AND erased_at IS NULL', file.id).first())
     await refuseHeld(db, { clientIds: [String((await stmt(db, 'SELECT client_id FROM b_jobs WHERE id=?', file.job_id).first<Data>())?.client_id)], jobId: file.job_id, fileId: file.id, cls: 'efile_auth' }, 'Erasing this unsigned 8879 original');
@@ -82,7 +88,12 @@ export async function eraseFile(db: D1Database, actor: Actor, fileId: string, bo
   insist(!heldDrafts.length, `Erasing this file is refused: derived AI evidence is inside ERASURE-002 ${heldDrafts.map(m => `hold ${String(m.id).slice(0,8)} (${m.reason}; owner ${m.owner})`).join('; ')}. Release the hold first.`, 409);
   insist(body.confirm === file.name, 'Type the file name to confirm erasing its bytes');
   const reason = text(body.reason, 'Erasure reason', 1000), service = await createPortability({ db, policy });
-  const [unheld, release] = guard(db, `NOT EXISTS(${heldSourceDrafts})`, file.id);
+  const intakeCheck = `EXISTS(SELECT 1 FROM b_prospect_files f JOIN b_prospects p ON p.id=f.prospect_id
+    WHERE f.id=? AND f.job_file_id IS NULL AND f.erased_at IS NULL AND p.client_id IS NULL AND p.erased_at IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM b_retention_marks WHERE ${prospectHoldSql})`;
+  const [unheld, release] = unconvertedProspect
+    ? guard(db, `NOT EXISTS(${heldSourceDrafts}) AND ${intakeCheck}`, file.id, file.id, unconvertedProspect)
+    : guard(db, `NOT EXISTS(${heldSourceDrafts})`, file.id);
   await atomic(db, actor, [
     unheld,
     regular ? stmt(db, 'UPDATE b_files SET content_base64=NULL,erased_at=?,erased_by=?,erase_reason=? WHERE id=? AND erased_at IS NULL', now(), actor.email, reason, file.id)

@@ -14,14 +14,19 @@ export async function api(path: string, body?: unknown) {
   }
   return result;
 }
+export async function confirmSensitiveAccess(action: string) {
+  const entered = window.prompt(`Confirm ${action} with a code from your authenticator app, or one unused recovery code. The confirmation lasts five minutes in this session.`)?.trim();
+  if (!entered) return false;
+  await api('/access/step-up', /^\d{3}\s?\d{3}$/.test(entered) ? { code: entered } : { recoveryCode: entered });
+  return true;
+}
+
 /** Exports need a fresh second-factor confirmation: ask once for a code, confirm it, then repeat the same download. */
 export async function download(href: string, filename?: string) {
   const get = () => fetch(href, { credentials: 'same-origin' });
   let response = await get();
   if (response.status === 403 && ((await response.clone().json().catch(() => ({}))) as Row).mfa === 'step-up') {
-    const entered = window.prompt('Confirm this export with a code from your authenticator app, or one unused recovery code. The confirmation lasts five minutes in this session.')?.trim();
-    if (!entered) return;
-    await api('/access/step-up', /^\d{3}\s?\d{3}$/.test(entered) ? { code: entered } : { recoveryCode: entered });
+    if (!await confirmSensitiveAccess('this export')) return;
     response = await get();
   }
   if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as Row).error ?? 'The download could not be completed');

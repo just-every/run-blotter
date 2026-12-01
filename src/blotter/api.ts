@@ -94,8 +94,8 @@ import { recordRevenueAccounting, revenueAccountingState } from './revenue-accou
 import { revenueState } from './revenue-map';
 import { importAction, importState } from './imports';
 import { backup, eraseFile, restore } from './archive';
-import { eraseClient, erasureJournal, erasurePreview, erasureReceipt } from './client-erasure';
-import { closeCopy, firmHolds, placeMark, recordCopy, recordRequest, releaseMark, retentionState } from './client-retention';
+import { eraseClient, eraseProspect, erasureJournal, erasurePreview, erasureReceipt, prospectErasurePreview } from './client-erasure';
+import { closeCopy, firmHolds, holdProspect, placeMark, recordCopy, recordRequest, releaseMark, retentionState } from './client-retention';
 import { confirmExpiry, readyToErase } from './erasure-expiry';
 import { downloadEngagement, engagements, recordEngagement } from './engagements';
 import { retainedRecords } from './retained-records';
@@ -396,6 +396,9 @@ api.get(`${P}/prospects/:id/files/:file`, as((a, c) => intakeFile(db(c), a, para
 api.post(`${P}/prospects`, as(async (a, c) => addProspect(db(c), a, await body(c))));
 api.post(`${P}/prospects/:id/stage`, as(async (a, c) => moveProspect(db(c), a, param(c), await body(c))));
 api.post(`${P}/prospects/:id/win`, as(async (a, c) => winProspect(db(c), a, param(c), await body(c))));
+api.get(`${P}/prospects/:id/erasure/preview`, as((a, c) => prospectErasurePreview(db(c), a, param(c))));
+api.post(`${P}/prospects/:id/erasure`, as(async (a, c) => eraseProspect(db(c), a, param(c), await body(c))));
+api.post(`${P}/prospects/:id/retention`, as(async (a, c) => holdProspect(db(c), a, param(c), await body(c))));
 api.get(`${P}/search`, as((a, c) => search(db(c), a, c.req.query())));
 api.post(`${P}/capacity/forecast`, as(async (a, c) => forecast(db(c), a, await body(c))));
 api.get(`${P}/capacity/scenarios`, as((a, c) => scenarios(db(c), a)));

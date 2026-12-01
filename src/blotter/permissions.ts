@@ -94,10 +94,11 @@ export async function saveSensitiveAccess(db:D1Database,actor:Actor,fileKey:stri
   await requireClient(db,actor,file.client_id);await requireDocument(db,actor,fileKey);
   const classification=text(body.classification,'Classification',100),reason=text(body.reason,'Reason',1000),members=await activeMembers(db,body.emails);
   for(const address of members) insist(await canAccessClient(db,address,file.client_id),'Every document reader must also hold the client grant',409);
-  await atomic(db,actor,delegated(db,actor,'manage_access',[stmt(db,'INSERT INTO b_sensitive_documents(file_key,classification,reason,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(file_key) DO UPDATE SET classification=excluded.classification,reason=excluded.reason,updated_by=excluded.updated_by,updated_at=excluded.updated_at',fileKey,classification,reason,actor.email,now()),
+  const [live,done]=guard(db,'EXISTS(SELECT 1 FROM b_document_sources WHERE file_key=? AND content_base64 IS NOT NULL)',fileKey);
+  await atomic(db,actor,delegated(db,actor,'manage_access',[live,stmt(db,'INSERT INTO b_sensitive_documents(file_key,classification,reason,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(file_key) DO UPDATE SET classification=excluded.classification,reason=excluded.reason,updated_by=excluded.updated_by,updated_at=excluded.updated_at',fileKey,classification,reason,actor.email,now()),
     stmt(db,'DELETE FROM b_sensitive_grants WHERE file_key=?',fileKey),...members.map(address=>stmt(db,'INSERT INTO b_sensitive_grants(file_key,email) VALUES(?,?)',fileKey,address)),
     stmt(db,"UPDATE b_document_access SET visibility='internal',revision=? WHERE file_key=?",id(),fileKey),stmt(db,'DELETE FROM b_document_grants WHERE file_key=?',fileKey),
-    stmt(db,'UPDATE b_document_shares SET revoked_at=? WHERE file_key=? AND revoked_at IS NULL',now(),fileKey),stmt(db,'INSERT OR IGNORE INTO b_access_members(email) SELECT email FROM b_members WHERE active=1'),revision(db),audit(db,actor,'access.document_restricted',fileKey,JSON.stringify({classification,members,reason}))]));
+    stmt(db,'UPDATE b_document_shares SET revoked_at=? WHERE file_key=? AND revoked_at IS NULL',now(),fileKey),stmt(db,'INSERT OR IGNORE INTO b_access_members(email) SELECT email FROM b_members WHERE active=1'),revision(db),audit(db,actor,'access.document_restricted',fileKey,JSON.stringify({classification,members,reason})),done]));
   return {fileKey,classification};
 }
 /** Only the principal grants delegated permissions; each grant or revocation is audited and bumps the access revision. */

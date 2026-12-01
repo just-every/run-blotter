@@ -4,15 +4,25 @@ import { noInvoiceOpenBalanceSql } from './invoices-sources';
 // record the receipt (counts, no values); fence every older archive through native portability.
 import { createPortability } from '@runeditrun/rer/modules/portability';
 import policy from './archive-policy.mjs';
-import { carrySql, digestsOf, fingerprintSql, plan } from './erasure-plan';
+import { LOST_PROSPECT, prospectHoldSql } from './client-retention';
+import { carrySql, digestsOf, fingerprintSql, plan, prospectPlan } from './erasure-plan';
 import { sealIdentity, identityOf } from './retained-records';
-import { steps } from './erasure-scope';
+import { steps, type Step } from './erasure-scope';
 import type { VaultSite } from './vault';
 import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 /** Triggers that forbid rewriting history; suspended only inside one approved erasure batch and recreated verbatim. */
 export const GUARDS = ['b_deliverable_versions_immutable', 'b_expenses_immutable', 'b_marketing_consents_update', 'b_notice_events_immutable', 'b_notices_closed',
   'b_portal_items_closed', 'b_thread_messages_immutable', 'b_threads_resolved', 'b_time_immutable', 'b_clients_merged', 'b_client_merges_history'];
+
+function applySteps(db: D1Database, erasureId: string, list: Step[]) {
+  return list.flatMap((step, n) => {
+    const record = stmt(db, `INSERT INTO b_client_erasure_steps(erasure_id,ordinal,table_name,action,label,count)
+      SELECT ?,?,?,?,?,count(*) FROM ${step.table} WHERE ${step.where}`, erasureId, n, step.table, step.action, step.label);
+    if (step.action === 'cascade') return [record];
+    return [record, stmt(db, step.action === 'delete' ? `DELETE FROM ${step.table} WHERE ${step.where}` : `UPDATE ${step.table} SET ${step.set} WHERE ${step.where}`)];
+  });
+}
 
 export async function erasurePreview(db: D1Database, actor: Actor, clientId: string) {
   human(actor); need(actor, 'owner');
@@ -42,10 +52,7 @@ export async function eraseClient(db: D1Database, actor: Actor, site: VaultSite,
   for (const [d, why] of digests) batch.push(stmt(db, 'INSERT INTO b_erased_suppressions(digest,reason,erasure_id,at) VALUES(?,?,?,?) ON CONFLICT(digest) DO UPDATE SET reason=excluded.reason,erasure_id=excluded.erasure_id,at=excluded.at WHERE excluded.at>b_erased_suppressions.at', d, why, erasureId, x.at));
   // The legal name, taxpayer identifier and address a retained record needs stay sealed, never in plain rows.
   if (p.remainder) batch.push(stmt(db, 'INSERT INTO b_retained_identity(client_id,sealed,erasure_id,at) VALUES(?,?,?,?)', clientId, await sealIdentity(db, site, clientId, await identityOf(db, p.client)), erasureId, x.at));
-  for (const [n, step] of list.entries()) {
-    batch.push(stmt(db, `INSERT INTO b_client_erasure_steps(erasure_id,ordinal,table_name,action,label,count) SELECT ?,?,?,?,?,count(*) FROM ${step.table} WHERE ${step.where}`, erasureId, n, step.table, step.action, step.label));
-    if (step.action !== 'cascade') batch.push(stmt(db, step.action === 'delete' ? `DELETE FROM ${step.table} WHERE ${step.where}` : `UPDATE ${step.table} SET ${step.set} WHERE ${step.where}`));
-  }
+  batch.push(...applySteps(db, erasureId, list));
   if (body.requestId) batch.push(stmt(db, 'UPDATE b_deletion_requests SET erasure_id=? WHERE id=?', erasureId, body.requestId));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(),
     audit(db, actor, 'client.erased', clientId, `${clientId.slice(0, 8)}; ${reason}`), release);
@@ -61,7 +68,34 @@ export async function eraseClient(db: D1Database, actor: Actor, site: VaultSite,
   return erasureReceipt(db, actor, erasureId);
 }
 
-const receiptOf = async (db: D1Database, r: Data) => ({ id: r.id, clientRef: r.client_ref, clientId: r.client_id, subjectKind: r.subject_kind, reason: r.reason, approvedBy: r.approved_by, approvedAt: r.approved_at, planHash: r.plan_hash, journalEpoch: r.journal_epoch,
+export async function prospectErasurePreview(db: D1Database, actor: Actor, prospectId: string) {
+  human(actor); need(actor, 'owner');
+  return (await prospectPlan(db, prospectId)).preview;
+}
+
+export async function eraseProspect(db: D1Database, actor: Actor, prospectId: string, body: Data) {
+  human(actor); need(actor, 'owner');
+  const { at, prospect, list, counts, preview } = await prospectPlan(db, prospectId);
+  insist(preview.eligible, preview.blockers[0], 409);
+  insist(body.planHash === preview.planHash, 'The preview changed. Review the new preview and approve again.', 409);
+  insist(body.confirm === prospect.name, 'Type the prospect name to confirm erasing it');
+  const reason = text(body.reason, 'Erasure reason', 1000), erasureId = id();
+  const service = await createPortability({ db, policy });
+  const countChecks = list.map(({ table, where }, n) => `(SELECT count(*) FROM ${table} WHERE ${where})=${counts[n].count}`);
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND stage_since=? AND ${LOST_PROSPECT})
+    AND NOT EXISTS(SELECT 1 FROM b_retention_marks WHERE ${prospectHoldSql})
+    AND NOT EXISTS(SELECT 1 FROM b_agent_door_custody WHERE retained=1) AND ${countChecks.join(' AND ')}`,
+    prospectId, prospect.stage_since, prospectId);
+  await atomic(db, actor, [check, ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(),
+    stmt(db, `INSERT INTO b_client_erasures(id,client_ref,subject_kind,subject_id,reason,plan_hash,requested_by,approved_by,approved_at,counts,retained,journal_epoch)
+      SELECT ?,?,'prospect',?,?,?,?,?,?,'{}','[]',epoch FROM rer_portability_state WHERE id=1`,
+      erasureId, prospectId.slice(0, 8), prospectId, reason, preview.planHash, actor.email, actor.email, at),
+    ...applySteps(db, erasureId, list),
+    audit(db, actor, 'prospect.erased', prospectId, `Erasure receipt ${erasureId}`), release]);
+  return erasureReceipt(db, actor, erasureId);
+}
+
+const receiptOf = async (db: D1Database, r: Data) => ({ id: r.id, clientRef: r.client_ref, clientId: r.client_id, subjectKind: r.subject_kind, subjectId: r.subject_id, reason: r.reason, approvedBy: r.approved_by, approvedAt: r.approved_at, planHash: r.plan_hash, journalEpoch: r.journal_epoch,
   steps: (await rows(db, 'SELECT table_name "table",action,label,count FROM b_client_erasure_steps WHERE erasure_id=? ORDER BY ordinal', r.id)).filter(x => x.count > 0), ...JSON.parse(r.counts), retained: JSON.parse(r.retained) });
 
 export async function erasureReceipt(db: D1Database, actor: Actor, erasureId: string) {

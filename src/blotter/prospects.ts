@@ -1,4 +1,5 @@
 import { contactInsert, contactValues, legacyContactValues } from './client-contacts';
+import { directProspectHoldSql } from './client-retention';
 import { firmCurrency } from './firm';
 // Prospects and the onboarding pipeline (CRM-005, first slice). The principal
 // and reviewers track prospects through the firm's ordered stages with lead
@@ -72,16 +73,19 @@ export async function addProspect(db: D1Database, actor: Actor, body: Data) {
 export async function moveProspect(db: D1Database, actor: Actor, prospectId: string, body: Data) {
   human(actor); lead(actor);
   const p = await prospectRow(db, prospectId);
+  insist(!p.erased_at, 'This prospect was already erased', 409);
   insist(p.stage_kind !== 'won', 'A won prospect is a client now', 409);
   const wanted = text(body.stageId, 'Stage'), stage = (await stages(db)).find(s => s.id === wanted);
   insist(stage, 'Stage not found', 404);
   insist(stage.kind !== 'won', 'Use Win to convert the prospect into a client', 409);
   insist(stage.id !== p.stage_id, `Already in ${stage.name}`, 409);
+  insist(!await stmt(db, `SELECT 1 FROM b_retention_marks WHERE ${directProspectHoldSql}`, p.id).first(), 'Release the prospect hold before reopening it', 409);
   const reason = stage.kind === 'lost' ? text(body.reason, 'Why it was lost', 500) : null, at = now();
-  await atomic(db, actor, [
-
-    stmt(db, 'UPDATE b_prospects SET stage_id=?,stage_since=?,lost_reason=? WHERE id=? AND stage_id=?', stage.id, at, reason, p.id, p.stage_id),
-    event(db, p.id, p.stage_id, stage.id, reason ?? optional(body.note, 'Note', 500), actor.email, at), audit(db, actor, 'prospect.moved', p.id, `${p.stage} → ${stage.name}${reason ? `: ${reason}` : ''}`)]);
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND stage_id=? AND stage_since=? AND erased_at IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM b_retention_marks WHERE ${directProspectHoldSql})`, p.id, p.stage_id, p.stage_since, p.id);
+  await atomic(db, actor, [check,
+    stmt(db, 'UPDATE b_prospects SET stage_id=?,stage_since=?,lost_reason=? WHERE id=?', stage.id, at, reason, p.id),
+    event(db, p.id, p.stage_id, stage.id, reason ?? optional(body.note, 'Note', 500), actor.email, at), audit(db, actor, 'prospect.moved', p.id, `${p.stage} → ${stage.name}${reason ? `: ${reason}` : ''}`), release]);
   return prospectRow(db, p.id);
 }
 
@@ -92,6 +96,7 @@ export async function moveProspect(db: D1Database, actor: Actor, prospectId: str
 export async function winProspect(db: D1Database, actor: Actor, prospectId: string, body: Data) {
   human(actor); lead(actor);
   const p = await prospectRow(db, prospectId);
+  insist(!p.erased_at, 'This prospect was already erased', 409);
   if (p.client_id) return { repeated: true, clientId: p.client_id, jobId: p.onboarding_job_id, prospect: p };
   insist(p.stage_kind === 'open', 'Reopen a lost prospect before winning it', 409);
   const template = await stmt(db, 'SELECT * FROM b_templates WHERE id=?', text(body.templateId, 'Onboarding template')).first<Data>();
@@ -113,7 +118,7 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
   const optedIn = JSON.parse(p.answers ?? '{}').marketing as Data | undefined;
   // An address that withdrew before a client erasure gets no carried grant.
   const optIn = optedIn && p.contact_email && !await erasedAddress(db, String(p.contact_email).toLowerCase(), String(optedIn.at)) ? optedIn : undefined;
-  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND client_id IS NULL AND stage_id=?)', p.id, p.stage_id);
+  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND client_id IS NULL AND stage_id=? AND stage_since=? AND erased_at IS NULL)', p.id, p.stage_id, p.stage_since);
   await atomic(db, actor, [check,
     stmt(db, "INSERT INTO b_clients(id,name,abn,contact_name,contact_email,source,revision,created_at,fields,tags) VALUES(?,?,'',?,?,'native',?,?,?,'[]')", clientId, p.name, p.contact_name, p.contact_email, id(), at, JSON.stringify(fields)),
     stmt(db, 'UPDATE b_clients SET services=? WHERE id=?', p.services,clientId),
@@ -134,7 +139,9 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
 /** Prospects with their stage age, the stages, and the pipeline report as of today (UTC days, rounded down). */
 export async function pipeline(db: D1Database, actor: Actor) {
   lead(actor);
-  const [all, prospects, uploads] = await Promise.all([stages(db), rows(db, 'SELECT * FROM b_prospects ORDER BY stage_since'), prospectUploads(db)]);
+  const [all, prospects, uploads] = await Promise.all([stages(db), rows(db, `SELECT p.*, CASE WHEN ?='owner' AND p.erased_at IS NOT NULL THEN (
+    SELECT r.id FROM b_client_erasures r WHERE r.subject_kind='prospect' AND r.subject_id=p.id AND r.client_id IS NULL)
+    END erasure_receipt_id FROM b_prospects p ORDER BY p.stage_since`, actor.role), prospectUploads(db)]);
   const order = new Map(all.map((s, n) => [s.id, n])), today = now();
   const list: Data[] = prospects.map(p => { const s = all.find(x => x.id === p.stage_id)!; return { ...p, stage: s.name, stage_kind: s.kind, services: JSON.parse(p.services), contacts: JSON.parse(p.contacts), answers: JSON.parse(p.answers), files: uploads.filter(f => f.prospect_id === p.id), stageAgeDays: days(p.stage_since, today) } as Data; })
     .sort((a, b) => order.get(a.stage_id)! - order.get(b.stage_id)!);

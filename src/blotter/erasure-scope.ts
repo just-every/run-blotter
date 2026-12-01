@@ -19,6 +19,29 @@ export type Held = { client: boolean; classes: string[]; jobs: string[]; files: 
 export type Context = { client: string; today: string; at: string; who: string; reason: string; label: string; held: Held };
 
 const MARK = '[erased]';
+
+/** Scope all payloads to one unconverted prospect. Keep the lost stage and attributed history. */
+export function prospectSteps(prospectId: string, at: string): Step[] {
+  const p = lit(prospectId), files = `(SELECT id FROM b_prospect_files WHERE prospect_id=${p})`;
+  const fileKeys = `(SELECT 'intake:'||id FROM b_prospect_files WHERE prospect_id=${p})`;
+  return [
+    { cls: 'audit', table: 'b_audit', action: 'redact', label: 'Audit details (attribution kept)',
+      where: `(object_id=${p} OR object_id IN ${files} OR object_id IN ${fileKeys}) AND detail<>${lit(MARK)}`, set: `detail=${lit(MARK)}` },
+    { cls: 'prospect', table: 'b_retention_marks', action: 'redact', label: 'Released prospect hold notes (attribution kept)',
+      where: `scope='prospect' AND target_id=${p} AND released_at IS NOT NULL`, set: `reason=${lit(MARK)},release_reason=${lit(MARK)}` },
+    { cls: 'prospect', table: 'b_prospect_events', action: 'redact', label: 'Pipeline notes',
+      where: `prospect_id=${p} AND note<>''`, set: "note=''" },
+    { cls: 'link', table: 'b_document_shares', action: 'delete', label: 'Document share links', where: `file_key IN ${fileKeys}` },
+    { cls: 'link', table: 'b_document_grants', action: 'delete', label: 'Document grants', where: `file_key IN ${fileKeys}` },
+    { cls: 'link', table: 'b_document_access', action: 'delete', label: 'Document access entries', where: `file_key IN ${fileKeys}` },
+    { cls: 'link', table: 'b_sensitive_documents', action: 'delete', label: 'Document classifications and their grants', where: `file_key IN ${fileKeys}` },
+    { cls: 'prospect', table: 'b_prospect_files', action: 'delete', label: 'Intake uploads (files and metadata)', where: `prospect_id=${p}` },
+    { cls: 'prospect', table: 'b_prospects', action: 'redact', label: 'Prospect identity, contacts, answers and consent',
+      where: `id=${p} AND erased_at IS NULL`,
+      set: `name='Erased prospect',contact_name='',contact_email='',contacts='[]',answers='{}',lost_reason=NULL,
+        services='[]',source='Erased prospect',fee_cents=0,erased_at=${lit(at)}` },
+  ];
+}
 const list = (ids: string[]) => ids.length ? `(${ids.map(lit).join(',')})` : "('')";
 /** Every selector below is a SQL fragment over literals the server itself produced. */
 export function selectors(x: Context) {
