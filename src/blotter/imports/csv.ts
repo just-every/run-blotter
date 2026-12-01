@@ -1,5 +1,6 @@
 // RFC 4180 reader from just-every/run-satchel src/satchel/imports/csv.ts (MIT).
 import { insist } from '../model';
+import { SEGMENT_CSV_FORMAT } from '../csv';
 
 /** RFC 4180 fields, including quoted newlines and escaped quotes. */
 export function parseCsv(raw: string) {
@@ -42,6 +43,23 @@ export function parseCsv(raw: string) {
     rows: lines.map(({ cells, line }) => {
       insist(cells.length === headers.length, `CSV line ${line} has ${cells.length} columns; the header has ${headers.length}`);
       return { line, value: Object.fromEntries(headers.map((header, i) => [header, cells[i]])) };
+    }),
+  };
+}
+
+/** Keep raw source rows for the journal and decode only marked segment data for mapping. */
+export function clientCsv(raw: string) {
+  const { headers, rows } = parseCsv(raw);
+  const segment = headers.includes(SEGMENT_CSV_FORMAT);
+  return {
+    headers: headers.filter(header => header !== SEGMENT_CSV_FORMAT),
+    rows: rows.map(({ line, value }) => {
+      if (segment) insist(value[SEGMENT_CSV_FORMAT] === '1', `CSV line ${line}: invalid Blotter segment format marker`);
+      const decoded = segment
+        ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== SEGMENT_CSV_FORMAT)
+          .map(([key, cell]) => [key, cell.startsWith("'") ? cell.slice(1) : cell]))
+        : value;
+      return { line, value, decoded };
     }),
   };
 }

@@ -32,7 +32,7 @@ export async function exportAccessLog(db: D1Database, actor: Actor, query: Data)
   const header = ['event_id','occurred_at_utc','actor','action','resource_id','channel','identity','range_start_utc','range_end_exclusive_utc','recorded_coverage'];
   const body = (result[1].results as Data[]).map(row => [row.id,new Date(row.at).toISOString(),row.actor,row.action,row.object_id,row.channel,
     row.channel === 'staff' ? 'authenticated staff session' : row.channel === 'not recorded' ? 'not recorded' : 'bearer; identity not verified',start,end,COVERAGE]);
-  return new Response([header,...body].map(row => row.map(spreadsheetCell).join(',')).join('\r\n') + '\r\n', {headers:{
+  return new Response([header,...body].map(row => row.map(value => spreadsheetCell(value)).join(',')).join('\r\n') + '\r\n', {headers:{
     'content-type':'text/csv; charset=utf-8', 'content-disposition':`attachment; filename="access-log-${query.from}-through-${query.to}-UTC.csv"`,
     'cache-control':'no-store', 'x-content-type-options':'nosniff', 'referrer-policy':'no-referrer',
     'x-access-log-coverage':COVERAGE, 'x-access-log-start':start, 'x-access-log-end-exclusive':end,

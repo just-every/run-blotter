@@ -55,6 +55,20 @@ Only the principal can import. Imported clients behave like any other client.
 
 The mapped import journal retains the original UTF-8 bytes, selected mapping, duplicate decisions and stable source identities. Only the principal can read it. Practice archives carry the journal, original and relationships; source matches never make private originals public. Resume uses the retained reviewed plan, including after archive restore. Undo removes untouched newly created contacts/entities and source-only matches, preserving every matched native entity and all conflicting/native work.
 
+## Import a segment CSV
+
+Download a segment as the principal from **Clients & templates → Segments**.
+The CSV carries client IDs as source identifiers, names and saved custom field
+values. For contacts, tags, group membership, lifecycle or work history, use a
+practice archive to restore the whole installation.
+
+Define the same field keys, types and choices at the destination, then choose
+the original CSV in **Move in**. Blotter maps the profile columns automatically.
+Keep the `blotter_segment_csv_v1` column in the file so the importer can reverse
+the apostrophes used to escape spreadsheet formulas. Review any warnings,
+missing required values or duplicate matches before committing. Use an export
+of a narrower segment if it exceeds the import limits above.
+
 ## Explicit email marketing consent (MSG-002)
 
 Marketing columns are never mapped automatically. Select the source columns explicitly:

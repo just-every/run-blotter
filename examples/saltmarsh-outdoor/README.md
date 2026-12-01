@@ -21,13 +21,14 @@ before saving the public name.
    **Fulfillment lane** with key `fulfillment_lane` and type **Choice**. Enter
    `Warehouse pickup, Parcel delivery, Pallet freight` and leave it optional
    so existing clients can be classified later. Under **Add a client**, add
-   **Casco Bay Guide Service** and choose **Warehouse pickup**. The client
+   **Casco Bay Guide Service**, enter the profile's contact name and email,
+   and choose **Warehouse pickup**. The client
    list shows the lane. Use workspace **Search** for `Warehouse pickup`, or
    choose **Fulfillment lane** and enter `Warehouse pickup` in **Segments**.
    Use **Download segment CSV** as a principal with an authenticator or
    recovery code. The `field:fulfillment_lane` column contains the saved lane.
 3. Under **Job templates → Add a template**, enter the profile's **Wholesale
-   shipment review** template and replace the prefilled checklist and
+   shipment review** template, select **Monthly**, and replace the prefilled checklist and
    document requests. Add the warehouse coordinator as a preparer in
    **Team & safety** and use the principal as reviewer for this local example.
    In **Recurring work → Approve a rule**, choose the client and template,
@@ -43,5 +44,6 @@ before saving the public name.
 The field, template and deadline use Blotter's existing settings. The seed
 changes make custom values searchable and exportable, and let owners use
 shared branding and their own instructions on upload links. The wholesale
-workflow only creates review jobs and requests. Order fulfilment and stock
-records stay in the store's own system.
+workflow creates review jobs and requests. Order fulfilment and stock records
+stay in the store's own system. Other Blotter screens retain the seed's
+accounting terminology.

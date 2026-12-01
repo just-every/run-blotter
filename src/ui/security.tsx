@@ -121,7 +121,7 @@ function ClientPortalPolicy({ run, tick }: { run: Run; tick: number }) {
   const [branding, setBranding] = useState<Row>();
   useEffect(() => {
     api('/portal-policy').then(setPolicy).catch(e => run(async () => { throw e; }));
-    api('/client/branding').then(setBranding).catch(e => run(async () => { throw e; }));
+    api('/portal-branding').then(setBranding).catch(e => run(async () => { throw e; }));
   }, [tick]);
   if (!policy || !branding) return null;
   return <details><summary>Client portal sign-in</summary>
@@ -140,7 +140,7 @@ function ClientPortalPolicy({ run, tick }: { run: Run; tick: number }) {
       <Field label="Accent colour" name="accent" required={false} hint="Use #rrggbb, or leave blank for the default.">
         <input name="accent" pattern="#[0-9a-fA-F]{6}" defaultValue={branding.accent ?? ''} />
       </Field>
-      <Field label="Upload instructions" name="uploadNote" required={false} hint="Optional public wording for all upload links.">
+      <Field label="Upload instructions" name="uploadNote" required={false} hint="Optional wording for clients using an active upload link.">
         <textarea name="uploadNote" rows={3} maxLength={500} defaultValue={branding.uploadNote} />
       </Field>
       <label><input type="checkbox" name="removeLogo" /> Remove the current logo</label>

@@ -560,8 +560,8 @@ api.post(`${P}/portal/:token/packet-uploads/:upload/cancel`, async c => { sameOr
 // Client portal: the link's secret is the only credential; same-origin uploads only.
 api.get(`${P}/portal/:token`, async c => {
   const view = await portalView(db(c), param(c, 'token'));
-  const { name, logo, accent, uploadNote } = await portalBranding(db(c));
-  return c.json({ ...view, practice: name ?? branding.name, logo, accent, uploadNote });
+  const { name, ...appearance } = await portalBranding(db(c), view.collecting);
+  return c.json({ ...view, ...appearance, practice: name ?? branding.name });
 });
 function sameOrigin(c:C) { return insist(c.req.header('origin') === runtimeBindings(c.env).AUTH_ORIGIN && c.req.header('sec-fetch-site') !== 'cross-site', 'Invalid request origin', 403); }
 api.post(`${P}/portal/:token/requests/:request`, async c => {
