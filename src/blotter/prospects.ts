@@ -12,7 +12,7 @@ import { createStatements, eligible } from './jobs';
 import { intakeGrantStatements } from './marketing-consent';
 import { erasedAddress } from './erasure-scope';
 import { fieldDefs, profileFields } from './profiles';
-import { atomic, audit, date, email, guard, human, id, insist, integer, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, digest, email, Fault, guard, human, id, insist, integer, need, now, optional, rows, secret, stmt, text, type Actor, type Data } from './model';
 
 const DAY = 86_400_000;
 const lead = (actor: Actor) => need(actor, 'owner', 'reviewer');
@@ -34,6 +34,86 @@ async function prospectRow(db: D1Database, prospectId: string) {
 }
 const event = (db: D1Database, prospectId: string, from: string | null, to: string, note: string, by: string, at: string) =>
   stmt(db, 'INSERT INTO b_prospect_events(id,prospect_id,from_stage,to_stage,note,by_email,at) VALUES(?,?,?,?,?,?,?)', id(), prospectId, from, to, note, by, at);
+
+const consultationOpen = "p.client_id IS NULL AND p.stage_id NOT IN ('ps-won','ps-lost')";
+const consultationLinkLive = `${consultationOpen} AND l.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')`;
+const consultationActor = 'prospect consultation link';
+const slotFields = 's.id,s.starts_at,s.ends_at,s.time_zone';
+const removeConsultationLink = (db: D1Database, prospectId: string) =>
+  stmt(db, 'DELETE FROM b_prospect_consultation_links WHERE prospect_id=?', prospectId);
+
+/** Issue or replace the private link. Its credential is returned only on issue. */
+export async function issueConsultationLink(db: D1Database, actor: Actor, prospectId: string) {
+  human(actor); lead(actor);
+  insist(actor.channel === 'person' && !actor.accessScoped, 'Consultation links require firm-wide staff access', 403);
+  const p = await prospectRow(db, prospectId);
+  insist(p.stage_kind === 'open', 'Consultation links are for open prospects', 409);
+  const token = secret('consult_'), expiresAt = new Date(Date.now() + 90 * DAY).toISOString();
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospects p WHERE p.id=? AND ${consultationOpen})`, p.id);
+  await atomic(db, actor, [check, stmt(db, `INSERT INTO b_prospect_consultation_links(prospect_id,digest,expires_at) VALUES(?,?,?)
+    ON CONFLICT(prospect_id) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at`, p.id, await digest(token), expiresAt),
+    audit(db, actor, 'consultation.link_issued', p.id), release]);
+  return { path: '/consultation/' + token, expiresAt };
+}
+
+export async function revokeConsultationLink(db: D1Database, actor: Actor, prospectId: string) {
+  human(actor); lead(actor);
+  insist(actor.channel === 'person' && !actor.accessScoped, 'Consultation links require firm-wide staff access', 403);
+  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_prospect_consultation_links WHERE prospect_id=?)', prospectId);
+  await atomic(db, actor, [check, removeConsultationLink(db, prospectId), audit(db, actor, 'consultation.link_revoked', prospectId), release]);
+  return { ok: true };
+}
+
+async function consultationAccess(db: D1Database, token: string) {
+  insist(/^consult_[0-9a-f]{64}$/.test(token), 'This consultation link is unavailable', 404);
+  const hash = await digest(token);
+  const prospect = await stmt(db, `SELECT p.id,b.slot_id current_slot FROM b_prospect_consultation_links l
+    JOIN b_prospects p ON p.id=l.prospect_id LEFT JOIN b_prospect_consultations b ON b.prospect_id=p.id
+    WHERE l.digest=? AND ${consultationLinkLive}`, hash).first<Data>();
+  insist(prospect, 'This consultation link is unavailable', 404);
+  return { prospect, hash };
+}
+
+export async function consultationChoices(db: D1Database, token: string) {
+  const { prospect } = await consultationAccess(db, token);
+  const slots = await rows(db, `SELECT ${slotFields},b.revision FROM b_consultation_slots s
+    LEFT JOIN b_prospect_consultations b ON b.slot_id=s.id
+    WHERE b.prospect_id=? OR (b.prospect_id IS NULL AND s.withdrawn_at IS NULL AND s.starts_at>?) ORDER BY s.starts_at`,
+    prospect.id, now());
+  const booked = slots.find(s => s.revision !== null);
+  return { booked, available: booked && booked.starts_at <= now() ? [] : slots.filter(s => s.revision === null) };
+}
+
+/** Claim or move one booking. D1 checks the link, the displayed booking and
+ * both slots in the same batch as the move and its audit. */
+export async function bookConsultation(db: D1Database, token: string, body: Data) {
+  const { prospect, hash } = await consultationAccess(db, token);
+  const slot = text(body.slot, 'Consultation time', 36), revision = integer(body.revision ?? 0, 'Booking version');
+  if (prospect.current_slot === slot) return;
+  const future = "s.starts_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospect_consultation_links l JOIN b_prospects p ON p.id=l.prospect_id
+      LEFT JOIN b_prospect_consultations b ON b.prospect_id=p.id LEFT JOIN b_consultation_slots s ON s.id=b.slot_id
+      WHERE l.digest=? AND ${consultationLinkLive} AND coalesce(b.revision,0)=? AND (b.slot_id IS NULL OR ${future}))
+    AND EXISTS(SELECT 1 FROM b_consultation_slots s WHERE s.id=? AND s.withdrawn_at IS NULL AND ${future})
+    AND NOT EXISTS(SELECT 1 FROM b_prospect_consultations WHERE slot_id=?)`, hash, revision, slot, slot);
+  const at = now();
+  try {
+    await db.batch([check,
+      stmt(db, `INSERT INTO b_prospect_consultations(prospect_id,slot_id,booked_at,updated_at,revision) VALUES(?,?,?,?,1)
+        ON CONFLICT(prospect_id) DO UPDATE SET slot_id=excluded.slot_id,updated_at=excluded.updated_at,revision=b_prospect_consultations.revision+1`, prospect.id, slot, at, at),
+      stmt(db, `INSERT INTO b_prospect_events(id,prospect_id,from_stage,to_stage,note,by_email,at)
+        SELECT ?,id,stage_id,'ps-consult','Consultation booked',?,? FROM b_prospects WHERE id=? AND stage_id='ps-inquiry'`,
+        id(), consultationActor, at, prospect.id),
+      stmt(db, "UPDATE b_prospects SET stage_id='ps-consult',stage_since=? WHERE id=? AND stage_id='ps-inquiry'", at, prospect.id),
+      stmt(db, "INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,'',?)",
+        id(), consultationActor, revision ? 'consultation.moved' : 'consultation.booked', prospect.id, at), release]);
+  } catch (error) {
+    if (!/constraint|b_guard/i.test(String(error))) throw error;
+    const current = await consultationAccess(db, token);
+    if (current.prospect.current_slot === slot) return;
+    throw new Fault('This time or your booking changed. Choose from the times shown below.', 409);
+  }
+}
 
 /** The principal adds an open stage at a position. */
 export async function addStage(db: D1Database, actor: Actor, body: Data) {
@@ -78,10 +158,11 @@ export async function moveProspect(db: D1Database, actor: Actor, prospectId: str
   insist(stage.kind !== 'won', 'Use Win to convert the prospect into a client', 409);
   insist(stage.id !== p.stage_id, `Already in ${stage.name}`, 409);
   const reason = stage.kind === 'lost' ? text(body.reason, 'Why it was lost', 500) : null, at = now();
-  await atomic(db, actor, [
-
+  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND stage_id=?)', p.id, p.stage_id);
+  await atomic(db, actor, [check,
     stmt(db, 'UPDATE b_prospects SET stage_id=?,stage_since=?,lost_reason=? WHERE id=? AND stage_id=?', stage.id, at, reason, p.id, p.stage_id),
-    event(db, p.id, p.stage_id, stage.id, reason ?? optional(body.note, 'Note', 500), actor.email, at), audit(db, actor, 'prospect.moved', p.id, `${p.stage} → ${stage.name}${reason ? `: ${reason}` : ''}`)]);
+    ...(stage.kind === 'lost' ? [removeConsultationLink(db, p.id)] : []),
+    event(db, p.id, p.stage_id, stage.id, reason ?? optional(body.note, 'Note', 500), actor.email, at), audit(db, actor, 'prospect.moved', p.id, `${p.stage} → ${stage.name}${reason ? `: ${reason}` : ''}`), release]);
   return prospectRow(db, p.id);
 }
 
@@ -127,6 +208,7 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
 
     ...(intakeFiles.length ? [stmt(db, `INSERT INTO b_requests(id,job_id,ordinal,label,status,note,updated_by,updated_at) SELECT ?,?,coalesce(MAX(ordinal),0)+1,'Website intake attachments','received','',?,? FROM b_requests WHERE job_id=?`, intakeRequest, jobId, actor.email, at, jobId), ...intakeMoves] : []),
     stmt(db, 'UPDATE b_prospects SET stage_id=?,stage_since=?,lost_reason=NULL,client_id=?,onboarding_job_id=? WHERE id=?', won!.id, at, clientId, jobId, p.id),
+    removeConsultationLink(db, p.id),
     event(db, p.id, p.stage_id, won!.id, 'Won', actor.email, at), audit(db, actor, 'prospect.won', p.id, `${p.name} became a client`), release]);
   return { repeated: false, clientId, jobId, prospect: await prospectRow(db, p.id) };
 }
@@ -134,9 +216,12 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
 /** Prospects with their stage age, the stages, and the pipeline report as of today (UTC days, rounded down). */
 export async function pipeline(db: D1Database, actor: Actor) {
   lead(actor);
-  const [all, prospects, uploads] = await Promise.all([stages(db), rows(db, 'SELECT * FROM b_prospects ORDER BY stage_since'), prospectUploads(db)]);
+  const [all, prospects, uploads, bookings, links] = await Promise.all([stages(db), rows(db, 'SELECT * FROM b_prospects ORDER BY stage_since'), prospectUploads(db),
+    rows(db, `SELECT b.prospect_id,${slotFields} FROM b_prospect_consultations b JOIN b_consultation_slots s ON s.id=b.slot_id`),
+    rows(db, 'SELECT prospect_id,expires_at FROM b_prospect_consultation_links WHERE expires_at>?', now())]);
+  const booked = new Map(bookings.map(b => [b.prospect_id, b])), expires = new Map(links.map(l => [l.prospect_id, l.expires_at]));
   const order = new Map(all.map((s, n) => [s.id, n])), today = now();
-  const list: Data[] = prospects.map(p => { const s = all.find(x => x.id === p.stage_id)!; return { ...p, stage: s.name, stage_kind: s.kind, services: JSON.parse(p.services), contacts: JSON.parse(p.contacts), answers: JSON.parse(p.answers), files: uploads.filter(f => f.prospect_id === p.id), stageAgeDays: days(p.stage_since, today) } as Data; })
+  const list: Data[] = prospects.map(p => { const s = all.find(x => x.id === p.stage_id)!; return { ...p, stage: s.name, stage_kind: s.kind, services: JSON.parse(p.services), contacts: JSON.parse(p.contacts), answers: JSON.parse(p.answers), files: uploads.filter(f => f.prospect_id === p.id), stageAgeDays: days(p.stage_since, today), consultation: booked.get(p.id) ?? null, consultationLinkExpiresAt: expires.get(p.id) ?? null } as Data; })
     .sort((a, b) => order.get(a.stage_id)! - order.get(b.stage_id)!);
   const group = (key: 'source' | 'owner_email') => [...new Set(list.map(p => JSON.stringify([p[key], p.currency])))].sort().map(pair => {
     const [value, currency] = JSON.parse(pair);

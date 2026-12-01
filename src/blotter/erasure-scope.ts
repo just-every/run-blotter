@@ -114,6 +114,8 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     { cls: 'link', table: 'b_portal_links', action: 'redact', label: 'Client upload links (revoked)', where: `job_id IN ${s.JALL} AND revoked_at IS NULL`, set: `revoked_at=${at}` },
     { cls: 'contact', table: 'b_client_contacts', action: 'redact', label: 'Contacts: name, email, phone, roles, consent flags and language preference (a random Erased contact label)', where: `client_id=${s.c}`,
       set: `name=${opaque('Erased contact ')},first_name='',last_name='',email='',phone='',roles='[]',authorized=0,signer=0,portal=0,request_consent=0,email_consent=0,active=0,consent_note='',language='en',revision=lower(hex(randomblob(16))),updated_by=${who},updated_at=${at}` },
+    { cls: 'link', table: 'b_prospect_consultation_links', action: 'delete', label: 'Private consultation links', where: `prospect_id IN ${s.P}` },
+    { cls: 'prospect', table: 'b_prospect_consultations', action: 'delete', label: 'Prospect consultation bookings', where: `prospect_id IN ${s.P}` },
     { cls: 'prospect', table: 'b_prospect_events', action: 'redact', label: 'Prospect pipeline notes', where: `prospect_id IN ${s.P}`, set: `note=''` },
     { cls: 'prospect', table: 'b_prospect_files', action: 'redact', label: 'Intake upload bytes', where: `prospect_id IN ${s.P} AND erased_at IS NULL`, set: `content_base64=NULL,erased_at=${at}` },
     { cls: 'prospect', table: 'b_prospects', action: 'redact', label: 'Intake prospects: name, contacts, answers', where: `client_id=${s.c}`,
