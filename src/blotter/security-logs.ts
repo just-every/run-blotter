@@ -1,6 +1,7 @@
 // A live projection of recorded document downloads, never document contents or audit detail.
 import { atomic, guard, id, insist, need, stmt, type Actor, type Data } from './model';
 import { freshAccess } from './permissions';
+import { spreadsheetCell } from './csv';
 
 const COVERAGE = 'Recorded successful document downloads only: staff, contact portal and document bearer. Not a complete access history; excludes sign-ins, other reads, failed attempts and activity before recording began. Bearers do not verify a person.';
 function boundary(value: unknown, label: string) {
@@ -9,13 +10,6 @@ function boundary(value: unknown, label: string) {
   insist(Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value, `${label}: use a valid calendar date`);
   return at;
 }
-// Quote every field and neutralize spreadsheet formulas, including leading whitespace.
-const cell = (value: unknown) => {
-  let text = String(value ?? '');
-  if (/^[\s\u0000-\u001f]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
-  return '"' + text.replace(/"/g, '""') + '"';
-};
-
 export async function exportAccessLog(db: D1Database, actor: Actor, query: Data) {
   need(actor, 'owner');
   insist(actor.channel === 'person', 'Only the principal can export access logs', 403);
@@ -38,7 +32,7 @@ export async function exportAccessLog(db: D1Database, actor: Actor, query: Data)
   const header = ['event_id','occurred_at_utc','actor','action','resource_id','channel','identity','range_start_utc','range_end_exclusive_utc','recorded_coverage'];
   const body = (result[1].results as Data[]).map(row => [row.id,new Date(row.at).toISOString(),row.actor,row.action,row.object_id,row.channel,
     row.channel === 'staff' ? 'authenticated staff session' : row.channel === 'not recorded' ? 'not recorded' : 'bearer; identity not verified',start,end,COVERAGE]);
-  return new Response([header,...body].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n', {headers:{
+  return new Response([header,...body].map(row => row.map(spreadsheetCell).join(',')).join('\r\n') + '\r\n', {headers:{
     'content-type':'text/csv; charset=utf-8', 'content-disposition':`attachment; filename="access-log-${query.from}-through-${query.to}-UTC.csv"`,
     'cache-control':'no-store', 'x-content-type-options':'nosniff', 'referrer-policy':'no-referrer',
     'x-access-log-coverage':COVERAGE, 'x-access-log-start':start, 'x-access-log-end-exclusive':end,

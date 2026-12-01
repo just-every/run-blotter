@@ -51,6 +51,9 @@ If rer cannot download pinned Node or pnpm but npm can reach its registry,
 follow the [pinned runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download)
 and retry from your checkout.
 
+In a Linux container where setup stops after claiming the owner, see
+[launching with a child reaper](RUN-LOCALLY.md#launch-in-a-container-without-a-child-reaper).
+
 If `rer dev` says the server limit is reached, stop a server you no longer need
 with the command it prints, or start with `RER_SERVER_LIMIT=8 rer dev`.
 Stop Blotter with `rer dev --stop`.
@@ -175,6 +178,11 @@ the owner can also request an email link at `/signin`.
 describe every `rer` command. [OPERATIONS.md](OPERATIONS.md) covers running it.
 
 ## Develop
+
+Start with [Adapt Blotter for a business](docs/adapt-blotter.md) to configure
+customer branding, client fields and recurring work. The
+[Saltmarsh Outdoor Co. example](examples/saltmarsh-outdoor/README.md) walks
+through an outdoor retailer's wholesale workflow.
 
 `rer verify` builds the Worker, typechecks, runs the integration flows in
 `tests/` against the built Worker (only the mail provider is faked) and checks

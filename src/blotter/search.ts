@@ -76,7 +76,7 @@ async function candidates(db: D1Database, actor: Actor): Promise<Hit[]> {
     rows(db,`SELECT i.id,i.number,i.title,i.job_id,i.issued_at,i.prepared_at,b_jobs.client_id,c.name client FROM b_invoices i JOIN b_jobs ON b_jobs.id=i.job_id JOIN b_clients c ON c.id=b_jobs.client_id WHERE i.erased_at IS NULL AND c.erased_at IS NULL AND ${readableJobSql}`,...job),
   ]);
   return [
-    ...clients.map(c => ({ type: 'client', id: c.id, title: c.name, detail: c.contact_name, body: '', at: c.created_at ?? '', open: { kind: 'client', clientId: c.id }, clientId: c.id, taxId: c.abn, ssn: c.ssn_last4 })),
+    ...clients.map(c => ({ type: 'client', id: c.id, title: c.name, detail: c.contact_name, body: Object.values(JSON.parse(c.fields ?? '{}')).join(' · '), at: c.created_at ?? '', open: { kind: 'client', clientId: c.id }, clientId: c.id, taxId: c.abn, ssn: c.ssn_last4 })),
     ...contacts.map(c => ({ type: 'contact', id:c.id, title:c.name || c.email, detail:`${c.email} · ${c.entity}`, body:c.phone ?? '', phone:c.phone, at:c.updated_at, open:{kind:'client',clientId:c.client_id},clientId:c.client_id })),
     ...jobs.map(j => ({ type: 'job', id: j.id, title: `${j.title} · ${j.period_label}`, detail: `${j.client} · due ${j.due_date}`, body: '', at: j.created_at, open: { kind: 'job', jobId: j.id }, clientId: j.client_id })),
     ...tasks.map(t => ({ type: 'task', id: `${t.job_id}:${t.ordinal}`, title: t.label, detail: `${t.client} · ${t.title} · ${t.period_label}`, body: t.instructions ?? '', at: t.done_at ?? t.created_at, open: { kind: 'job', jobId: t.job_id, ordinal: t.ordinal }, clientId: t.client_id })),

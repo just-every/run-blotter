@@ -18,6 +18,7 @@ import { costState, exportCosts, savePrice, setService, saveBudget, estimateCost
 import { signatureRoutes } from './signature-routes';
 import { invoiceRoutes } from './invoice-routes';
 import { portalAccountRoutes } from './portal-account-routes';
+import { portalBranding } from './portal-branding';
 import { filingStatus, recordFallback } from './filing-status';
 import { accessGate, redactAccess } from './access-gate';
 import { permissions, saveDelegations, saveTeamAccess, savePersonAccess, saveSensitiveAccess, stepUp } from './permissions';
@@ -59,7 +60,7 @@ import { readFirm, saveFirm, firmClock } from './firm';
 import { clientDetail, setClientLifecycle } from './client-lifecycle';
 import { clientContacts, saveContact } from './client-contacts';
 import { addClient, editClient, saveTemplate, workspace } from './clients';
-import { commitFields, defineField, previewFields, saveGroup, saveProfile, segment } from './profiles';
+import { commitFields, defineField, exportSegment, previewFields, saveGroup, saveProfile, segment } from './profiles';
 import { jobDetail, reviewJob, rollForward, setStep, startJob, submitJob } from './jobs';
 import { grantException, recordAnswer } from './flow';
 import { compareClients, dismissPair, duplicates } from './duplicates';
@@ -294,6 +295,7 @@ api.post(`${P}/team/mfa-reset`, as(async (a, c) => resetMember(db(c), a, await b
 api.post(`${P}/clients`, as(async (a, c) => addClient(db(c), a, await body(c))));
 api.post(`${P}/clients/fields`, as(async (a, c) => defineField(db(c), a, await body(c))));
 api.get(`${P}/clients/segment`, as((a, c) => segment(db(c), a, c.req.query())));
+api.get(`${P}/clients/segment.csv`, as((a, c) => exportSegment(db(c), a, c.req.query())));
 api.post(`${P}/clients/bulk-fields/preview`, as(async (a, c) => previewFields(db(c), a, await body(c))));
 api.post(`${P}/clients/bulk-fields`, as(async (a, c) => commitFields(db(c), a, await body(c))));
 api.get(`${P}/clients/duplicates`, as((a, c) => duplicates(db(c), a)));
@@ -556,7 +558,11 @@ api.post(`${P}/portal/:token/packet-uploads/:upload/chunks`, async c => { sameOr
 api.post(`${P}/portal/:token/packet-uploads/:upload/complete`, async c => { sameOrigin(c); return c.json(await completePortalPacket(db(c),param(c,'token'),param(c,'upload'))); });
 api.post(`${P}/portal/:token/packet-uploads/:upload/cancel`, async c => { sameOrigin(c); return c.json(await cancelPortalPacket(db(c),param(c,'token'),param(c,'upload'))); });
 // Client portal: the link's secret is the only credential; same-origin uploads only.
-api.get(`${P}/portal/:token`, async c => c.json(await portalView(db(c), param(c, 'token'), branding.name)));
+api.get(`${P}/portal/:token`, async c => {
+  const view = await portalView(db(c), param(c, 'token'));
+  const { name, logo, accent, uploadNote } = await portalBranding(db(c));
+  return c.json({ ...view, practice: name ?? branding.name, logo, accent, uploadNote });
+});
 function sameOrigin(c:C) { return insist(c.req.header('origin') === runtimeBindings(c.env).AUTH_ORIGIN && c.req.header('sec-fetch-site') !== 'cross-site', 'Invalid request origin', 403); }
 api.post(`${P}/portal/:token/requests/:request`, async c => {
   sameOrigin(c);

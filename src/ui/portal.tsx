@@ -28,13 +28,18 @@ function PortalPage({ view, error, setError, path, load }: { view?: Row; error: 
   };
   return <div className="portal" aria-busy={busy}>
     <a className="skip-link" href="#portal-main">{t('portal.skip')}</a>
-    <header className="topbar"><span className="brand"><img src="/brand/mark-32.svg" alt="" width="28" height="28" /><span>{view?.practice ?? t('portal.title')}</span></span></header>
+    <header className="topbar" style={view?.accent ? { borderTop: `6px solid ${view.accent}` } : undefined}>
+      <span className="brand">{view?.logo
+        ? <img src={view.logo} alt="" style={{ maxHeight: 44, maxWidth: 160, objectFit: 'contain' }} />
+        : <img src="/brand/mark-32.svg" alt="" width="28" height="28" />}<span>{view?.practice ?? t('portal.title')}</span></span>
+    </header>
     <main id="portal-main" tabIndex={-1}>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {!view ? (!error && <p>{t('portal.opening')} / Abriendo su solicitud…</p>) : <>
         <h1>{t('portal.heading', { job: view.job })}</h1>
         <p className="muted">{t('portal.intro', { client: view.client, period: view.period, due: day(view.dueDate), expires: day(view.expiresAt) })}</p>
+        {view.collecting && view.uploadNote && <p>{view.uploadNote}</p>}
         <PortalProgress progress={view.progress} />
         <Blotter className="requests">{view.requests.map((r: Row) => <section key={r.id} className="panel" aria-labelledby={`request-${r.id}`}>
           <div className="split"><h2 id={`request-${r.id}`}>{r.label}</h2><Status value={r.status} /></div>
