@@ -7,17 +7,24 @@ import { gateLockedSql, gateRefusal } from './payment-gates';
 /** No documents import: these headers also avoid a documents/share circular dependency. */
 async function downloadResponse(db: D1Database, file: Data) {
   const safeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'text/plain'];
-  return new Response(await documentBytes(db,file), { headers: {
-    'content-type': safeTypes.includes(file.mime) ? file.mime : 'application/octet-stream',
-    'content-disposition': `attachment; filename="${String(file.name).replace(/[^A-Za-z0-9._ -]/g, '_')}"`,
+  return attachmentResponse(await documentBytes(db,file), file.name, safeTypes.includes(file.mime) ? file.mime : 'application/octet-stream');
+}
+
+export function attachmentResponse(bytes: Uint8Array<ArrayBuffer>, name: string, mime: string) {
+  return new Response(bytes, { headers: {
+    'content-type': mime,
+    'content-disposition': `attachment; filename="${name.replace(/[^A-Za-z0-9._ -]/g, '_')}"`,
     'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
   } });
 }
 
+export const staffDownloadAudit = (db: D1Database, actor: Actor, fileId: string, sha256: string, purpose?: 'tax-packet') =>
+  audit(db, actor, 'file.downloaded', fileId, JSON.stringify({ channel: 'staff', sha256, purpose }));
+
 /** Staff scope is unchanged by client grants. Audit and source/authority guards commit together. */
 export async function staffDownload(db: D1Database, actor: Actor, fileId: string) {
   const file = await staffFile(db, actor, fileId), [same, done] = scopeGuard(db, actor, file);
-  await atomic(db, actor, [same, audit(db, actor, 'file.downloaded', file.file_key, JSON.stringify({ channel: 'staff', sha256: file.sha256 })), done]);
+  await atomic(db, actor, [same, staffDownloadAudit(db, actor, file.file_key, file.sha256), done]);
   return downloadResponse(db,file);
 }
 

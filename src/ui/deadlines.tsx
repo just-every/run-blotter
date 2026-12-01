@@ -2,6 +2,7 @@
 // source revisions; a client's obligations; a job's calculated dates.
 import { useEffect, useState } from 'react';
 import { api, day, Empty, Field, Form, when, type Row, type Run } from './common';
+import { TaxPreparationPacket } from './tax-preparation-packet';
 
 const kindLabel = (r: Row) => r.jurisdiction === 'Firm' ? 'Firm-defined (not an agency deadline)' : r.jurisdiction === 'US' ? 'Federal' : r.jurisdiction;
 
@@ -83,6 +84,7 @@ export function JobDeadline({ detail, actor, run }: { detail: Row; actor: Row; r
     {open && actor.role !== 'preparer' && <details><summary>Override the working due date</summary>
       <Form label="Override" submit={async data => run(() => api(base + '/override', data), 'Override recorded')}><div className="row"><Field label="Working due date" name="date" type="date" /><Field label="Reason" name="reason" /></div></Form>
     </details>}
+    {d.kind === 'agency' && job.access === 'full' && !actor.readOnly && <TaxPreparationPacket key={job.id} detail={detail} run={run} />}
     {filing && <section aria-label="Practitioner filing source" className="stack">
       <h3>Return filing source</h3>
       <p>Form {filing.return.form} · {filing.return.jurisdiction} · tax year {filing.return.taxYear}</p>

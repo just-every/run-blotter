@@ -19,6 +19,7 @@ import { signatureRoutes } from './signature-routes';
 import { invoiceRoutes } from './invoice-routes';
 import { portalAccountRoutes } from './portal-account-routes';
 import { filingStatus, recordFallback } from './filing-status';
+import { downloadTaxPacket, previewTaxPacket, taxPacketSources } from './tax-preparation-packet';
 import { accessGate, redactAccess } from './access-gate';
 import { permissions, saveDelegations, saveTeamAccess, savePersonAccess, saveSensitiveAccess, stepUp } from './permissions';
 import { recurrenceImports, previewRecurrenceImport, commitRecurrenceImport } from './recurrence-imports';
@@ -432,6 +433,15 @@ api.get(`${P}/clients/:id/obligations`, as((a, c) => obligations(db(c), a, param
 api.post(`${P}/clients/:id/obligations`, as(async (a, c) => addObligation(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/deadline/extension`, as((a, c) => recordExtension(db(c), a, param(c))));
 api.post(`${P}/jobs/:id/deadline/override`, as(async (a, c) => overrideDeadline(db(c), a, param(c), await body(c))));
+api.get(`${P}/jobs/:id/deadline/tax-packet`, as((a, c) => taxPacketSources(db(c), a, param(c))));
+api.post(`${P}/jobs/:id/deadline/tax-packet/preview`, as(async (a, c) => {
+  sameOrigin(c);
+  return previewTaxPacket(db(c), a, param(c), sealer(c), await body(c, 5000));
+}));
+api.post(`${P}/jobs/:id/deadline/tax-packet/download`, as(async (a, c) => {
+  sameOrigin(c);
+  return downloadTaxPacket(db(c), a, param(c), sealer(c), await body(c, 5000));
+}));
 api.get(`${P}/jobs/:id/filing-status`, as((a, c) => filingStatus(db(c), a, param(c))));
 api.get(`${P}/jobs/:id/efile-authorization`, as((a, c) => efileAuthorization(db(c), a, param(c))));
 api.post(`${P}/jobs/:id/efile-authorization`, as(async (a, c) => recordEfileAuthorization(db(c), a, param(c), await body(c))));

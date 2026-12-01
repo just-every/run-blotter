@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## INTEGRATE-002 — US tax software document and status handoff
+
+Status: **partial**.
+
+Evidence: `src/blotter/tax-preparation-packet.ts`; `src/ui/tax-preparation-packet.tsx`; `tests/blotter/tax-preparation-packet.test.mjs` — “INTEGRATE-002 manual tax packet” (Deadlines preview and staff approval, byte-identical PDFs and manifest, cross-client/year and stale preview refusals, current grants and step-up, attribution, unchanged filing, archive/restore, erasure and outside copies).
+
+Gap: Authorized tax-software connectors and desktop bridge, remote client/entity/year mapping and unsupported-field preview, retrieval of final packets and signature requests, and stack filing-status import and disconnect proof remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

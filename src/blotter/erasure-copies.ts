@@ -32,8 +32,11 @@ export async function observedCopies(db: D1Database, clientId: string): Promise<
   }
   const bearer = await rows(db, `SELECT 'bearer' actor,count(*) n FROM b_audit WHERE action='file.downloaded' AND object_id IN ${files} AND json_extract(detail,'$.channel')='bearer' HAVING count(*)>0`);
   out.push(...named(bearer, () => 'Files downloaded through share links or the portal', 'file-downloads', () => 'The recipients of the links (recipient-controlled; identity not verified)'));
-  const staff = await rows(db, `SELECT actor,count(*) n FROM b_audit WHERE action='file.downloaded' AND object_id IN ${files} AND json_extract(detail,'$.channel')='staff' GROUP BY actor`);
+  const staff = await rows(db, `SELECT actor,count(*) n FROM b_audit WHERE action='file.downloaded' AND object_id IN ${files}
+    AND json_extract(detail,'$.channel')='staff' AND json_extract(detail,'$.purpose') IS NOT 'tax-packet' GROUP BY actor`);
   out.push(...named(staff, who => `Files downloaded by staff (${who})`, 'file-downloads', who => `${who} (the named downloader)`));
+  const taxPackets = await rows(db, `SELECT actor,count(*) n FROM b_audit WHERE action='deadline.tax_packet_downloaded' AND object_id IN ${jobs} GROUP BY actor`);
+  out.push(...named(taxPackets, who => `Tax preparation packets downloaded by staff (${who})`, 'tax-packet-downloads', who => `${who} (the named downloader)`));
   const csvs = await rows(db, `SELECT actor,count(*) n FROM b_audit WHERE action='export.downloaded' AND object_id IN
     (SELECT s.export_id FROM b_export_sources s WHERE s.source_key IN (SELECT 'time:'||id FROM b_time WHERE job_id IN ${jobs}) OR s.source_key IN (SELECT 'exp:'||id FROM b_expenses WHERE client_id=${c}) OR s.source_key IN (SELECT 'fee:'||id FROM b_jobs WHERE client_id=${c})) GROUP BY actor`);
   out.push(...named(csvs, who => `Billing CSVs downloaded by staff (${who})`, 'billing-downloads', who => `${who} (the named downloader)`));
