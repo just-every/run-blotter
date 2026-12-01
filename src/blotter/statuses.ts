@@ -189,7 +189,7 @@ export async function statusHistory(db: D1Database, actor: Actor, jobId: string)
 export async function queue(db: D1Database, actor: Actor, query: Data) {
   const view = query.view ? await stmt(db, 'SELECT filters FROM b_saved_views WHERE id=? AND owner_email=?', String(query.view), actor.email).first<Data>() : null;
   if (query.view) insist(view, 'Saved view not found', 404);
-  return listJobs(db, actor, parseFilters(view ? JSON.parse(view.filters) : query));
+  return listJobs(db, actor, parseFilters(view ? JSON.parse(view.filters) : query), { includeCounts: true });
 }
 
 /**

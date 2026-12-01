@@ -6,7 +6,7 @@ import { firmCurrency, firmSettings } from './firm';
 import { readClients } from './client-read';
 // Clients and recurring job templates.
 import { fieldDefs, groups, profileFields, tagList } from './profiles';
-import { pendingStep } from './flow';
+import { outstandingCountsSql } from './filters';
 import { templateWork } from './tasks';
 import { stageSql, statusModel } from './statuses';
 import { atomic, audit, guard, human, insist, id, integer, lines, need, now, optional, rows, stmt, text, email, readableJobParams, readableJobSql, type Actor, type Data } from './model';
@@ -102,9 +102,7 @@ export async function saveTemplate(db: D1Database, actor: Actor, body: Data) {
 export async function workspace(db: D1Database, actor: Actor) {
   const wide = actor.role !== 'preparer' && !actor.accessScoped, firm = await firmSettings(db);
   const jobs = await rows(db, `SELECT b_jobs.*,c.name client_name,
-      (SELECT COUNT(*) FROM b_requests r WHERE r.job_id=b_jobs.id AND r.organizer_active=1 AND r.status<>'accepted') open_requests,
-      (SELECT COUNT(*) FROM b_job_steps s WHERE s.job_id=b_jobs.id AND ${pendingStep('s')}) open_steps,
-      (SELECT COUNT(*) FROM b_portal_items p WHERE p.job_id=b_jobs.id AND p.kind='question' AND p.status='open') client_questions,
+      ${outstandingCountsSql()},
       ${stageSql('b_jobs')} stage,(SELECT name FROM b_sub_statuses WHERE id=b_jobs.sub_status_id) sub_status,w.name work_type,w.color work_type_color
     FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id LEFT JOIN b_work_types w ON w.id=b_jobs.work_type_id
     WHERE ${readableJobSql}

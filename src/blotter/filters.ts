@@ -4,7 +4,7 @@
 // due before today in UTC and not completed), blocked and priority. A job is
 // blocked when it is open and every one of its remaining tasks waits on a
 // WORK-003 dependency or answer, so nobody can work on it.
-import { flowSteps } from './flow';
+import { flowSteps, pendingStep } from './flow';
 import { date, insist, now, optional, readableJobParams, readableJobSql, rows, type Actor, type Data } from './model';
 import { STAGES, stageSql } from './statuses';
 
@@ -37,8 +37,14 @@ async function blockedState(db: D1Database, j: Data) {
   return { blocked, blockers: blocked ? [...new Set(open.flatMap(s => s.blockers as string[]))] : [] };
 }
 
+/** Outstanding work on a visible b_jobs row, shared by the workspace and the Jobs queue. */
+export const outstandingCountsSql = () => `
+  (SELECT COUNT(*) FROM b_requests r WHERE r.job_id=b_jobs.id AND r.organizer_active=1 AND r.status<>'accepted') open_requests,
+  (SELECT COUNT(*) FROM b_job_steps s WHERE s.job_id=b_jobs.id AND ${pendingStep('s')}) open_steps,
+  (SELECT COUNT(*) FROM b_portal_items p WHERE p.job_id=b_jobs.id AND p.kind='question' AND p.status='open') client_questions`;
+
 /** The jobs this person may read that match the filters, by due date, each with its stage, sub-status, overdue and blocked state. */
-export async function listJobs(db: D1Database, actor: Actor, f: Filters) {
+export async function listJobs(db: D1Database, actor: Actor, f: Filters, { includeCounts = false } = {}) {
   const today = now().slice(0, 10), where: string[] = [], params: unknown[] = [];
   const add = (sql: string, ...values: unknown[]) => { where.push(sql); params.push(...values); };
   if (f.workType) add('b_jobs.work_type_id=?', f.workType);
@@ -53,6 +59,7 @@ export async function listJobs(db: D1Database, actor: Actor, f: Filters) {
   const jobs = await rows(db, `SELECT b_jobs.id,b_jobs.client_id,b_jobs.template_id,b_jobs.title,b_jobs.period_label,b_jobs.period_start,b_jobs.due_date,b_jobs.status,b_jobs.preparer_email,b_jobs.reviewer_email,b_jobs.manager_email,
       b_jobs.partner_email,b_jobs.reviewed_at,b_jobs.priority,b_jobs.revision,${stageSql('b_jobs')} stage,b_jobs.sub_status_id,
       CASE WHEN b_jobs.status='review' AND b_jobs.reviewed_at IS NOT NULL THEN 'partner sign-off' ELSE s.name END sub_status,b_jobs.work_type_id,w.name work_type,w.color,c.name client_name,
+      ${includeCounts ? outstandingCountsSql() + ',' : ''}
       EXISTS(SELECT 1 FROM b_job_steps g WHERE g.job_id=b_jobs.id AND g.done_at IS NULL AND (g.after_steps<>'[]' OR g.after_requests<>'[]' OR g.after_template IS NOT NULL OR g.when_question IS NOT NULL)) gated
     FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id LEFT JOIN b_work_types w ON w.id=b_jobs.work_type_id LEFT JOIN b_sub_statuses s ON s.id=b_jobs.sub_status_id
     WHERE ${readableJobSql}${where.map(w => ` AND ${w}`).join('')}
