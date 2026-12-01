@@ -2240,7 +2240,7 @@
       "executable": false
     },
     "src/blotter/erasure-plan.ts": {
-      "sha256": "7be86c84c0de99b9038c99a2f4242a914a0f8a45cea145acee7f13b3286b08a0",
+      "sha256": "a0f1965a2d9523ecb1c0681888330d06a0cd3ed31c3b65bbf409f4f49aee09fb",
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
@@ -6152,7 +6152,7 @@
       "executable": false
     },
     "tests/blotter/saltmarsh.test.mjs": {
-      "sha256": "dd031abb870d465a8e2956bd610de1b9199c1ca66eaa01039661e3fe188922aa",
+      "sha256": "f3268e4c1ac9b028b227814e2846b7121d71c84d727aca2f39238fcaf0df6b7b",
       "executable": false
     },
     "tests/blotter/security-logs-ui.mjs": {

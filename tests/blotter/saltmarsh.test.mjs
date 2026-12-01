@@ -28,7 +28,7 @@ test('Saltmarsh uses the client portal, profile fields and recurring work settin
   const older = await h.json('/clients', { name: 'Existing partner', tags: 'wholesale' }, h.owner);
   await h.json('/clients/fields', profile.clientField, h.owner);
   const client = await h.json('/clients', { ...profile.client, tags: 'wholesale' }, h.owner);
-  const excluded = await h.json('/clients', { name: 'Other outfitter', fields: { fulfillment_lane: 'Parcel delivery' } }, h.owner);
+  const excluded = await h.json('/clients', { name: 'clientIds', fields: { fulfillment_lane: 'Parcel delivery' } }, h.owner);
   const state = await h.json('/state', undefined, h.owner);
   assert.deepEqual(JSON.parse(state.clients.find(c => c.id === client.id).fields), profile.client.fields);
   assert.deepEqual(JSON.parse(state.clients.find(c => c.id === older.id).fields), {});
@@ -93,6 +93,12 @@ test('Saltmarsh uses the client portal, profile fields and recurring work settin
   assert.deepEqual((await copies(older.id)).map(copy => copy.count), [1]);
   assert.deepEqual(await copies(excluded.id), []);
   assert.match((await copies(client.id))[0].holder, /owner@example.test/);
+  const detail = await h.json(`/clients/${excluded.id}/detail`, undefined, h.owner);
+  await h.json(`/clients/${excluded.id}/lifecycle`, { revision: detail.revision, lifecycle: 'archived' }, h.owner);
+  const erasure = await h.json(`/clients/${excluded.id}/erasure/preview`, undefined, h.owner);
+  assert.equal(erasure.eligible, true);
+  await h.json(`/clients/${excluded.id}/erasure`, { planHash: erasure.planHash, confirm: excluded.name, reason: 'Client requested erasure' }, h.owner);
+  assert.deepEqual((await copies(client.id)).map(copy => copy.count), [3]);
 
   const other = await harness();
   t.after(() => other.close());
