@@ -1,8 +1,9 @@
 import { SmsConsent } from './sms-consent';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { AiDisclosure } from './ai-disclosure';
 import { Field, Form, Status, type Row } from './common';
 import { ClientBilling } from './client-billing';
+import { PortalUpload } from './portal-upload';
 import { LanguageProvider, useLanguage, useT } from './i18n';
 import type { Language } from '../i18n/catalog';
 
@@ -41,7 +42,7 @@ export function ClientAccount() {
 }
 
 type PageProps = { branding?: Row; me?: Row | null; entity?: Row; chosen: string; link?: { kind: 'invite' | 'signin'; token: string }; notice: string; failure: string; codes: string[]; spend: () => void; choose: (clientId: string) => void;
-  act: (work: () => Promise<string | void>) => Promise<void>; load: () => Promise<void>; setCodes: (codes: string[]) => void; setEntity: (entity?: Row) => void; setMe: (me: Row | null) => void };
+  act: (work: () => Promise<string | void>) => Promise<void>; load: () => Promise<void>; setCodes: (codes: string[]) => void; setEntity: Dispatch<SetStateAction<Row | undefined>>; setMe: (me: Row | null) => void };
 
 function Page(p: PageProps) {
   const t = useT(), language = useLanguage();
@@ -102,6 +103,7 @@ function Home(p: PageProps & { me: Row }) {
         : <p><strong>{e.name}</strong></p>}
       <button className="quiet" onClick={signOut}>{t('account.signOut')}</button>
     </section>
+    <DocumentRequests key={e.clientId} entity={e} path={path} setEntity={p.setEntity} />
     <section className="panel" aria-labelledby="work"><h2 id="work">{t('account.work')}</h2>
       {e.work.length ? <ul className="list">{e.work.map((w: Row) => <li key={w.id}>{t('account.workLine', { title: w.title, period: w.period, status: w.progress.status })}<br /><small className="muted">{w.progress.nextAction}</small></li>)}</ul> : <p className="muted">{t('account.none')}</p>}
     </section>
@@ -118,4 +120,37 @@ function Home(p: PageProps & { me: Row }) {
         : <p>{t('account.marketingOff')}</p>}
     </section>
   </>;
+}
+
+function DocumentRequests({ entity, path, setEntity }: { entity: Row; path: string; setEntity: PageProps['setEntity'] }) {
+  const t = useT(), [notice, setNotice] = useState(''), refresh = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const received = async (request: Row) => {
+    const attempt = ++refresh.current;
+    const updated = await call(`/entities/${entity.clientId}`);
+    if (attempt !== refresh.current) return;
+    if (document.activeElement?.closest('li')?.id === `document-request-${request.id}`) heading.current?.focus();
+    setEntity(current => current?.clientId === entity.clientId ? updated : current);
+    setNotice(t('account.documentReceived', { label: request.label }));
+  };
+  return <section className="panel" aria-labelledby="document-requests">
+    <h2 id="document-requests" ref={heading} tabIndex={-1}>{t('account.documentRequests')}</h2>
+    <p role="status" className={notice ? 'notice' : 'sr-only'}>{notice}</p>
+    {entity.documentRequests.length ? <ul className="list">{entity.documentRequests.map((request: Row) =>
+      <DocumentRequest key={request.id} request={request} path={path} reload={() => received(request)} />)}</ul>
+      : <p className="muted">{t('account.noDocumentRequests')}</p>}
+  </section>;
+}
+
+function DocumentRequest({ request, path, reload }: { request: Row; path: string; reload: () => Promise<void> }) {
+  const t = useT(), [opened, setOpened] = useState(false);
+  return <li id={`document-request-${request.id}`}>
+    <strong>{request.label}</strong>
+    <p className="muted">{request.title} · {request.period}</p>
+    {request.note && <p className="notice">{t('portal.asks', { note: request.note })}</p>}
+    <details onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary>{t('account.uploadDocument', { label: request.label })}</summary>
+      {opened && <PortalUpload path={path} requestId={request.id} reload={reload} />}
+    </details>
+  </li>;
 }

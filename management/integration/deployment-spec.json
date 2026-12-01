@@ -720,6 +720,12 @@
       "name": "0124_karbon_work_sources.sql",
       "sha256": "740fbc0fc7c6e8578efe46a9c3432268161002158133d0101f7854a21414c2c6",
       "sql": "-- Source identifiers belong to a native job and follow it through client merges.\n-- The digest stays as a replay fence after client erasure drops the source ID.\nCREATE TABLE b_karbon_work_sources(\n source_digest TEXT PRIMARY KEY,\n source_id TEXT,\n row_digest TEXT,\n review_digest TEXT,\n job_id TEXT NOT NULL UNIQUE REFERENCES b_jobs(id),\n CHECK ((source_id IS NULL AND row_digest IS NULL AND review_digest IS NULL)\n     OR (source_id IS NOT NULL AND row_digest IS NOT NULL AND review_digest IS NOT NULL))\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0124_portal_account_uploads.sql",
+      "sha256": "d42c194bd3c5997a4ac9cf88674db69aab35efa3913f4ca32da42d626f816661",
+      "sql": "-- Keep signed-in staging private to the account, even when a reminder link rotates.\n-- Existing staff and emailed-link uploads have no portal account.\nALTER TABLE b_document_uploads ADD COLUMN portal_account_id TEXT REFERENCES b_portal_accounts(id);\nCREATE INDEX b_document_uploads_account ON b_document_uploads(portal_account_id,request_id,expires_at) WHERE portal_account_id IS NOT NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

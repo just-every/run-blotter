@@ -146,6 +146,14 @@ Evidence: `src/ui/automation.tsx`, `src/blotter/automation-runner.ts` and `src/b
 
 Gap: Email and SMS sequences, Twilio and carrier outcomes, chasing organizer answers, signatures and unresolved questions, configurable business hours, and successor-owned sequences remain open.
 
+## PORTAL-003 — Client progress secure chat and to dos
+
+Status: **done**.
+
+Evidence: `src/blotter/portal-items.ts`; `src/blotter/documents.ts`; `src/ui/client-portal.tsx`; `src/ui/portal.tsx`; `migrations/core/0036_portal_items.sql`; `tests/blotter/flows.test.mjs`; `src/blotter/portal-home.ts`; `src/blotter/portal-packet-uploads.ts`; `src/ui/client-account.tsx`; `migrations/core/0124_portal_account_uploads.sql`; `tests/blotter/portal-accounts.test.mjs` (PORTAL-003 signed-in document requests follow upload, staff return and contact authority)
+
+Gap:
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.
