@@ -100,7 +100,7 @@ import { confirmExpiry, readyToErase } from './erasure-expiry';
 import { downloadEngagement, engagements, recordEngagement } from './engagements';
 import { retainedRecords } from './retained-records';
 import { readPeriods, setPeriod } from './retention-clock';
-import { clientQuestion, completeTodo, portalMessageFile, previewPortalMessage, staffMessage, staffTodo } from './portal-items';
+import { clientQuestion, completeTodo, portalMessageFile, previewPortalMessage, questionQueue, staffMessage, staffTodo, triageQuestion } from './portal-items';
 import { approveCoverage, coveragePlans, previewCoverage, resolveConflict } from './coverage';
 import { addBlock, capacity, removeBlock, setCapacity, setEstimate } from './capacity';
 import { forecast, saveScenario, scenarios } from './forecast';
@@ -278,6 +278,7 @@ api.post(`${P}/document-packets/:id/annotations`, as(async(a,c)=>annotatePacket(
 api.post(`${P}/document-packets/:id/review`, as(async(a,c)=>reviewPacket(db(c),a,param(c),await body(c))));
 api.get(`${P}/state`, as((a, c) => workspace(db(c), a)));
 api.get(`${P}/inbox`, as((a, c) => inbox(db(c), a)));
+api.get(`${P}/inbox/questions`, as((a, c) => questionQueue(db(c), a)));
 api.get(`${P}/mfa`, asOpen((a, c) => mfaState(db(c), a)));
 api.post(`${P}/mfa/totp/start`, asOpen(async (a, c) => startTotp(db(c), a, sealer(c), await body(c))));
 api.post(`${P}/mfa/totp/confirm`, asOpen(async (a, c) => confirmTotp(db(c), a, sealer(c), await body(c))));
@@ -407,6 +408,7 @@ api.post(`${P}/coverage/conflicts/:id/resolve`, as(async (a, c) => resolveConfli
 api.post(`${P}/jobs/:id/estimates`, as(async (a, c) => setEstimate(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/portal/messages/preview`, as(async (a, c) => previewPortalMessage(c.env, a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/portal/messages`, as(async (a, c) => staffMessage(c.env, a, param(c), await body(c))));
+api.post(`${P}/jobs/:id/portal/questions/:question/triage`, as(async (a, c) => triageQuestion(db(c), a, param(c), param(c, 'question'), await body(c))));
 api.post(`${P}/jobs/:id/portal/todos`, as(async (a, c) => staffTodo(c.env, a, param(c), await body(c))));
 api.post(`${P}/threads/:id/resolve`, as(async (a, c) => resolveThread(c.env, a, param(c), await body(c))));
 api.get(`${P}/notifications/settings`, as((a,c)=>notificationSettings(db(c),a)));

@@ -104,7 +104,7 @@ export async function workspace(db: D1Database, actor: Actor) {
   const jobs = await rows(db, `SELECT b_jobs.*,c.name client_name,
       (SELECT COUNT(*) FROM b_requests r WHERE r.job_id=b_jobs.id AND r.organizer_active=1 AND r.status<>'accepted') open_requests,
       (SELECT COUNT(*) FROM b_job_steps s WHERE s.job_id=b_jobs.id AND ${pendingStep('s')}) open_steps,
-      (SELECT COUNT(*) FROM b_portal_items p WHERE p.job_id=b_jobs.id AND p.kind='question' AND p.status='open') client_questions,
+      (SELECT COUNT(*) FROM b_portal_items p WHERE p.job_id=b_jobs.id AND p.kind='question' AND p.status='open' AND p.triage_done_at IS NULL) client_questions,
       ${stageSql('b_jobs')} stage,(SELECT name FROM b_sub_statuses WHERE id=b_jobs.sub_status_id) sub_status,w.name work_type,w.color work_type_color
     FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id LEFT JOIN b_work_types w ON w.id=b_jobs.work_type_id
     WHERE ${readableJobSql}
