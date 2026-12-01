@@ -17,6 +17,7 @@ export async function mintIntegrationKey(db:D1Database,actor:Actor,body:Data) {
  insist(Array.isArray(body.actions) && body.actions.length>0 && body.actions.length<=INTEGRATION_ACTIONS.length,'Choose explicit actions');
  const actions=[...new Set(body.actions.map((value:unknown)=>text(value,'Action',50)))];
  insist(actions.every(a=>INTEGRATION_ACTIONS.includes(a as never)),'Unknown integration action');
+ const downloadOriginals=actions.includes(DOCUMENT_DOWNLOAD)?1:0;
  insist(Array.isArray(body.clientIds) && body.clientIds.length>0 && body.clientIds.length<=100,'Choose between 1 and 100 clients');
  const clients=[...new Set(body.clientIds.map((value:unknown)=>text(value,'Client',100)))];
  const keyId=id(),key=secret('blotter_integration_'),at=now();
@@ -24,7 +25,7 @@ export async function mintIntegrationKey(db:D1Database,actor:Actor,body:Data) {
  AND EXISTS(SELECT 1 FROM b_access_stepups WHERE session_id=? AND email=? AND verified_at>?)`,actor.email,actor.sessionId,actor.email,new Date(Date.now()-300000).toISOString());
  const checks=clients.flatMap(client=>guard(db,'EXISTS(SELECT 1 FROM b_clients WHERE id=? AND merged_into IS NULL AND erased_at IS NULL)',client));
  await atomic(db,actor,[factor,...checks,stmt(db,"INSERT INTO b_integration_keys(id,label,creator_id,creator_email,digest,status,actions,reason,created_at) VALUES(?,?,?,?,?,'active',?,?,?)",keyId,label,actor.id,actor.email,await digest(key),JSON.stringify(actions),reason,at),
- ...clients.map(client=>stmt(db,'INSERT INTO b_integration_clients(key_id,client_id) VALUES(?,?)',keyId,client)),audit(db,actor,'integration.key_created',keyId,JSON.stringify({label,actions,clientIds:clients,reason})),done]);
+ ...clients.map(client=>stmt(db,'INSERT INTO b_integration_clients(key_id,client_id,download_originals) VALUES(?,?,?)',keyId,client,downloadOriginals)),audit(db,actor,'integration.key_created',keyId,JSON.stringify({label,actions,clientIds:clients,reason})),done]);
  return {id:keyId,key,label,actions,clientIds:clients};
 }
 export async function revokeIntegrationKey(db:D1Database,actor:Actor,keyId:string,body:Data) {
@@ -37,15 +38,11 @@ export async function revokeIntegrationKey(db:D1Database,actor:Actor,keyId:strin
 
 /** Moving jobs to a survivor must not give existing keys access to their originals. */
 export function revokeMergedDocumentGrants(db:D1Database,actor:Actor,survivorId:string) {
- const affected=`status='active' AND EXISTS(SELECT 1 FROM b_integration_clients c WHERE c.key_id=k.id AND c.client_id=?)
-  AND EXISTS(SELECT 1 FROM json_each(k.actions) WHERE value=?)`;
  return [stmt(db,`INSERT INTO b_audit(id,actor,action,object_id,detail,at)
-   SELECT lower(hex(randomblob(16))),?,'integration.document_grant_revoked',k.id,json_object('clientId',?,'reason','Client merge moved jobs'),?
-   FROM b_integration_keys k WHERE ${affected}`,actor.email,survivorId,now(),survivorId,DOCUMENT_DOWNLOAD),
-  stmt(db,`UPDATE b_integration_keys AS k
-   SET status=CASE WHEN json_array_length(k.actions)=1 THEN 'suspended' ELSE status END,
-   actions=(SELECT json_group_array(value) FROM json_each(k.actions) WHERE value<>?)
-   WHERE ${affected}`,DOCUMENT_DOWNLOAD,survivorId,DOCUMENT_DOWNLOAD)];
+   SELECT lower(hex(randomblob(16))),?,'integration.document_grant_revoked',s.key_id,json_object('clientId',s.client_id,'reason','Client merge moved jobs'),?
+   FROM b_integration_clients s JOIN b_integration_keys k ON k.id=s.key_id
+   WHERE s.client_id=? AND s.download_originals=1 AND k.status='active'`,actor.email,now(),survivorId),
+  stmt(db,'UPDATE b_integration_clients SET download_originals=0 WHERE client_id=? AND download_originals=1',survivorId)];
 }
 
 export async function suspendIntegrationKey(db:D1Database,keyId:string) {

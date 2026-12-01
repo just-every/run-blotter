@@ -206,6 +206,7 @@ test('API-002 / BASE-001 scoped document downloads return originals, audit the k
    name: 'Statement.bin', mime: 'application/octet-stream', contentBase64: original.toString('base64'),
   }, h.owner);
   const file = await upload(jobs[0]);
+  const otherGranted = await upload(jobs[1]);
   const outside = await upload(jobs[2]);
   const restricted = await upload(jobs[0]);
   await h.json(`/access/documents/${restricted.id}`, {classification:'Restricted workpaper', reason:'Staff access only', emails:[]}, h.owner);
@@ -270,7 +271,8 @@ test('API-002 / BASE-001 scoped document downloads return originals, audit the k
   await h.json('/restore', {archive, confirm:'RESTORE'}, h.owner, 409);
 
   await h.json('/clients/merge', {survivor:clients[0].id, merged:clients[2].id, keep:{name:'survivor'}}, h.owner);
-  await deny(outside.id, downloadable, 401);
+  await deny(outside.id, downloadable, 404);
+  assert.equal((await download(h, otherGranted.id, downloadable)).status, 200);
   const reviewed = await mint(h, [clients[0]], ['documents:download']);
   const mergedFile = await download(h, outside.id, reviewed);
   assert.equal(mergedFile.status, 200);

@@ -8,6 +8,7 @@ import { harness } from './harness.mjs';
 import { collectionsJourney, gateJourney, holdJourney, invoiceJourney, receivablesJourney } from './invoices-ui.mjs';
 import {stripeEdge} from './stripe-edge.mjs';
 import {assertInvoiceReport} from './invoice-report-proof.mjs';
+import { enroll } from './erasure-fixture.mjs';
 import { ArchiveVerifier, ContentVerifier, makePart } from '@runeditrun/rer/modules/portability/format';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -446,6 +447,14 @@ test('BILL-005 / ERASURE-002 / BASE-001: a gated final copy stays locked until i
     const made = await h.json(`/jobs/${s.job.id}/payment-gates`, gate, h.owner);
     await h.json(`/jobs/${s.job.id}/payment-gates`, gate, h.owner, 409);
     assert.deepEqual([made.locked, made.remainingCents, made.invoiceNumber], [true, 30000, `INV-${String((await h.json(`/invoices/${a.id}`, undefined, h.owner)).number).padStart(6, '0')}`]);
+    const factor = await enroll(h, h.owner);
+    await h.json('/access/step-up', { recoveryCode: factor.recovery[0] }, h.owner);
+    const integration = await h.json('/integration-keys', {
+      label: 'Document delivery', reason: 'Reviewed final-copy workflow', clientIds: [s.client.id], actions: ['documents:download'],
+    }, h.owner);
+    const integrationPath = `/v1/documents/${encodeURIComponent('deliverable:' + final.id)}/file`;
+    const authorization = { authorization: `Bearer ${integration.key}` };
+    assert.doesNotMatch((await h.json(integrationPath, undefined, '', 404, authorization)).error, /INV-|paid|locked/);
     // Locked: the listing says so, the file door and a bearer share both refuse, and the client's own record stays open.
     const lockedList = (await listed())[0]; assert.deepEqual([lockedList.locked.invoiceNumber, lockedList.locked.remainingCents], [made.invoiceNumber, 30000]);
     const refused = await file(final); assert.equal(refused.status, 402); assert.match((await refused.json()).error, /locked until invoice INV-\d+ is paid/);
@@ -487,6 +496,9 @@ test('BILL-005 / ERASURE-002 / BASE-001: a gated final copy stays locked until i
     await h.json(`/invoice-credits/${ach.id}/settle`, { evidence: 'Bank settled the transfer' }, s.preparer, 403);
     await h.json(`/invoice-credits/${ach.id}/settle`, { evidence: 'Bank settled the transfer' }, h.owner);
     assert.equal(await (await file(final)).text(), 'Final return copy', 'The settled ACH payment pays the invoice and releases the file');
+    const integrationFile = await h.send('/api/blotter' + integrationPath, undefined, '', authorization);
+    assert.equal(integrationFile.status, 200);
+    assert.deepEqual(Buffer.from(await integrationFile.arrayBuffer()), Buffer.from('Final return copy'));
     assert.equal(await ownCopy(), 'Client supplied record');
     // A card receipt that covers the whole invoice releases a second file at once.
     await h.json(`/jobs/${s.job.id}/payment-gates`, { deliverableId: second.deliverableId, invoiceId: b.id, reason: 'Second copy is released on payment' }, h.owner);

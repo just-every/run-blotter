@@ -26,15 +26,12 @@ export async function integrationDownload(db: D1Database, actor: Actor, fileKey:
   const grant = actor.integration;
   insist(grant?.action === DOCUMENT_DOWNLOAD, 'This integration key does not grant document downloads', 403);
   insist(fileKey.length <= 250, 'Invalid document identifier');
-  // Client creation also adds a scope row. Its replay receipt distinguishes
-  // that automatic scope from the clients a principal picked for this key.
   const scopedFile = `FROM b_document_sources f JOIN b_clients c ON c.id=f.client_id
-    JOIN b_integration_clients s ON s.client_id=c.id AND s.key_id=?
+    JOIN b_integration_clients s ON s.client_id=c.id AND s.key_id=? AND s.download_originals=1
     WHERE f.file_key=? AND c.erased_at IS NULL AND c.merged_into IS NULL AND f.content_base64 IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM b_api_client_writes w WHERE w.actor_email=? AND w.client_id=c.id)
     AND NOT EXISTS(SELECT 1 FROM b_sensitive_documents d WHERE d.file_key=f.file_key)
     AND (f.kind<>'deliverable' OR NOT ${gateLockedSql})`;
-  const params = [grant.keyId, fileKey, `integration:${grant.keyId}`, fileKey];
+  const params = [grant.keyId, fileKey, fileKey];
   const file = await stmt(db, `SELECT f.* ${scopedFile}`, ...params).first<Data>();
   insist(file, 'File not found in the integration client scope', 404);
   const response = await downloadResponse(db, file);
