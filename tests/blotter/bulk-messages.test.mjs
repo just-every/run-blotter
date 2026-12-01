@@ -40,6 +40,10 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     await h.json('/team', { email: lead, name: 'Review Lead', role: 'reviewer' }, h.owner);
     await h.json('/team/invite', { email: lead }, h.owner);
     const reviewer = await h.login(lead);
+    const prep = 'preparer@example.test';
+    await h.json('/team', { email: prep, name: 'Preparer', role: 'preparer' }, h.owner);
+    await h.json('/team/invite', { email: prep }, h.owner);
+    const preparer = await h.login(prep);
     await h.json('/portal-policy', { mfaRequired: false, reason: 'Exercise accepted grants with optional factor policy' }, h.owner);
     const work = await h.json('/templates', { name: 'Monthly close', recurrence: 'monthly', steps: 'Review ledger', requests: 'Bank statement' }, h.owner);
     const add = (name, contacts, tags = ['portal-kickoff']) => h.json('/clients', { name, contacts, tags, entityType: 'individual' }, h.owner);
@@ -47,9 +51,11 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     const birch = await add('Birch Books', [contact('Bruno Cruz', 'bruno@example.test', { language: 'es' })]);
     const cedar = await add('Cedar Books', [contact('Colin Hale', 'colin@example.test')]);
     const dogwood = await add('Dogwood Books', [contact('Dana Vale', 'dana@example.test')]);
+    const elm = await add('Elm Books', [contact('Erin Moss', 'erin@example.test')]);
+    const fir = await add('Fir Books', [contact('Flynn Cole', 'flynn@example.test')]);
     const other = await add('Colin Other Entity', [contact('Colin Hale', 'colin@example.test')], ['other']);
     const rule = {};
-    for (const c of [alder, birch, cedar, dogwood, other]) {
+    for (const c of [alder, birch, cedar, dogwood, elm, fir, other]) {
       rule[c.id] = await h.json('/rules', { clientId: c.id, templateId: work.id, firstPeriod: '2999-01-01', leadMonths: 0, dueDays: 20, dueNote: 'Firm target', preparerEmail: 'owner@example.test', reviewerEmail: lead }, h.owner);
     }
     const anna = alder.contacts.find(c => c.email === 'anna@example.test'), eden = alder.contacts.find(c => c.email === 'eden@example.test');
@@ -57,6 +63,7 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     const otherAlderCookie = await invite(h, alder, eden), birchCookie = await invite(h, birch);
     await invite(h, other);
     const cedarCookie = await invite(h, cedar);
+    const elmCookie = await invite(h, elm), firCookie = await invite(h, fir);
     await invite(h, dogwood, dogwood.contacts[0], false);
     // Email withdrawal does not close the contact's accepted portal grant.
     await h.json(`/clients/${alder.id}/contacts`, { id: anna.id, revision: anna.revision, emailConsent: false }, h.owner);
@@ -67,6 +74,7 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     const previewInput = { class: 'engagement', channel: 'portal', templateId: template.id, workTypeId: 'wt-' + work.id, tag: 'portal-kickoff', reason: 'Month-end status for current clients' };
     await h.json('/bulk-messages/preview', { ...previewInput, class: 'marketing', idempotencyKey: 'portal-marketing' }, reviewer, 409);
     await h.json('/bulk-messages/preview', { ...previewInput, idempotencyKey: 'portal-unauthenticated' }, '', 401);
+    await h.json('/bulk-messages/preview', { ...previewInput, idempotencyKey: 'portal-preparer' }, preparer, 403);
     const sendAt = new Date(Math.ceil(Date.now() / 60_000) * 60_000 + 60 * 60_000).toISOString();
     const preview = await composePortalNotices(h, template.id, previewInput.workTypeId, sendAt);
     const { id, fingerprint } = preview.batch;
@@ -80,12 +88,17 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     for (const [c, cookie] of [[alder, alderCookie], [birch, birchCookie], [cedar, cedarCookie], [other, cedarCookie]]) assert.deepEqual(await inbox(c, cookie), []);
 
     await h.json(`/clients/${cedar.id}/contacts/${cedar.contacts[0].id}/portal-revoke`, { reason: 'Account access ended before dispatch' }, h.owner);
+    await h.json(`/rules/${rule[elm.id].id}/status`, { status: 'paused' }, h.owner);
+    await h.json('/jobs', { clientId: elm.id, templateId: work.id, periodStart: '2026-11-01', dueDate: '2027-01-15', dueNote: 'Firm target', preparerEmail: 'owner@example.test', reviewerEmail: lead }, h.owner);
+    await h.json(`/clients/${fir.id}/contacts`, contact('Fran Cole', 'fran@example.test'), h.owner);
     const mailCount = h.mails.length;
     await Promise.all([h.scheduled(Date.parse(sendAt)), h.scheduled(Date.parse(sendAt))]);
     const delivered = await h.json(batch, undefined, reviewer);
     assert.equal(delivered.batch.status, 'sent');
-    assert.deepEqual(delivered.counts, { delivered: 2, held: 1 });
+    assert.deepEqual(delivered.counts, { delivered: 2, held: 3 });
     assert.match(delivered.recipients.find(r => r.client_id === cedar.id).held_reason, /portal access revoked/);
+    assert.match(delivered.recipients.find(r => r.client_id === elm.id).held_reason, /previewed engagement basis/);
+    assert.match(delivered.recipients.find(r => r.client_id === fir.id).held_reason, /more than one primary contact/);
     assert.equal(h.mails.length, mailCount, 'Portal notices do not send email');
     assert.ok((await h.json(batch + '/schedule', { fingerprint }, reviewer)).resubmitted);
     await h.json(batch + '/run', {}, reviewer);
@@ -99,6 +112,8 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     await h.json(entity(cedar), undefined, cedarCookie, 404);
     assert.deepEqual(await inbox(other, cedarCookie), [], 'The account still holds a different entity');
     assert.deepEqual(await inbox(cedar, await invite(h, cedar)), [], 'Reinviting the held recipient does not publish the missed notice');
+    assert.deepEqual(await inbox(elm, elmCookie), [], 'New work cannot replace the reviewed engagement');
+    assert.deepEqual(await inbox(fir, firCookie), [], 'An ambiguous role holds the notice');
     const file = c => `/api/blotter${entity(c)}/inbox/${alderInbox[0].id}/files/1`;
     assert.equal(await (await h.request(file(alder), undefined, alderCookie)).text(), bytes);
     assert.equal((await h.request(file(alder), undefined, otherAlderCookie)).status, 404);
@@ -111,11 +126,18 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
 
     const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     restored = await harness();
+    await restored.json(entity(alder), undefined, alderCookie, 401);
     await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.deepEqual((await restored.json(batch, undefined, restored.owner)).recipients, delivered.recipients);
     await restored.json(entity(alder), undefined, alderCookie, 401);
     const restoredCookie = await signIn(restored, anna.email);
     assert.deepEqual((await restored.json(entity(alder), undefined, restoredCookie)).inbox, alderInbox);
+    assert.equal(await (await restored.request(file(alder), undefined, restoredCookie)).text(), bytes);
+    await restored.json(`/clients/${alder.id}/contacts/${anna.id}/portal-revoke`, { reason: 'Remove access to delivered notices' }, restored.owner);
+    await restored.json(entity(alder), undefined, restoredCookie, 404);
+    assert.equal((await restored.request(file(alder), undefined, restoredCookie)).status, 404);
+    await restored.close();
+    restored = undefined;
     await h.json(`/rules/${rule[alder.id].id}/status`, { status: 'paused' }, h.owner);
     const detail = await h.json(`/clients/${alder.id}/detail`, undefined, h.owner);
     await h.json(`/clients/${alder.id}/lifecycle`, { lifecycle: 'archived', revision: detail.revision }, h.owner);
@@ -123,9 +145,13 @@ test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notice
     assert.ok(removal.erase.some(e => e.table === 'b_bulk_recipients' && e.count === 1));
     await h.json(`/clients/${alder.id}/erasure`, { planHash: removal.planHash, confirm: 'Alder Books', reason: 'Client requested erasure' }, h.owner);
     const erased = (await h.json(batch, undefined, h.owner)).recipients.find(r => r.client_id === alder.id);
-    assert.deepEqual([erased.subject, erased.body, erased.attachments], [null, null, '[]']);
+    assert.deepEqual([erased.basis, erased.subject, erased.body, erased.attachments], ['', null, null, '[]']);
     const refusedFile = await h.request(file(alder), undefined, alderCookie);
     assert.ok([401, 404].includes(refusedFile.status));
+    const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    restored = await harness();
+    const stale = await restored.json('/restore', { archive, journal, confirm: 'RESTORE' }, restored.owner, 409);
+    assert.match(stale.error, /erasure/);
   } finally {
     await restored?.close();
     await h.close();

@@ -18,6 +18,7 @@ import { LINK_PREVIEW, localize, render, templateFiles, usable, valuesFor } from
 import { tr } from '../i18n/catalog';
 import { marketingGrantSql, marketingHold, withdrawnSql } from './marketing-consent';
 import { clientGrantSql } from './access-sql';
+import { contactRequestSql } from './organizers-requests';
 import { liveGrantSql } from './portal-accounts';
 import { Fault, atomic, audit, digest, human, id, insist, integer, need, now, optional, rows, secret, stmt, text, type Actor, type Data } from './model';
 
@@ -34,7 +35,7 @@ const opener = (s: string) => ENGAGEMENT_OPENERS.some(k => new RegExp(`\\{\\{\\s
 /** An engagement template that attaches each recipient's document request through its own upload link. */
 const attachesRequest = (t: Data) => /\{\{\s*portal_link\s*\}\}/.test(`${t.subject}\n${t.body}`);
 
-type Candidate = { client: Data; contact: Data; basis: string; jobId: string | null; job: Data | null; portalGrant?: Data };
+type Candidate = { client: Data; contact: Data; basis: string; jobId: string | null; job: Data | null; ruleId?: string; portalGrant?: Data };
 const portalGrant = (db: D1Database, clientId: string, contactId: string) => stmt(db, `SELECT g.account_id,g.accepted_at FROM b_portal_grants g
   WHERE g.client_id=? AND g.contact_id=? AND ${liveGrantSql('g')}`, clientId, contactId).first<Data>();
 
@@ -45,13 +46,19 @@ async function segment(db: D1Database, filter: Data) {
     AND (?2='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?2)) AND (?3='' OR c.entity_type=?3) ORDER BY c.name,c.id`, filter.workTypeId, filter.tag, filter.entityType);
 }
 
+const activeRule = (db: D1Database, clientId: string, workTypeId: string, ruleId: string | null = null) => stmt(db, `SELECT r.id,t.name FROM b_recurrence_rules r JOIN b_templates t ON t.id=r.template_id
+  WHERE r.client_id=? AND r.status='active' AND (?='' OR 'wt-'||r.template_id=?) AND (? IS NULL OR r.id=?) ORDER BY t.name,r.id LIMIT 1`, clientId, workTypeId, workTypeId, ruleId, ruleId).first<Data>();
+const ruleWork = (rule: Data) => ({ title: rule.name, period_label: '', due_date: '', work_type_name: rule.name });
+
 /** The client's current engagement basis (refusal a): an open job, else an active recurring rule, of the filtered work type. */
 async function basisFor(db: D1Database, clientId: string, workTypeId: string) {
   const job = await stmt(db, `SELECT j.*,w.name work_type_name FROM b_jobs j LEFT JOIN b_work_types w ON w.id=j.work_type_id WHERE j.client_id=? AND j.status<>'signed_off' AND (?='' OR j.work_type_id=?) ORDER BY j.due_date,j.id LIMIT 1`, clientId, workTypeId, workTypeId).first<Data>();
-  if (job) return { basis: `open job: ${job.title} ${job.period_label}`, job };
-  const rule = await stmt(db, `SELECT r.id,t.name FROM b_recurrence_rules r JOIN b_templates t ON t.id=r.template_id WHERE r.client_id=? AND r.status='active' AND (?='' OR 'wt-'||r.template_id=?) ORDER BY t.name,r.id LIMIT 1`, clientId, workTypeId, workTypeId).first<Data>();
-  return rule ? { basis: `active recurring rule: ${rule.name}`, job: { title: rule.name, period_label: '', due_date: '', work_type_name: rule.name } as Data, ruleOnly: true } : null;
+  if (job) return { basis: `open job: ${job.title} ${job.period_label}`, job, jobId: job.id };
+  const rule = await activeRule(db, clientId, workTypeId);
+  return rule ? { basis: `active recurring rule: ${rule.name}`, job: ruleWork(rule), jobId: null, ruleId: rule.id } : null;
 }
+
+const portalRequests = `SELECT r.label FROM b_requests r WHERE r.job_id=? AND r.status='requested' AND ${contactRequestSql()} ORDER BY r.ordinal`;
 
 /** Placeholder values for one recipient: only firm, sender, first name and client name for marketing. */
 async function values(db: D1Database, sender: Actor, batchClass: string, c: Candidate, link = '', organizerId: string | null = null, portal = false) {
@@ -60,10 +67,10 @@ async function values(db: D1Database, sender: Actor, batchClass: string, c: Cand
     const v = await valuesFor(db, sender, { title: '', period_label: '', due_date: '' }, contact, [], '');
     return { firm_name: v.firm_name, sender_name: v.sender_name, client_name: v.client_name, contact_first_name: v.contact_first_name } as Record<string, string>;
   }
-  const outstanding = c.jobId ? (await rows(db, `SELECT r.label FROM b_requests r LEFT JOIN b_organizer_requests m ON m.request_id=r.id
+  const outstanding = !c.jobId ? [] : portal ? await rows(db, portalRequests, c.jobId, c.contact.id) : await rows(db, `SELECT r.label FROM b_requests r LEFT JOIN b_organizer_requests m ON m.request_id=r.id
     WHERE r.job_id=? AND r.status='requested' AND r.organizer_active=1
-    AND ((?=0 AND ? IS NULL) OR m.key IS NULL OR EXISTS(SELECT 1 FROM b_organizer_answers a WHERE a.organizer_id=COALESCE(?,m.organizer_id) AND a.key=m.key AND a.contact_id=?)) ORDER BY r.ordinal`, c.jobId, portal ? 1 : 0, organizerId, organizerId, c.contact.id)).map(r => r.label as string) : [];
-  const v = await valuesFor(db, sender, c.job ?? {}, contact, outstanding, link);
+    AND (? IS NULL OR m.key IS NULL OR EXISTS(SELECT 1 FROM b_organizer_answers a WHERE a.organizer_id=? AND a.key=m.key AND a.contact_id=?)) ORDER BY r.ordinal`, c.jobId, organizerId, organizerId, c.contact.id);
+  const v = await valuesFor(db, sender, c.job ?? {}, contact, outstanding.map(r => r.label), link);
   // A rule without a job yet names its work type only; work item, period and due date stay unresolved.
   return { ...v, work_type: c.job?.work_type_name || c.job?.title || '', work_item: c.jobId ? v.work_item : '', period: c.jobId ? v.period : '', due_date: c.jobId ? v.due_date : '' } as Record<string, string>;
 }
@@ -81,7 +88,7 @@ async function candidates(db: D1Database, batchClass: string, filter: Data, role
       const reason = !contact ? `no authorized ${role} contact` : contacts.length > 1 ? `more than one ${role} contact; send to this client individually` : !contact.email ? 'no email address'
         : portal ? (grant ? '' : 'no active, accepted portal grant') : !contact.email_consent ? 'email consent withdrawn' : contact.invalid ? 'address invalid after a hard bounce' : '';
       if (reason) { excluded.push({ client_id: client.id, client: client.name, contact_id: contact?.id ?? null, address: contact?.email ?? '', reason }); continue; }
-      included.push({ client, contact, basis: basis.basis, jobId: basis.ruleOnly ? null : basis.job.id, job: basis.job, portalGrant: grant ?? undefined });
+      included.push({ client, contact, ...basis, portalGrant: grant ?? undefined });
     } else {
       const contacts = await rows(db, `SELECT c.*,${suppressed} invalid,${marketingGrantSql} granted,${withdrawnSql} withdrawn FROM b_client_contacts c WHERE c.client_id=? AND c.active=1 ORDER BY c.name,c.id`, client.id);
       if (!contacts.length) excluded.push({ client_id: client.id, client: client.name, reason: 'no contact' });
@@ -167,12 +174,12 @@ export async function previewBatch(db: D1Database, actor: Actor, body: Data) {
   }
   if (!recipients.length) throw new Fault('No recipient in this segment can receive this message', 409, { exclusions: excluded.map(e => ({ client: e.client, address: e.address ?? '', reason: e.reason })) });
   const batchId = id(), at = now(), chunk = body.chunkSize === undefined ? 50 : integer(body.chunkSize, 'Chunk size', 1, 500);
-  const fingerprint = await digest(JSON.stringify([body.class, channel, t.id, t.version, filter, role, reason, topic, attachOrganizer, recipients.map(({ c, organizer, language, wordingHash }) => [c.client.id, c.contact.id, c.contact.email, c.basis, organizer, language, wordingHash, c.portalGrant]), excluded.map(e => [e.client_id, e.contact_id ?? '', e.reason])]));
+  const fingerprint = await digest(JSON.stringify([body.class, channel, t.id, t.version, filter, role, reason, topic, attachOrganizer, recipients.map(({ c, organizer, language, wordingHash }) => [c.client.id, c.contact.id, c.contact.email, c.basis, organizer, language, wordingHash, c.portalGrant, portal ? c.jobId ?? c.ruleId : null]), excluded.map(e => [e.client_id, e.contact_id ?? '', e.reason])]));
   await atomic(db, actor, [
     stmt(db, 'INSERT INTO b_bulk_batches(id,idempotency_key,class,template_id,template_version,reason,topic,role,filter,fingerprint,status,chunk_size,owner_email,created_by,created_at,attach_organizer,destination) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       batchId, key, body.class, t.id, t.version, reason, topic, role, JSON.stringify(filter), fingerprint, 'previewed', chunk, actor.email, actor.email, at, attachOrganizer ? 1 : 0, channel),
-    ...recipients.map(({ c, organizer, language, wordingHash }, n) => stmt(db, "INSERT INTO b_bulk_recipients(id,batch_id,ordinal,client_id,contact_id,address,dedupe_key,basis,job_id,status,organizer_id,organizer_revision,preview_language,template_wording_hash,portal_account_id,portal_accepted_at) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?)",
-      id(), batchId, n + 1, c.client.id, c.contact.id, c.contact.email, body.class === 'marketing' ? c.contact.email : c.client.id, c.basis, c.jobId, organizer?.id ?? null, organizer?.revision ?? null, language, wordingHash, c.portalGrant?.account_id ?? null, c.portalGrant?.accepted_at ?? null)),
+    ...recipients.map(({ c, organizer, language, wordingHash }, n) => stmt(db, "INSERT INTO b_bulk_recipients(id,batch_id,ordinal,client_id,contact_id,address,dedupe_key,basis,job_id,status,organizer_id,organizer_revision,preview_language,template_wording_hash,portal_account_id,portal_accepted_at,portal_rule_id) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)",
+      id(), batchId, n + 1, c.client.id, c.contact.id, c.contact.email, body.class === 'marketing' ? c.contact.email : c.client.id, c.basis, c.jobId, organizer?.id ?? null, organizer?.revision ?? null, language, wordingHash, c.portalGrant?.account_id ?? null, c.portalGrant?.accepted_at ?? null, portal ? c.ruleId ?? null : null)),
     ...excluded.map(e => stmt(db, 'INSERT INTO b_bulk_exclusions(id,batch_id,client_id,contact_id,address,reason) VALUES(?,?,?,?,?,?)', id(), batchId, e.client_id, e.contact_id ?? null, e.address ?? '', e.reason)),
     audit(db, actor, 'bulk.previewed', batchId, `${body.class}: ${recipients.length} recipients, ${excluded.length} excluded`)]);
   return { ...await batchDetail(db, actor, batchId), untranslated, samples: recipients.slice(0, 3).map(({ c, r }) => ({ client: c.client.name, to: c.contact.email, subject: r.subject, body: r.body })), notice: topic === 'other' ? NOTICE_7216 : null };
@@ -250,6 +257,11 @@ async function recheck(db: D1Database, b: Data, r: Data, linked: boolean) {
   if (r.template_wording_hash ? r.template_wording_hash !== await digest(JSON.stringify([localized.subject, localized.body])) : c.language === 'es') return 'template translation changed; preview again';
   if (b.class === 'engagement') {
     if (!c.authorized || !c.has_role) return 'contact no longer authorized for this role';
+    if (b.destination === 'portal') {
+      const ambiguous = await stmt(db, `SELECT 1 FROM b_client_contacts other WHERE other.client_id=? AND other.id<>?
+        AND other.active=1 AND other.authorized=1 AND EXISTS(SELECT 1 FROM json_each(other.roles) WHERE value=?)`, r.client_id, r.contact_id, b.role).first();
+      return ambiguous ? `more than one ${b.role} contact; preview again` : '';
+    }
     if (!await basisFor(db, r.client_id, JSON.parse(b.filter).workTypeId)) return 'engagement basis ended';
     if (linked && (!c.request_consent || !c.portal)) return 'contact no longer authorized for requests';
     if (linked && !await stmt(db, "SELECT 1 FROM b_jobs WHERE id=? AND status<>'signed_off'", r.job_id).first()) return 'the job holding the attached request closed';
@@ -279,6 +291,15 @@ async function deliver(env: Bindings, deliveryId: string, to: string, subject: s
 
 const historyObject = (r: Data) => r.job_id ?? r.client_id;
 
+/** Render the same job or rule the staff member previewed, without substituting another engagement. */
+async function previewedPortalWork(db: D1Database, r: Data, workType: string) {
+  if (r.job_id) return stmt(db, `SELECT j.*,w.name work_type_name FROM b_jobs j LEFT JOIN b_work_types w ON w.id=j.work_type_id
+    WHERE j.id=? AND j.client_id=? AND j.status<>'signed_off' AND (?='' OR j.work_type_id=?)`, r.job_id, r.client_id, workType, workType).first<Data>();
+  if (!r.portal_rule_id) return null;
+  const rule = await activeRule(db, r.client_id, workType, r.portal_rule_id);
+  return rule ? ruleWork(rule) : null;
+}
+
 /** Publishing and logging a portal notice are one write. Concurrent chunks can only finish a pending row once. */
 async function finishPortalNotice(db: D1Database, b: Data, r: Data, attemptId: string, result: {
   reason: string;
@@ -293,13 +314,15 @@ async function finishPortalNotice(db: D1Database, b: Data, r: Data, attemptId: s
       WHERE g.client_id=r.client_id AND g.contact_id=r.contact_id AND g.account_id=r.portal_account_id AND g.accepted_at=r.portal_accepted_at
       AND c.email=r.address AND c.revision=? AND c.language=r.preview_language
       AND EXISTS(SELECT 1 FROM json_each(c.roles) WHERE value=?) AND ${liveGrantSql('g')})
+    AND NOT EXISTS(SELECT 1 FROM b_client_contacts other WHERE other.client_id=r.client_id AND other.id<>r.contact_id
+      AND other.active=1 AND other.authorized=1 AND EXISTS(SELECT 1 FROM json_each(other.roles) WHERE value=?))
     AND (?=0 OR NOT EXISTS(SELECT 1 FROM b_msg_template_translations t
       WHERE t.template_id=? AND t.version=? AND t.language=r.preview_language))
-    AND (EXISTS(SELECT 1 FROM b_jobs j WHERE j.client_id=r.client_id AND j.status<>'signed_off'
-        AND (r.job_id IS NULL OR j.id=r.job_id) AND (?='' OR j.work_type_id=?))
-      OR (r.job_id IS NULL AND EXISTS(SELECT 1 FROM b_recurrence_rules rr WHERE rr.client_id=r.client_id AND rr.status='active' AND (?='' OR 'wt-'||rr.template_id=?))))`,
+    AND (EXISTS(SELECT 1 FROM b_jobs j WHERE j.id=r.job_id AND j.client_id=r.client_id AND j.status<>'signed_off' AND (?='' OR j.work_type_id=?))
+      OR (r.job_id IS NULL AND EXISTS(SELECT 1 FROM b_recurrence_rules rr WHERE rr.id=r.portal_rule_id
+        AND rr.client_id=r.client_id AND rr.status='active' AND (?='' OR 'wt-'||rr.template_id=?))))`,
     result.subject, result.body, result.attachments, attemptId, at, r.id, b.owner_email,
-    result.contactRevision, b.role, result.missingTranslation ? 1 : 0, b.template_id, b.template_version, workType, workType, workType, workType));
+    result.contactRevision, b.role, b.role, result.missingTranslation ? 1 : 0, b.template_id, b.template_version, workType, workType, workType, workType));
   const reason = 'reason' in result ? result.reason : 'portal eligibility or template wording changed during dispatch';
   writes.push(stmt(db, `UPDATE b_bulk_recipients AS r SET status='held',held_reason=?,attempt_id=?,attempted_at=?
     WHERE id=? AND status='pending' AND EXISTS(${currentBatch})`, `held: not sent (${reason})`, attemptId, at, r.id, b.owner_email));
@@ -347,7 +370,14 @@ export async function runBulk(env: Bindings, at = new Date(), onlyBatch?: string
       }
       const client = await stmt(db, 'SELECT * FROM b_clients WHERE id=?', r.client_id).first<Data>();
       const contact = await stmt(db, 'SELECT * FROM b_client_contacts WHERE id=?', r.contact_id).first<Data>();
-      const job = r.job_id ? await stmt(db, 'SELECT j.*,w.name work_type_name FROM b_jobs j LEFT JOIN b_work_types w ON w.id=j.work_type_id WHERE j.id=?', r.job_id).first<Data>() : (await basisFor(db, r.client_id, JSON.parse(b.filter).workTypeId))?.job ?? null;
+      const workType = JSON.parse(b.filter).workTypeId;
+      const job = portal ? await previewedPortalWork(db, r, workType)
+        : r.job_id ? await stmt(db, 'SELECT j.*,w.name work_type_name FROM b_jobs j LEFT JOIN b_work_types w ON w.id=j.work_type_id WHERE j.id=?', r.job_id).first<Data>()
+          : (await basisFor(db, r.client_id, workType))?.job ?? null;
+      if (portal && !job) {
+        await hold('the previewed engagement basis is unavailable; preview again');
+        continue;
+      }
       // The recipient's own upload link replaces any earlier link it held for this job; only the sent mail carries the secret.
       let link: Awaited<ReturnType<typeof issueLink>> | null = null;
       if (linked) {

@@ -31,7 +31,7 @@ export async function composePortalNotices(h, templateId, workTypeId, sendAt) {
     const preview = page.waitForResponse(res => res.url().endsWith('/bulk-messages/preview') && res.ok());
     await panel.getByRole('button', { name: 'Preview portal notices' }).click();
     const batch = await (await preview).json();
-    await expect(panel.getByText('3 recipients · 1 excluded', { exact: true })).toBeVisible();
+    await expect(panel.getByText('5 recipients · 1 excluded', { exact: true })).toBeVisible();
     await expect(panel.getByText('Monthly close for Alder Books', { exact: true })).toBeVisible();
     await expect(panel.getByText('no active, accepted portal grant', { exact: false })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
