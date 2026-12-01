@@ -11,6 +11,7 @@ import { readKarbonContacts, KARBON_FORMAT } from './karbon';
 
 export const MAPPED_VERSION = 'client-list-v2';
 export const KARBON_VERSION = 'karbon-contacts-v1';
+export const KARBON_RECORD = 'karbon-entity-contacts';
 export const MAPPED_FIELDS = ['client_name','client_id','entity_type','ein','abn','contact_id','contact_name','contact_email','contact_phone','contact_roles','authorized','signer','portal','request_consent','email_consent','consent_note','tags',...MARKETING_FIELDS];
 export const bindingId = (sourceId: string) => 'csv:' + sha256(sourceId);
 export const mappedIdentity = (version: string, sourceId: string) => version === KARBON_VERSION ? `karbon-contacts\0${sourceId}` : sourceId;
@@ -41,7 +42,7 @@ export function mappedSource(raw: unknown, filename: unknown, defs: FieldDef[], 
 
 export async function karbonSource(workbook: unknown, filename: unknown, defs: FieldDef[]) {
   const parsed = await readKarbonContacts(workbook, filename);
-  const columns = Object.fromEntries(['client_name', 'client_id', 'entity_type', 'contact_name', 'contact_email', 'contact_phone'].map(field => [field, field]));
+  const columns = Object.fromEntries(['client_name', 'client_id', 'entity_type', 'contact_name', 'contact_first_name', 'contact_last_name', 'contact_email', 'contact_phone'].map(field => [field, field]));
   return { ...parsed, ...readMappedRows(parsed.rows, parsed.name, defs, columns, parsed.diagnostics), columns, version: KARBON_VERSION };
 }
 
@@ -70,7 +71,7 @@ function readMappedRows(rows: MappedRow[], name: string, defs: FieldDef[], colum
     if(v.contact_name||v.contact_email){
       try{
         const flag=(key:string)=>{const x=v[key]??'';insist(x===''||x==='true'||x==='false',`${key}: use true or false`);return x==='true';};
-        const c=contactValues({name:v.contact_name,email:v.contact_email,phone:v.contact_phone,roles:(v.contact_roles??'').split(';').map(r=>r.trim()).filter(Boolean),authorized:flag('authorized'),signer:flag('signer'),portal:flag('portal'),requestConsent:flag('request_consent'),emailConsent:flag('email_consent'),consentNote:v.consent_note});
+        const c=contactValues({name:v.contact_name,firstName:v.contact_first_name,lastName:v.contact_last_name,email:v.contact_email,phone:v.contact_phone,roles:(v.contact_roles??'').split(';').map(r=>r.trim()).filter(Boolean),authorized:flag('authorized'),signer:flag('signer'),portal:flag('portal'),requestConsent:flag('request_consent'),emailConsent:flag('email_consent'),consentNote:v.consent_note});
         const contactSource=sheet ? c.email || c.phone : v.contact_id||c.email||'';
         insist(contactSource && contactSource.length<=200,'Supply contact_id or email for each contact');
         const contact={sourceId:contactSource,...c};
@@ -93,15 +94,15 @@ function readMappedRows(rows: MappedRow[], name: string, defs: FieldDef[], colum
 export function mappedBundle(parsed:ReturnType<typeof mappedSource>, values: Map<string,Data>, decisions:Data) {
   const { bytes, version } = parsed, karbon = version === KARBON_VERSION;
   const artifactHash=sha256(bytes), blocked=parsed.diagnostics.some(d=>d.severity==='error');
-  const artifact = { name: parsed.name, sha256: artifactHash, size: bytes.length };
-  const source: SourceBundle={artifacts:[karbon ? artifact : {...artifact,original:{status:'available',base64:bytes.toString('base64')}}],diagnostics:parsed.diagnostics,records:parsed.groups.map(g=>{
+  const artifact = { name: parsed.name, sha256: artifactHash, size: bytes.length, original: { status: 'available' as const, base64: bytes.toString('base64') } };
+  const source: SourceBundle={artifacts:[artifact],diagnostics:parsed.diagnostics,records:parsed.groups.map(g=>{
     const decision = Object.hasOwn(decisions, g.sourceId) ? decisions[g.sourceId] : null;
     // Karbon row positions and repeated cards may change when the same contacts are exported again.
     const payload: SourceRecord['payload'] = karbon ? {
-      format: KARBON_FORMAT, name: g.name, type: g.entity_type, fields: g.fields, decision,
-      contacts: [...g.contacts].sort((a, b) => a.sourceId.localeCompare(b.sourceId)),
+      format: KARBON_FORMAT, clientId: values.get(g.sourceId)!.clientId, name: g.name, type: g.entity_type, fields: g.fields,
+      contacts: g.contacts,
     } : {rows:g.raw,mapping:parsed.columns,decision};
-    return {namespace:NAMESPACE,kind:karbon ? 'karbon-entity-contacts' : 'entity-contacts',sourceId:g.sourceId,payload,payloadHash:sha256(canonicalJson(payload)),artifactHash,location:{artifact:parsed.name,row:g.line}};
+    return {namespace:NAMESPACE,kind:karbon ? KARBON_RECORD : 'entity-contacts',sourceId:g.sourceId,payload,payloadHash:sha256(canonicalJson(payload)),artifactHash,location:{artifact:parsed.name,row:g.line}};
   })};
   const mapping:ImportMapping={version,map:r=>blocked?{effects:[],rejection:'Resolve the import errors and duplicate decisions before importing'}:{effects:[{targetKind:'client-bundle',targetId:bindingId(mappedIdentity(version,r.sourceId)),value:values.get(r.sourceId)!}]}};
   return {source,mapping};

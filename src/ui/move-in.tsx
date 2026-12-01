@@ -57,6 +57,16 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
     const result = await api('/import/preview', request);
     if (revision.current === current) { setPreview(result); setReview(result); }
   }, 'Dry run complete; nothing was changed');
+  const downloadOriginal = (jobId: string, hash: string) => run(async () => {
+    const current = await api('/import/status', { id: jobId });
+    const original = current.originals.find((item: Row) => item.sha256 === hash);
+    if (original?.original.status !== 'retained') throw new Error('The original workbook is no longer available.');
+    const bytes = Uint8Array.from(atob(original.original.base64), character => character.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: original.name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }, 'Original workbook downloaded');
   return <div className="grid">
     <Blotter className="wide"><section className="panel">
       <h2>Client and contact import</h2>
@@ -109,7 +119,11 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
           {['completed', 'undoing'].includes(j.state) && <button className="quiet" onClick={() => run(() => api('/import/undo', { id: j.id }), 'Undo processed. Clients that already have jobs are kept.')}>Undo import</button>}
         </div>
       </article>)}
-      {journal && <details open><summary>Journal and undo report</summary><pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256, status: o.original?.status })) }, null, 2)}</pre></details>}
+      {journal && <details open><summary>Journal and undo report</summary>
+        {journal.job.mappingVersion === 'karbon-contacts-v1' && journal.originals.filter((item: Row) => item.original.status === 'retained').map((item: Row) =>
+          <button key={item.sha256} className="quiet" onClick={() => downloadOriginal(journal.job.id, item.sha256)}>Download original workbook</button>)}
+        <pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256, status: o.original?.status })) }, null, 2)}</pre>
+      </details>}
     </section>
   </div>;
 }

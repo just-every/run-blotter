@@ -11,7 +11,11 @@ For a generic client-list CSV, map source columns to the fields below in Move in
 
 In Karbon, open **Contacts → Export** and download the contact details `.xlsx` workbook. In Blotter, sign in as principal, open **Move in**, select **Karbon contact details (.xlsx)**, and upload the workbook as downloaded. Run **Preview (dry run)**, review the warnings and duplicate decisions, then choose **Import these clients**. [Karbon export help](https://help.karbonhq.com/s/articles/1524449-export-download-and-edit-contact-data)
 
-Blotter reads up to 2,000 rows across **Organizations** and **People** in a 1 MB workbook. It creates business and individual clients by Karbon Client Key and carries their own email and phone cards without granting access or consent. Repeated cards are grouped by key. Conflicts report the sheet and row. Groups, membership links, other columns such as birth dates, and separate work exports are outside this import. The journal keeps the workbook name and SHA-256 digest. Keep the workbook in your own records. [Example workbook](fixtures/karbon-contacts.xlsx)
+Blotter reads up to 2,000 rows across **Organizations** and **People** in a 1 MB workbook. It creates business and individual clients by their Karbon key and carries names, email and phone cards without granting access or consent. Repeated cards are grouped by key. Conflicts report the sheet and row. For a possible duplicate, an explicit match records provenance and leaves the native client and its permissions alone.
+
+Preview lists omitted sheets and columns, such as groups, memberships, birth dates, addresses and other accounting fields. Explicitly private, hidden or unfamiliar visibility settings skip the client's rows. A phone Blotter cannot normalize is listed by sheet and row and can be added later in Clients with a country code. Work history and recurring schedules use separate exports.
+
+The principal can download the exact workbook from the journal. Practice archives include these originals. Approved client erasure withdraws the entire original from each import linked to the erased record and fences older archives. Other clients' imported records stay. [Example workbook with fictional data](fixtures/karbon-contacts.xlsx)
 
 ## The shape
 
