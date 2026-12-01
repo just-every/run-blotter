@@ -4,7 +4,7 @@
 import { documentAuthority, freshAccess, requireClient, requireDocument } from './permissions';
 import { insist, rows, stmt, type Actor, type Data } from './model';
 
-const lists = new Set(['/state','/inbox','/search','/board','/calendar','/queue','/plan','/v1/work','/v1/clients','/context','/views','/work-types','/messages/templates','/team','/notifications','/notifications/settings','/signatures/awaiting']);
+const lists = new Set(['/state','/inbox','/search','/board','/calendar','/queue','/plan','/v1/work','/v1/clients','/context','/views','/work-types','/messages/templates','/team','/notifications','/notifications/settings','/signatures/awaiting','/notices']);
 const resources:Record<string,string>={
   jobs:'SELECT client_id FROM b_jobs WHERE id=?',
   requests:'SELECT j.client_id FROM b_requests r JOIN b_jobs j ON j.id=r.job_id WHERE r.id=?',
@@ -95,6 +95,10 @@ export async function accessGate(db:D1Database,actor:Actor,request:Request) {
   // resource-creation doors accept that authority; unknown doors fail closed.
   if(write && (['/v1/time','/jobs','/plan','/notices','/rules','/prepare-reminder','/prepare-rollforward'].includes(path) || (actor.financial && financialCreates.includes(path)))) {
     const body=await request.clone().json() as Data;
+    if(path==='/notices') {
+      const file=await stmt(db,resources.files,String(body.fileId??'')).first<Data>();
+      insist(file,'File not found',404);await requireClient(db,actor,file.client_id);return;
+    }
     if(body.clientId) {await requireClient(db,actor,String(body.clientId));return;}
     if(body.jobId) {const j=await stmt(db,'SELECT client_id FROM b_jobs WHERE id=?',String(body.jobId)).first<Data>();insist(j,'Not found',404);await requireClient(db,actor,j.client_id);return;}
   }

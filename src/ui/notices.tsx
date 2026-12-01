@@ -20,10 +20,15 @@ export function OpenNotice({ fileId, people, run }: { fileId: string; people: Ro
 
 function NoticeResponse({ notice, actor, events, run, tick }: { notice: Row; actor: Row; events: Row[]; run: Run; tick: number }) {
   const [response, setResponse] = useState<Row>();
+  const [error, setError] = useState('');
   const path = `/notices/${notice.id}/responses`;
   useEffect(() => {
     let active = true;
-    api(path).then(value => { if (active) setResponse(value); }).catch(e => { if (active) run(async () => { throw e; }); });
+    api(path).then(value => {
+      if (active) { setResponse(value); setError(''); }
+    }).catch(e => {
+      if (active) { setResponse(undefined); setError(e.message); }
+    });
     return () => { active = false; };
   }, [path, tick]);
   const latest = response?.latest, approved = response?.approved;
@@ -35,13 +40,13 @@ function NoticeResponse({ notice, actor, events, run, tick }: { notice: Row; act
     && (e.kind === 'receipt' || (e.kind === 'response_submitted' && e.result === 'accepted')));
   return <details>
     <summary>Response letter and packet</summary>
-    {!response ? <p>Loading response…</p> : <div className="stack">
+    {!response ? <p>{error || 'Loading response…'}</p> : <div className="stack">
       {approved && <>
         <p>Version {approved.version} approved by {approved.approved_by} {when(approved.approved_at)}</p>
-        <div className="actions">
+        {approved.canRead ? <div className="actions">
           <ExportLink className="button" href={`/api/blotter${path}/${approved.id}/letter`}>Download printable letter (PDF)</ExportLink>
           <ExportLink className="button" href={`/api/blotter${path}/${approved.id}/packet`}>Download manual e-file packet (ZIP)</ExportLink>
-        </div>
+        </div> : <p>Access to all selected supporting files is required to download this version.</p>}
         {notice.status === 'open' && <p className="muted">
           {submission ? `Recorded submission: ${submission.result}. ` : ''}
           {!submissionEvidence && 'Awaiting submission evidence. '}
@@ -50,17 +55,17 @@ function NoticeResponse({ notice, actor, events, run, tick }: { notice: Row; act
       </>}
       {latest && !latest.approved_at && <div>
         <p>Version {latest.version} awaits approval.</p>
-        <details><summary>Review draft and supporting evidence</summary>
+        {latest.canRead ? <details><summary>Review draft and supporting evidence</summary>
           <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{latest.letter}</p>
           {latest.evidence.length > 0 && <ul>{latest.evidence.map((id: string) => {
             const file = files.find(f => f.id === id);
-            return <li key={id}>{file ? <a href={`/api/blotter/notices/${notice.id}/events/${id}/file`}>{file.file_name}</a> : 'Supporting file unavailable'}</li>;
+            return <li key={id}><a href={`/api/blotter/notices/${notice.id}/events/${id}/file`}>{file?.file_name}</a></li>;
           })}</ul>}
-          {canApprove && <Form label={`Approve version ${latest.version}`} disabled={latest.evidence.some((id: string) => !files.some(f => f.id === id))}
+          {canApprove && <Form label={`Approve version ${latest.version}`}
             submit={async () => run(() => api(`${path}/${latest.id}/approve`, {}), 'Response approved')}>{null}</Form>}
-        </details>
+        </details> : <p>Access to all selected supporting files is required to review this draft.</p>}
       </div>}
-      {canDraft && <Form key={latest?.id ?? 'new'} label="Save response draft" submit={async (data, form) => run(
+      {canDraft && <Form key={`${latest?.id ?? 'new'}-${latest?.canRead}`} label="Save response draft" submit={async (data, form) => run(
         () => api(path, { letter: data.letter, evidence: new FormData(form).getAll('evidence'), previousId: latest?.id ?? null }), 'Response draft saved')}>
         <Field label="Response letter" name="letter" hint="Enter the full letter, including the address, notice reference and sign-off.">
           <textarea name="letter" rows={8} maxLength={8000} required defaultValue={latest?.letter ?? ''} />
@@ -83,7 +88,7 @@ function NoticeDetail({ id, actor, run, tick }: { id: string; actor: Row; run: R
   const [d, setD] = useState<Row>();
   useEffect(() => { api('/notices/' + id).then(setD).catch(e => run(async () => { throw e; })); }, [id, tick]);
   if (!d) return <p>Opening notice…</p>;
-  const n = d.notice, isOpen = n.status === 'open', withFiles = d.events.filter((e: Row) => e.file_sha256);
+  const n = d.notice, canEdit = n.status === 'open' && !actor.readOnly, withFiles = d.events.filter((e: Row) => e.file_sha256);
   return <div className="stack">
     <p className="muted">{d.client.name} · {n.agency} {n.notice_type} · {n.tax_period} · notice dated {day(n.notice_date)} · source {d.source.name} ({d.source.channel === 'portal' ? 'client upload' : d.source.uploaded_by})</p>
     <p>Respond by <strong>{day(n.response_due)}</strong> {n.due_verified_at ? <small className="muted">verified by {n.due_verified_by} {when(n.due_verified_at)}</small> : <small className="error">not verified against the notice yet</small>}</p>
@@ -92,7 +97,7 @@ function NoticeDetail({ id, actor, run, tick }: { id: string; actor: Row; run: R
     <ol>{d.events.map((e: Row) => <li key={e.id}><strong>{KINDS[e.kind]}</strong>{e.result && ` (${e.result})`}{e.follow_up_on && ` on ${day(e.follow_up_on)}`}: {e.note}
       {e.file_name && <> · <a href={`/api/blotter/notices/${n.id}/events/${e.id}/file`}>{e.file_name}</a></>} <small className="muted">{e.by_email} {when(e.at)}</small></li>)}</ol>
     {(actor.role !== 'preparer' || n.assignee_email === actor.email) && <NoticeResponse notice={n} actor={actor} events={d.events} run={run} tick={tick} />}
-    {isOpen && <>
+    {canEdit && <>
       <details><summary>Verify the response date</summary>
         <Form label="Record verified date" submit={async data => run(() => api(`/notices/${n.id}/deadline`, data), 'Response date verified')}><Field label="Respond by, as printed on the notice" name="responseDue" type="date" value={n.response_due} /></Form>
       </details>
