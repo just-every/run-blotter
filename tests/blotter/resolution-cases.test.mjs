@@ -118,13 +118,13 @@ test('The 433-F starter supports practitioner review, contact-scoped drafts, sub
       dueNote: 'Practitioner target', preparerEmail, reviewerEmail: address('owner') }, h.owner);
     const job = await start(client.id, prepEmail), otherJob = await start(foreign.id, address('owner'));
     const path = casePath(job), organizer = await current(h, job);
+    assert.deepEqual(organizer.definition, starter.versions.at(-1).organizer);
     const household = client.contacts.find(c => c.email === address('household'));
     const records = client.contacts.find(c => c.email === address('records'));
     const assignments = Object.fromEntries(organizer.definition.questions.map(q => [q.key, ['has_accounts', 'accounts'].includes(q.key) ? records.id : household.id]));
     const send = (j, o, assigned, status = 200) => h.json(`/jobs/${j.id}/organizers/send`, { revision: o.revision, assignments: assigned }, h.owner, status);
     const candidate = (await h.json(path, undefined, h.owner)).candidate;
-    assert.equal(candidate.definition.collectionForm, '433-F');
-    assert.equal(candidate.id, organizer.id);
+    assert.deepEqual(candidate, { id: organizer.id, revision: organizer.revision, definition: organizer.definition });
     assert.match((await send(job, organizer, assignments, 409)).error, /Review this 433-F organizer/);
     await h.json(path, { ...review(organizer), reviewed: false }, h.owner, 400);
     await h.json(path, review(organizer), prep, 403);
@@ -135,7 +135,7 @@ test('The 433-F starter supports practitioner review, contact-scoped drafts, sub
     await send(job, organizer, { ...assignments, accounts: foreign.contacts[0].id }, 409);
     const sent = await send(job, organizer, assignments);
     const token = id => tokenOf(sent.recipients.find(r => r.contactId === id));
-    const recordsToken = token(records.id);
+    const recordsToken = token(records.id), householdToken = token(household.id);
     const other = await current(h, otherJob);
     await create(h, otherJob, other);
     await h.json(casePath(otherJob), undefined, prep, 404);
@@ -171,10 +171,23 @@ test('The 433-F starter supports practitioner review, contact-scoped drafts, sub
     assert.equal(view.answers.accounts.value, first);
     assert.equal(view.organizer.answers.accounts.value, first);
     await save(h, recordsToken, own, {}, true);
+    const householdOrganizer = (await h.json(portal(householdToken))).organizers[0];
+    assert.equal(householdOrganizer.questions.some(q => q.key === 'accounts'), false);
+    await save(h, householdToken, householdOrganizer, {
+      household: answer('Two adults under 65, address unchanged'),
+      has_digital_assets: answer('No'), has_real_estate: answer('No'), has_other_assets: answer('No'),
+      has_credit_cards: answer('No'), has_business: answer('No'), has_business_receivables: answer('No'),
+      has_merchant_accounts: answer('No'), has_wages: answer('No'), has_non_wage_income: answer('No'),
+      living_expenses: answer('Rent USD 1000; food USD 300; transport USD 250'), other_living_expenses: answer('None'),
+    }, true);
     view = await h.json(path, undefined, h.owner);
     assert.equal(view.answers.accounts.value, correction);
-    assert.deepEqual(view.organizer.submissions.map(s => s.answers.accounts.value), [first, correction]);
-    assert.equal(view.organizer.completeness.confirmed, 2);
+    assert.deepEqual(view.organizer.submissions.filter(s => s.contact_id === records.id).map(s => s.answers.accounts.value), [first, correction]);
+    assert.deepEqual(view.organizer.completeness.unresolved, []);
+    assert.equal(view.organizer.completeness.confirmed, view.organizer.completeness.required);
+    await h.json(`/organizers/${organizer.id}/review`, { submissionId: view.organizer.submissions[0].id, note: 'Checked the original against the account statement' }, h.owner);
+    view = await h.json(path, undefined, h.owner);
+    assert.equal(view.organizer.submissions[0].reviewed_by, address('owner'));
     assert.deepEqual(Buffer.from(await (await h.request('/api/blotter/files/' + view.files[0].id, undefined, h.owner)).arrayBuffer()), bytes);
     const history = await h.json(`/clients/${client.id}/history`, undefined, h.owner);
     assert.equal(history.history.filter(e => e.action === 'resolution.case_created' && e.actor === address('owner')).length, 1);
@@ -183,13 +196,28 @@ test('The 433-F starter supports practitioner review, contact-scoped drafts, sub
     restored = await harness();
     await restored.json('/restore', { archive: archived, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     const portable = await restored.json(path, undefined, restored.owner);
-    assert.deepEqual(portable.case, created);
-    assert.deepEqual(portable.answers, view.answers);
-    assert.deepEqual(portable.files, view.files);
+    assert.deepEqual(portable, view);
+    assert.deepEqual(Buffer.from(await (await restored.request('/api/blotter/files/' + portable.files[0].id, undefined, restored.owner)).arrayBuffer()), bytes);
     await restored.json(portal(recordsToken), undefined, undefined, 404);
+    await restored.close(); restored = undefined;
+
     const c = (await h.json(`/clients/${client.id}/contacts`, undefined, h.owner)).find(c => c.id === records.id);
+    own = (await h.json(portal(recordsToken))).organizers[0];
     await h.json(`/clients/${client.id}/contacts`, { id: c.id, revision: c.revision, portal: false }, h.owner);
     await h.json(portal(recordsToken), undefined, undefined, 404);
+    await save(h, recordsToken, own, { accounts: answer('Attempt after revocation') }, true, 404);
+    assert.deepEqual((await h.json(path, undefined, h.owner)).organizer.submissions, view.organizer.submissions);
+    await h.json(`/organizers/${organizer.id}/erase`, { revision: view.organizer.revision, confirm: organizer.definition.name, reason: 'Verified request to erase financial answers' }, h.owner);
+    const erased = await h.json(path, undefined, h.owner);
+    assert.deepEqual(erased.case, created);
+    assert.deepEqual(erased.answers, {});
+    assert.ok(erased.organizer.submissions.every(s => s.answers === null));
+    assert.deepEqual(erased.files, view.files, 'Files follow their own retention policy');
+    assert.deepEqual(await h.json(portal(householdToken)), { organizers: [] });
+    await save(h, householdToken, householdOrganizer, { household: answer('Attempt after erasure') }, true, 404);
+    const latest = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    restored = await harness();
+    assert.match((await restored.json('/restore', { archive: archived, journal: latest, confirm: 'RESTORE' }, restored.owner, 409)).error, /predates an erasure/);
   } finally { await restored?.close(); await h.close(); }
 });
 

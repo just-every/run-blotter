@@ -74,8 +74,10 @@ export const STARTER_LIBRARY: StarterTemplate[] = [
         task('Review the frozen financial question set', 'reviewer', -7, -5, 20, 'Check that the questions fit the engagement, record the resolution case review, and identify the authorized contacts.'),
         task('Review submitted financial information and supporting records', 'reviewer', -2, 0, 40, 'Compare current submitted answers with the supporting originals and record findings for practitioner review.'),
       ],
-      requests: ['Latest collection notice or practitioner’s case summary'],
-      questions: [], organizer: form433FOrganizer, messages: [], budgetMinutes: 60,
+      requests: ['IRS collection notice or firm case summary'],
+      questions: [], organizer: form433FOrganizer,
+      messages: [requestMessage('433-F financial records request', 'Use the secure portal for your assigned questions and supporting files. Use only the last four digits when an account number is requested.')],
+      budgetMinutes: 60,
     }],
   },
   {

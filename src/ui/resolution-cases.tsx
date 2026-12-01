@@ -30,10 +30,12 @@ export function ResolutionCases({ jobId, actor, run, tick }: { jobId: string; ac
           <a href={`#organizer-${record.organizer_id}`}>Inspect answers, corrections and staff review</a>
         </>}
       </> : <>
-        <p>Review the job’s frozen question set before collecting financial information for Form {form}.</p>
+        <p>Review the job’s frozen question set before collecting financial information for Form {form}. Use these answers to prepare the form separately.</p>
+        {form === '433-F' && <p><a href="https://www.irs.gov/pub/irs-pdf/f433f.pdf" target="_blank" rel="noreferrer">IRS Form 433-F and instructions</a></p>}
         <h3>{candidate.definition.name} · version {candidate.definition.version}</h3>
         <ul>{candidate.definition.questions.map((q: Row) => <li key={q.key}>
           {q.label}{q.required ? ' · required' : ''}
+          {q.type === 'choice' && ` · choices: ${q.options.join(', ')}`}
           {q.when && ` · show when “${candidate.definition.questions.find((parent: Row) => parent.key === q.when.question)?.label}” is answered ${q.when.values.join(' or ')}`}
           {q.request && ` · supporting file: ${q.request}`}
         </li>)}</ul>

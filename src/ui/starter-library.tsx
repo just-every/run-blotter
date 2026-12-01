@@ -65,8 +65,8 @@ function Adoption({ adoption: a, owner, run }: { adoption: Row; owner: boolean; 
     </Form> : <p>No library changes available.</p>)}
   </details>;
 }
-const changeLabel = (key: string) => ({ tasks: 'Task', requests: 'Client request', messages: 'Message template', organizerQuestions:'Organizer question',workflowQuestions:'Workflow question',organizerName:'Organizer name',organizerKind:'Organizer kind',budgetMinutes: 'Default time budget (minutes)', description: 'Library description' })[key.split(':')[0] as 'tasks'] ?? 'Library change';
-const describe = (value: any) => value === null ? '(absent)' : typeof value !== 'object' ? String(value) : value.label ? value.type || value.options ? `${value.label}${value.required?' · required':''}${value.when ? ` · when ${value.when.question}: ${(value.when.values??[]).join(', ')}`:''}${value.request?` · document: ${value.request}`:''}` : `${value.label}: ${value.instructions} (${value.estimateMinutes} min)` : `${value.name}: ${value.body}`;
+const changeLabel = (key: string) => ({ tasks: 'Task', requests: 'Client request', messages: 'Message template', organizerQuestions:'Organizer question',workflowQuestions:'Workflow question',organizerName:'Organizer name',organizerKind:'Organizer kind',organizerCollectionForm:'Organizer collection form',organizerSpanishName:'Spanish organizer name',budgetMinutes: 'Default time budget (minutes)', description: 'Library description' })[key.split(':')[0] as 'tasks'] ?? 'Library change';
+const describe = (value: any) => value === null ? '(absent)' : typeof value !== 'object' ? String(value) : value.label ? value.type || value.options ? `${value.label}${value.required?' · required':''}${value.when ? ` · when ${value.when.question}: ${(value.when.values??[]).join(', ')}`:''}${value.request?` · document: ${value.request}`:''}` : `${value.label}: ${value.instructions} (${value.estimateMinutes} min)` : value.body === undefined ? value.name : `${value.name}: ${value.body}`;
 
 export function StarterJobSummary({ content }: { content?: Row }) {
   if (!content) return null;

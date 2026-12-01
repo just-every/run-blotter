@@ -32,6 +32,10 @@ export async function resolutionStaffJourney(h, s, phase) {
     await panel.getByRole('heading', { name: `Resolution case · ${form} collection`, exact: true }).waitFor();
     if (phase === 'create') {
       await expect(panel).toContainText(form === '433-F' ? 'Recent account or line-of-credit statements' : 'Business income and expenses');
+      if (form === '433-F') {
+        await expect(panel.getByRole('link', { name: 'IRS Form 433-F and instructions' })).toBeVisible();
+        await expect(panel).toContainText('choices: Yes, No');
+      }
       await capture(page, panel, form === '433-F' ? 'resolution-433-f-review-questions' : 'resolution-review-questions', 1440);
       await panel.getByRole('checkbox', { name: `I reviewed this version’s questions for ${form} collection on this job.` }).check();
       const response = page.waitForResponse(r => r.url().endsWith('/resolution-case') && r.request().method() === 'POST');

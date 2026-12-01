@@ -189,9 +189,9 @@ A principal can adopt the Form 433-F financial organizer from the US starter lib
 
 The case records its exact form, organizer id, job id, definition version and review actor and time. Later template publication leaves it unchanged. The same read returns submitted current confirmations, completeness, supporting original file references, and the organizer's attributed submission and review history. Staff inspect drafts separately through the organizer. Contact collection uses the existing PORTAL-004 doors and explicit per-question responsibility. A designated collection organizer opens to assigned contacts after practitioner case review.
 
-Transcript context is unavailable. The organizer collects information for the practitioner, who remains responsible for preparing forms and making resolution decisions.
+Transcript context is unavailable. The starter questionnaire follows the [July 2024 IRS Form 433-F](https://www.irs.gov/pub/irs-pdf/f433f.pdf). The practitioner prepares the form and handles full personal identifiers, signatures and IRS allowances separately.
 
-Case records contain structural links and practitioner attribution only. Archives preserve those links and the existing organizer and file custody. Holds refuse answer erasure. Submitted originals consumed by signed-off work follow that work's retention and expiry rules. Whole-client erasure preserves consumed originals, clears drafts and revokes links. The ordinary case read hides erased-client content, and the current-journal restore fence refuses stale archives.
+Case records contain structural links and practitioner attribution only. Archives preserve those links and the existing organizer and file custody. Client contacts require fresh portal links after restore. Holds refuse answer erasure. Submitted originals consumed by signed-off work follow that work's retention and expiry rules. Whole-client erasure preserves consumed originals, clears drafts and revokes links. The ordinary case read hides erased-client content, and the current-journal restore fence refuses stale archives.
 
 ## PORTAL-004 conditional organizers
 
