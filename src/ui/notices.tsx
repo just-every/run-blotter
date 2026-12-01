@@ -68,7 +68,7 @@ function NoticeResponse({ notice, actor, events, run, tick }: { notice: Row; act
         <fieldset>
           <legend>Supporting evidence</legend>
           <p className="muted">Select up to ten files. Add supporting files to the notice under Record work.</p>
-          {files.map(file => <label key={file.id} className="row">
+          {files.map(file => <label key={file.id} className="check">
             <input type="checkbox" name="evidence" value={file.id} defaultChecked={latest?.evidence.includes(file.id)} />
             {file.file_name}
           </label>)}

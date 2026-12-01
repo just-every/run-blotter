@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## NOTICE-002 — Notice response drafting through the mail and e-file path
+
+Status: **done**.
+
+Evidence: `src/blotter/notices.ts`; `src/ui/notices.tsx`; `migrations/core/0124_notice_responses.sql`; `tests/blotter/flows.test.mjs` (DUE-002 / NOTICE-002 tax notice journey)
+
+Gap:
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.
