@@ -1,7 +1,7 @@
 import { SmsConsent } from './sms-consent';
 import { useEffect, useState } from 'react';
 import { AiDisclosure } from './ai-disclosure';
-import { Field, Form, Status, type Row } from './common';
+import { Field, Form, MessageText, Status, day, type Row } from './common';
 import { ClientBilling } from './client-billing';
 import { LanguageProvider, useLanguage, useT } from './i18n';
 import type { Language } from '../i18n/catalog';
@@ -35,7 +35,7 @@ export function ClientAccount() {
   return <LanguageProvider language={language}>
     <Page branding={branding} me={me} entity={entity} chosen={chosen} link={link} notice={notice} failure={failure} codes={codes}
       spend={() => act(async () => { await call(link!.kind === 'invite' ? '/accept' : '/sign-in/confirm', { token: link!.token }); setLink(undefined); await load(); })}
-      choose={clientId => act(async () => { setChosen(clientId); setEntity(await call(`/entities/${clientId}`)); })}
+      choose={clientId => act(async () => { const next = await call(`/entities/${clientId}`); setChosen(clientId); setEntity(next); })}
       act={act} load={load} setCodes={setCodes} setEntity={setEntity} setMe={setMe} />
   </LanguageProvider>;
 }
@@ -101,6 +101,15 @@ function Home(p: PageProps & { me: Row }) {
       {p.me.entities.length > 1 ? <Field label={t('account.switch')} name="entity"><select name="entity" value={p.chosen} onChange={event => p.choose(event.target.value)}>{p.me.entities.map((x: Row) => <option key={x.clientId} value={x.clientId}>{x.name}</option>)}</select></Field>
         : <p><strong>{e.name}</strong></p>}
       <button className="quiet" onClick={signOut}>{t('account.signOut')}</button>
+    </section>
+    <section className="panel" aria-labelledby="client-inbox"><h2 id="client-inbox">{t('account.inbox')}</h2>
+      {e.inbox.length ? <ul className="list">{e.inbox.map((n: Row) => <li key={n.id}>
+        <div className="split"><strong>{n.subject}</strong><time className="muted" dateTime={n.deliveredAt}>{day(n.deliveredAt)}</time></div>
+        <MessageText>{n.body}</MessageText>
+        {n.attachments.length > 0 && <ul className="list">{n.attachments.map((f: Row) => <li key={f.ordinal}>
+          <a href={`${path}/inbox/${n.id}/files/${f.ordinal}`}>{t('account.download', { name: f.name })}</a>
+        </li>)}</ul>}
+      </li>)}</ul> : <p className="muted">{t('account.none')}</p>}
     </section>
     <section className="panel" aria-labelledby="work"><h2 id="work">{t('account.work')}</h2>
       {e.work.length ? <ul className="list">{e.work.map((w: Row) => <li key={w.id}>{t('account.workLine', { title: w.title, period: w.period, status: w.progress.status })}<br /><small className="muted">{w.progress.nextAction}</small></li>)}</ul> : <p className="muted">{t('account.none')}</p>}

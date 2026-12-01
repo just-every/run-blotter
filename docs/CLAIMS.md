@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## MSG-002 — Bulk client messages
+
+Status: **partial**.
+
+Evidence: `src/blotter/bulk-messages.ts`; `src/blotter/bulk-organizers.ts`; `migrations/core/0078_bulk_organizers.sql`; `tests/blotter/bulk-organizers.test.mjs`; `src/blotter/bulk-events.ts`; `src/blotter/marketing-consent.ts`; `src/blotter/unsubscribe-page.ts`; `src/blotter/messages.ts`; `src/blotter/intake.ts`; `src/blotter/intake-page.ts`; `src/blotter/prospects.ts`; `src/blotter/merges.ts`; `src/blotter/offboarding.ts`; `migrations/core/0075_bulk_messages.sql`; `migrations/core/0076_marketing_merge_holds.sql`; `API.md`; `tests/blotter/bulk-messages.test.mjs` (named MSG-002 / BASE-001 and MSG-002 consent carriers journeys); `src/blotter/imports/marketing.ts`; `src/ui/move-in.tsx`; `migrations/core/0079_import_marketing.sql`; `tests/blotter/import-mapping.test.mjs`; `tests/blotter/import-marketing-ui.mjs`; `src/blotter/marketing-suppression.ts`; `tests/blotter/import-mapping.test.mjs` ("an erasure between import chunks"); `src/ui/bulk-notices.tsx`; `src/ui/client-account.tsx`; `migrations/core/0124_bulk_portal_notices.sql`; `tests/blotter/bulk-messages.test.mjs` (MSG-002 / PORTAL-002 / BASE-001 signed-in bulk notices); `tests/blotter/bulk-notices-ui.mjs`
+
+Gap: Native email batches, class/consent refusals, rechecked throttled dispatch, unsubscribe, signed provider events, per-recipient request links and assigned-organizer invitations, the intake checkbox grant, contact-merge consent and offboarding batch transfer exist. The staff composer and signed-in portal support scheduled engagement notices. Remaining work includes real-provider proof, reply threading, portal marketing, portal request or organizer attachments, incumbent migration consent mapping and contact-only erasure suppression. Whole-client hashed withdrawal suppression now fences resumed import chunks atomically. Native CSV consent mapping with separately reviewed opt-ins and principal attestation exists. Template-version file attachments are implemented and asserted in `tests/blotter/bulk-messages.test.mjs` ("MSG-002 / NOTIFY-001 / BASE-001 bulk engagement and marketing messages").
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { harness } from './harness.mjs';
 import { bulkFailureJourney } from './bulk-failure-ui.mjs';
+import { composePortalNotices, openPortalInbox } from './bulk-notices-ui.mjs';
 
 const consentAt = new Date(Date.now() - 30 * 86_400_000).toISOString();
 const pdf = (name, text) => ({ name, mime: 'application/pdf', contentBase64: Buffer.from(text).toString('base64') });
@@ -13,6 +14,123 @@ const signed = (event, id) => {
   return { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': 'v1,' + createHmac('sha256', key).update(`${id}.${ts}.${JSON.stringify(event)}`).digest('base64') };
 };
 const firm = { name: 'Cardinal Tax & Books', ein: '12-3456789', entity: 'LLC', address: '100 Main Street', city: 'Raleigh', state: 'NC', zip: '27601', fiscalYearEnd: '12-31', services: 'Individual tax', currency: 'USD', timeZone: 'America/New_York', notificationStart: '08:00', notificationEnd: '18:00', calendars: [] };
+
+test('MSG-002 / PORTAL-002 / BASE-001: staff schedule personalized portal notices, dispatch honors live contact grants, and a rerun leaves one notice per recipient', async () => {
+  const h = await harness(); let restored;
+  const acceptLink = async (host, address, type, path) => {
+    const mail = host.mails.findLast(m => m.to.includes(address) && m.text.includes(`/client?${type}=`));
+    assert.ok(mail, 'Portal link was mailed');
+    const token = new URL(mail.text.split('\n').find(line => line.includes(`/client?${type}=`))).searchParams.get(type);
+    const res = await host.request('/api/blotter/client/' + path, { token });
+    assert.equal(res.status, 200, await res.clone().text());
+    return res.headers.getSetCookie()[0].split(';')[0];
+  };
+  const invite = async (host, client, person = client.contacts[0], accept = true) => {
+    await host.json(`/clients/${client.id}/contacts/${person.id}/portal-invite`, {}, host.owner);
+    if (accept) return acceptLink(host, person.email, 'invite', 'accept');
+  };
+  const signIn = async (host, email) => {
+    const count = host.mails.length;
+    await host.json('/client/sign-in', { email }, '', 202);
+    for (let n = 0; n < 60 && host.mails.length === count; n++) await new Promise(resolve => setTimeout(resolve, 50));
+    return acceptLink(host, email, 'signin', 'sign-in/confirm');
+  };
+  try {
+    const lead = 'review-lead@example.test';
+    await h.json('/team', { email: lead, name: 'Review Lead', role: 'reviewer' }, h.owner);
+    await h.json('/team/invite', { email: lead }, h.owner);
+    const reviewer = await h.login(lead);
+    await h.json('/portal-policy', { mfaRequired: false, reason: 'Exercise accepted grants with optional factor policy' }, h.owner);
+    const work = await h.json('/templates', { name: 'Monthly close', recurrence: 'monthly', steps: 'Review ledger', requests: 'Bank statement' }, h.owner);
+    const add = (name, contacts, tags = ['portal-kickoff']) => h.json('/clients', { name, contacts, tags, entityType: 'individual' }, h.owner);
+    const alder = await add('Alder Books', [contact('Anna Reed', 'anna@example.test'), contact('Eden Shaw', 'eden@example.test', { roles: ['billing'] })]);
+    const birch = await add('Birch Books', [contact('Bruno Cruz', 'bruno@example.test', { language: 'es' })]);
+    const cedar = await add('Cedar Books', [contact('Colin Hale', 'colin@example.test')]);
+    const dogwood = await add('Dogwood Books', [contact('Dana Vale', 'dana@example.test')]);
+    const other = await add('Colin Other Entity', [contact('Colin Hale', 'colin@example.test')], ['other']);
+    const rule = {};
+    for (const c of [alder, birch, cedar, dogwood, other]) {
+      rule[c.id] = await h.json('/rules', { clientId: c.id, templateId: work.id, firstPeriod: '2999-01-01', leadMonths: 0, dueDays: 20, dueNote: 'Firm target', preparerEmail: 'owner@example.test', reviewerEmail: lead }, h.owner);
+    }
+    const anna = alder.contacts.find(c => c.email === 'anna@example.test'), eden = alder.contacts.find(c => c.email === 'eden@example.test');
+    await invite(h, alder, anna);
+    const otherAlderCookie = await invite(h, alder, eden), birchCookie = await invite(h, birch);
+    await invite(h, other);
+    const cedarCookie = await invite(h, cedar);
+    await invite(h, dogwood, dogwood.contacts[0], false);
+    // Email withdrawal does not close the contact's accepted portal grant.
+    await h.json(`/clients/${alder.id}/contacts`, { id: anna.id, revision: anna.revision, emailConsent: false }, h.owner);
+    const alderCookie = await signIn(h, anna.email);
+    const bytes = '%PDF month-end guide';
+    const template = await h.json('/messages/templates', { scope: 'firm', name: 'Month-end status', subject: '{{work_type}} for {{client_name}}', body: '{{work_type}} has started for {{contact_first_name}}. Read the guide on {{portal_link}}.', attachments: [pdf('month-end-guide.pdf', bytes)] }, h.owner);
+    await h.json(`/messages/templates/${template.id}/translations`, { language: 'es', subject: '{{work_type}} para {{client_name}}', body: '{{work_type}} ha comenzado para {{contact_first_name}}.' }, h.owner);
+    const previewInput = { class: 'engagement', channel: 'portal', templateId: template.id, workTypeId: 'wt-' + work.id, tag: 'portal-kickoff', reason: 'Month-end status for current clients' };
+    await h.json('/bulk-messages/preview', { ...previewInput, class: 'marketing', idempotencyKey: 'portal-marketing' }, reviewer, 409);
+    await h.json('/bulk-messages/preview', { ...previewInput, idempotencyKey: 'portal-unauthenticated' }, '', 401);
+    const sendAt = new Date(Math.ceil(Date.now() / 60_000) * 60_000 + 60 * 60_000).toISOString();
+    const preview = await composePortalNotices(h, template.id, previewInput.workTypeId, sendAt);
+    const { id, fingerprint } = preview.batch;
+    const batch = `/bulk-messages/${id}`, entity = c => `/client/entities/${c.id}`;
+    const inbox = async (c, cookie) => (await h.json(entity(c), undefined, cookie)).inbox;
+    assert.deepEqual(preview.samples.map(s => s.subject), ['Monthly close for Alder Books', 'Monthly close para Birch Books', 'Monthly close for Cedar Books']);
+    assert.deepEqual(preview.exclusions.map(x => [x.client, x.reason]), [['Dogwood Books', 'no active, accepted portal grant']]);
+    assert.equal((await h.json(batch, undefined, reviewer)).batch.send_at, sendAt);
+    assert.ok((await h.json('/bulk-messages/preview', { ...previewInput, idempotencyKey: preview.batch.idempotency_key }, reviewer)).resubmitted);
+    await h.scheduled(Date.parse(sendAt) - 1);
+    for (const [c, cookie] of [[alder, alderCookie], [birch, birchCookie], [cedar, cedarCookie], [other, cedarCookie]]) assert.deepEqual(await inbox(c, cookie), []);
+
+    await h.json(`/clients/${cedar.id}/contacts/${cedar.contacts[0].id}/portal-revoke`, { reason: 'Account access ended before dispatch' }, h.owner);
+    const mailCount = h.mails.length;
+    await Promise.all([h.scheduled(Date.parse(sendAt)), h.scheduled(Date.parse(sendAt))]);
+    const delivered = await h.json(batch, undefined, reviewer);
+    assert.equal(delivered.batch.status, 'sent');
+    assert.deepEqual(delivered.counts, { delivered: 2, held: 1 });
+    assert.match(delivered.recipients.find(r => r.client_id === cedar.id).held_reason, /portal access revoked/);
+    assert.equal(h.mails.length, mailCount, 'Portal notices do not send email');
+    assert.ok((await h.json(batch + '/schedule', { fingerprint }, reviewer)).resubmitted);
+    await h.json(batch + '/run', {}, reviewer);
+    await h.scheduled(Date.parse(sendAt) + 60_000);
+
+    const alderInbox = await inbox(alder, alderCookie), birchInbox = await inbox(birch, birchCookie);
+    assert.deepEqual(alderInbox.map(n => [n.subject, n.body]), [['Monthly close for Alder Books', 'Monthly close has started for Anna. Read the guide on this secure page.']]);
+    assert.deepEqual(birchInbox.map(n => [n.subject, n.body]), [['Monthly close para Birch Books', 'Monthly close ha comenzado para Bruno.']]);
+    assert.deepEqual(await inbox(alder, otherAlderCookie), [], 'Another signed-in contact of the same entity cannot read the notice');
+    await h.json(entity(birch), undefined, alderCookie, 404);
+    await h.json(entity(cedar), undefined, cedarCookie, 404);
+    assert.deepEqual(await inbox(other, cedarCookie), [], 'The account still holds a different entity');
+    assert.deepEqual(await inbox(cedar, await invite(h, cedar)), [], 'Reinviting the held recipient does not publish the missed notice');
+    const file = c => `/api/blotter${entity(c)}/inbox/${alderInbox[0].id}/files/1`;
+    assert.equal(await (await h.request(file(alder), undefined, alderCookie)).text(), bytes);
+    assert.equal((await h.request(file(alder), undefined, otherAlderCookie)).status, 404);
+    assert.equal((await h.request(file(birch), undefined, birchCookie)).status, 404);
+    assert.equal((await h.request(file(alder))).status, 401);
+    await openPortalInbox(h, alderCookie, alderInbox[0].subject, alderInbox[0].body, birchInbox[0].subject);
+    const history = (await h.json(`/clients/${alder.id}/history?kind=messages`, undefined, h.owner)).history;
+    assert.deepEqual(history.filter(e => e.action === 'bulk.sent').map(e => e.actor), ['owner@example.test'], 'One attributed delivery after concurrent and repeated dispatch');
+    assert.ok(history.some(e => e.action === 'portal.notice_file'));
+
+    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    restored = await harness();
+    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.deepEqual((await restored.json(batch, undefined, restored.owner)).recipients, delivered.recipients);
+    await restored.json(entity(alder), undefined, alderCookie, 401);
+    const restoredCookie = await signIn(restored, anna.email);
+    assert.deepEqual((await restored.json(entity(alder), undefined, restoredCookie)).inbox, alderInbox);
+    await h.json(`/rules/${rule[alder.id].id}/status`, { status: 'paused' }, h.owner);
+    const detail = await h.json(`/clients/${alder.id}/detail`, undefined, h.owner);
+    await h.json(`/clients/${alder.id}/lifecycle`, { lifecycle: 'archived', revision: detail.revision }, h.owner);
+    const removal = await h.json(`/clients/${alder.id}/erasure/preview`, undefined, h.owner);
+    assert.ok(removal.erase.some(e => e.table === 'b_bulk_recipients' && e.count === 1));
+    await h.json(`/clients/${alder.id}/erasure`, { planHash: removal.planHash, confirm: 'Alder Books', reason: 'Client requested erasure' }, h.owner);
+    const erased = (await h.json(batch, undefined, h.owner)).recipients.find(r => r.client_id === alder.id);
+    assert.deepEqual([erased.subject, erased.body, erased.attachments], [null, null, '[]']);
+    const refusedFile = await h.request(file(alder), undefined, alderCookie);
+    assert.ok([401, 404].includes(refusedFile.status));
+  } finally {
+    await restored?.close();
+    await h.close();
+  }
+});
 
 test('MSG-002 / NOTIFY-001 / BASE-001 bulk engagement and marketing messages: segment preview, exclusions, approval, throttled rechecked dispatch, provider events, unsubscribe, corrections and restore hold', async () => {
   let refusedAddress = '';

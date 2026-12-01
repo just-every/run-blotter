@@ -18,6 +18,7 @@ import { LINK_PREVIEW, localize, render, templateFiles, usable, valuesFor } from
 import { tr } from '../i18n/catalog';
 import { marketingGrantSql, marketingHold, withdrawnSql } from './marketing-consent';
 import { clientGrantSql } from './access-sql';
+import { liveGrantSql } from './portal-accounts';
 import { Fault, atomic, audit, digest, human, id, insist, integer, need, now, optional, rows, secret, stmt, text, type Actor, type Data } from './model';
 
 /** Placeholders that tie a message to the recipient's current engagement (refusal g). */
@@ -33,7 +34,9 @@ const opener = (s: string) => ENGAGEMENT_OPENERS.some(k => new RegExp(`\\{\\{\\s
 /** An engagement template that attaches each recipient's document request through its own upload link. */
 const attachesRequest = (t: Data) => /\{\{\s*portal_link\s*\}\}/.test(`${t.subject}\n${t.body}`);
 
-type Candidate = { client: Data; contact: Data; basis: string; jobId: string | null; job: Data | null };
+type Candidate = { client: Data; contact: Data; basis: string; jobId: string | null; job: Data | null; portalGrant?: Data };
+const portalGrant = (db: D1Database, clientId: string, contactId: string) => stmt(db, `SELECT g.account_id,g.accepted_at FROM b_portal_grants g
+  WHERE g.client_id=? AND g.contact_id=? AND ${liveGrantSql('g')}`, clientId, contactId).first<Data>();
 
 /** Clients in the segment, newest rules first: work type (a job or recurring rule of it), tag and entity type. */
 async function segment(db: D1Database, filter: Data) {
@@ -51,7 +54,7 @@ async function basisFor(db: D1Database, clientId: string, workTypeId: string) {
 }
 
 /** Placeholder values for one recipient: only firm, sender, first name and client name for marketing. */
-async function values(db: D1Database, sender: Actor, batchClass: string, c: Candidate, link = '', organizerId: string | null = null) {
+async function values(db: D1Database, sender: Actor, batchClass: string, c: Candidate, link = '', organizerId: string | null = null, portal = false) {
   const contact = { ...c.client, contact_name: c.contact.first_name || c.contact.name };
   if (batchClass === 'marketing') {
     const v = await valuesFor(db, sender, { title: '', period_label: '', due_date: '' }, contact, [], '');
@@ -59,13 +62,13 @@ async function values(db: D1Database, sender: Actor, batchClass: string, c: Cand
   }
   const outstanding = c.jobId ? (await rows(db, `SELECT r.label FROM b_requests r LEFT JOIN b_organizer_requests m ON m.request_id=r.id
     WHERE r.job_id=? AND r.status='requested' AND r.organizer_active=1
-    AND (? IS NULL OR m.key IS NULL OR EXISTS(SELECT 1 FROM b_organizer_answers a WHERE a.organizer_id=? AND a.key=m.key AND a.contact_id=?)) ORDER BY r.ordinal`, c.jobId, organizerId, organizerId, c.contact.id)).map(r => r.label as string) : [];
+    AND ((?=0 AND ? IS NULL) OR m.key IS NULL OR EXISTS(SELECT 1 FROM b_organizer_answers a WHERE a.organizer_id=COALESCE(?,m.organizer_id) AND a.key=m.key AND a.contact_id=?)) ORDER BY r.ordinal`, c.jobId, portal ? 1 : 0, organizerId, organizerId, c.contact.id)).map(r => r.label as string) : [];
   const v = await valuesFor(db, sender, c.job ?? {}, contact, outstanding, link);
   // A rule without a job yet names its work type only; work item, period and due date stay unresolved.
   return { ...v, work_type: c.job?.work_type_name || c.job?.title || '', work_item: c.jobId ? v.work_item : '', period: c.jobId ? v.period : '', due_date: c.jobId ? v.due_date : '' } as Record<string, string>;
 }
 
-async function candidates(db: D1Database, batchClass: string, filter: Data, role: string) {
+async function candidates(db: D1Database, batchClass: string, filter: Data, role: string, portal: boolean) {
   const included: Candidate[] = [], excluded: Data[] = [], addresses = new Set<string>();
   for (const client of await segment(db, filter)) {
     if (client.lifecycle !== 'active') { excluded.push({ client_id: client.id, client: client.name, reason: batchClass === 'engagement' ? 'archived client: never receives engagement class' : 'archived client' }); continue; }
@@ -73,9 +76,12 @@ async function candidates(db: D1Database, batchClass: string, filter: Data, role
       const basis = await basisFor(db, client.id, filter.workTypeId);
       if (!basis) { excluded.push({ client_id: client.id, client: client.name, reason: 'no current engagement basis (open job or active recurring rule)' }); continue; }
       const contacts = await rows(db, `SELECT c.*,${suppressed} invalid FROM b_client_contacts c WHERE c.client_id=? AND c.active=1 AND c.authorized=1 AND EXISTS(SELECT 1 FROM json_each(c.roles) WHERE value=?) ORDER BY c.name,c.id`, client.id, role);
-      const reason = !contacts.length ? `no authorized ${role} contact` : contacts.length > 1 ? `more than one ${role} contact; send to this client individually` : !contacts[0].email ? 'no email address' : !contacts[0].email_consent ? 'email consent withdrawn' : contacts[0].invalid ? 'address invalid after a hard bounce' : '';
-      if (reason) { excluded.push({ client_id: client.id, client: client.name, contact_id: contacts[0]?.id ?? null, address: contacts[0]?.email ?? '', reason }); continue; }
-      included.push({ client, contact: contacts[0], basis: basis.basis, jobId: basis.ruleOnly ? null : basis.job.id, job: basis.job });
+      const contact = contacts[0];
+      const grant = portal && contacts.length === 1 ? await portalGrant(db, client.id, contact.id) : null;
+      const reason = !contact ? `no authorized ${role} contact` : contacts.length > 1 ? `more than one ${role} contact; send to this client individually` : !contact.email ? 'no email address'
+        : portal ? (grant ? '' : 'no active, accepted portal grant') : !contact.email_consent ? 'email consent withdrawn' : contact.invalid ? 'address invalid after a hard bounce' : '';
+      if (reason) { excluded.push({ client_id: client.id, client: client.name, contact_id: contact?.id ?? null, address: contact?.email ?? '', reason }); continue; }
+      included.push({ client, contact, basis: basis.basis, jobId: basis.ruleOnly ? null : basis.job.id, job: basis.job, portalGrant: grant ?? undefined });
     } else {
       const contacts = await rows(db, `SELECT c.*,${suppressed} invalid,${marketingGrantSql} granted,${withdrawnSql} withdrawn FROM b_client_contacts c WHERE c.client_id=? AND c.active=1 ORDER BY c.name,c.id`, client.id);
       if (!contacts.length) excluded.push({ client_id: client.id, client: client.name, reason: 'no contact' });
@@ -109,7 +115,9 @@ export async function previewBatch(db: D1Database, actor: Actor, body: Data) {
   const existing = await stmt(db, 'SELECT id FROM b_bulk_batches WHERE idempotency_key=?', key).first<Data>();
   if (existing) return { ...await batchDetail(db, actor, existing.id), resubmitted: true };
   insist(body.class === 'engagement' || body.class === 'marketing', 'Choose the class: engagement or marketing');
-  insist(body.channel === undefined || body.channel === 'email', body.class === 'marketing' ? 'Portal marketing waits for portal accounts (PORTAL-002); marketing by text message is refused' : 'Bulk engagement messages are sent by email', 409);
+  const channel = body.channel === undefined ? 'email' : body.channel, portal = channel === 'portal';
+  insist(channel === 'email' || portal, 'Choose email or the signed-in client portal', 409);
+  insist(!portal || body.class === 'engagement', 'Portal batches accept engagement notices only', 409);
   const t = await usable(db, actor, text(body.templateId, 'Template'));
   insist(t.message_class === body.class, body.class === 'engagement' ? 'An engagement batch cannot use a marketing template' : 'A marketing batch needs a marketing template', 409);
   const filter = { workTypeId: optional(body.workTypeId, 'Work type', 100), tag: optional(body.tag, 'Tag', 60), entityType: optional(body.entityType, 'Entity type', 20) };
@@ -130,11 +138,11 @@ export async function previewBatch(db: D1Database, actor: Actor, body: Data) {
     const hold = await marketingHold(db); insist(!hold, hold, 409);
   }
   const sender = await senderFor(db, actor.email);
-  const { included, excluded } = await candidates(db, body.class, filter, role);
+  const { included, excluded } = await candidates(db, body.class, filter, role, portal);
   insist(body.attachOrganizer === undefined || typeof body.attachOrganizer === 'boolean', 'Attach organizer must be true or false');
   const attachOrganizer = body.attachOrganizer === true;
-  insist(!attachOrganizer || (body.class === 'engagement' && attachesRequest(t)), 'An organizer attachment needs an engagement template with {{portal_link}}', 409);
-  const recipients = [], untranslated: Data[] = [], linked = body.class === 'engagement' && attachesRequest(t);
+  insist(!attachOrganizer || (!portal && body.class === 'engagement' && attachesRequest(t)), 'An organizer attachment needs an engagement email template with {{portal_link}}', 409);
+  const recipients = [], untranslated: Data[] = [], linked = !portal && body.class === 'engagement' && attachesRequest(t);
   for (const c of included) {
     // A request link needs an open basis job and a contact authorized for requests (portal and request consent).
     const unlinked = !linked ? '' : !c.jobId ? 'no open job to attach the request to' : !c.contact.request_consent || !c.contact.portal ? 'contact not authorized for requests' : '';
@@ -148,20 +156,23 @@ export async function previewBatch(db: D1Database, actor: Actor, body: Data) {
         continue;
       }
     }
-    const loc = await localize(db, t, c.contact.language ?? 'en'), r = render(loc.subject, loc.body, await values(db, sender, body.class, c, linked ? LINK_PREVIEW : '', organizer?.id), undefined);
+    const loc = await localize(db, t, c.contact.language ?? 'en');
+    const link = portal ? tr(loc.missing ? 'en' : loc.language, 'account.noticePage') : linked ? LINK_PREVIEW : '';
+    const r = render(loc.subject, loc.body, await values(db, sender, body.class, c, link, organizer?.id, portal), undefined);
     if (body.class === 'engagement') insist(opener(loc.subject) && opener(String(loc.body).split('\n').find(line => line.trim()) ?? ''), 'A translated engagement notice must open with its engagement in the subject and first line', 409);
     if (loc.missing) untranslated.push({ client: c.client.name, address: c.contact.email, language: loc.language });
     if (r.missing.length) excluded.push({ client_id: c.client.id, client: c.client.name, contact_id: c.contact.id, address: c.contact.email, reason: `unresolved placeholder: ${r.missing.map(m => m.label).join(', ')}` });
+    else if (portal && r.body.length > 2000) excluded.push({ client_id: c.client.id, client: c.client.name, contact_id: c.contact.id, address: c.contact.email, reason: 'portal notice exceeds 2,000 characters' });
     else recipients.push({ c, r, organizer, language: loc.language, wordingHash: await digest(JSON.stringify([loc.subject, loc.body])) });
   }
   if (!recipients.length) throw new Fault('No recipient in this segment can receive this message', 409, { exclusions: excluded.map(e => ({ client: e.client, address: e.address ?? '', reason: e.reason })) });
   const batchId = id(), at = now(), chunk = body.chunkSize === undefined ? 50 : integer(body.chunkSize, 'Chunk size', 1, 500);
-  const fingerprint = await digest(JSON.stringify([body.class, t.id, t.version, filter, role, reason, topic, attachOrganizer, recipients.map(({ c, organizer, language, wordingHash }) => [c.client.id, c.contact.id, c.contact.email, c.basis, organizer, language, wordingHash]), excluded.map(e => [e.client_id, e.contact_id ?? '', e.reason])]));
+  const fingerprint = await digest(JSON.stringify([body.class, channel, t.id, t.version, filter, role, reason, topic, attachOrganizer, recipients.map(({ c, organizer, language, wordingHash }) => [c.client.id, c.contact.id, c.contact.email, c.basis, organizer, language, wordingHash, c.portalGrant]), excluded.map(e => [e.client_id, e.contact_id ?? '', e.reason])]));
   await atomic(db, actor, [
-    stmt(db, 'INSERT INTO b_bulk_batches(id,idempotency_key,class,template_id,template_version,reason,topic,role,filter,fingerprint,status,chunk_size,owner_email,created_by,created_at,attach_organizer) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      batchId, key, body.class, t.id, t.version, reason, topic, role, JSON.stringify(filter), fingerprint, 'previewed', chunk, actor.email, actor.email, at, attachOrganizer ? 1 : 0),
-    ...recipients.map(({ c, organizer, language, wordingHash }, n) => stmt(db, "INSERT INTO b_bulk_recipients(id,batch_id,ordinal,client_id,contact_id,address,dedupe_key,basis,job_id,status,organizer_id,organizer_revision,preview_language,template_wording_hash) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)",
-      id(), batchId, n + 1, c.client.id, c.contact.id, c.contact.email, body.class === 'marketing' ? c.contact.email : c.client.id, c.basis, c.jobId, organizer?.id ?? null, organizer?.revision ?? null, language, wordingHash)),
+    stmt(db, 'INSERT INTO b_bulk_batches(id,idempotency_key,class,template_id,template_version,reason,topic,role,filter,fingerprint,status,chunk_size,owner_email,created_by,created_at,attach_organizer,destination) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      batchId, key, body.class, t.id, t.version, reason, topic, role, JSON.stringify(filter), fingerprint, 'previewed', chunk, actor.email, actor.email, at, attachOrganizer ? 1 : 0, channel),
+    ...recipients.map(({ c, organizer, language, wordingHash }, n) => stmt(db, "INSERT INTO b_bulk_recipients(id,batch_id,ordinal,client_id,contact_id,address,dedupe_key,basis,job_id,status,organizer_id,organizer_revision,preview_language,template_wording_hash,portal_account_id,portal_accepted_at) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?)",
+      id(), batchId, n + 1, c.client.id, c.contact.id, c.contact.email, body.class === 'marketing' ? c.contact.email : c.client.id, c.basis, c.jobId, organizer?.id ?? null, organizer?.revision ?? null, language, wordingHash, c.portalGrant?.account_id ?? null, c.portalGrant?.accepted_at ?? null)),
     ...excluded.map(e => stmt(db, 'INSERT INTO b_bulk_exclusions(id,batch_id,client_id,contact_id,address,reason) VALUES(?,?,?,?,?,?)', id(), batchId, e.client_id, e.contact_id ?? null, e.address ?? '', e.reason)),
     audit(db, actor, 'bulk.previewed', batchId, `${body.class}: ${recipients.length} recipients, ${excluded.length} excluded`)]);
   return { ...await batchDetail(db, actor, batchId), untranslated, samples: recipients.slice(0, 3).map(({ c, r }) => ({ client: c.client.name, to: c.contact.email, subject: r.subject, body: r.body })), notice: topic === 'other' ? NOTICE_7216 : null };
@@ -174,12 +185,13 @@ export async function batchDetail(db: D1Database, actor: Actor, batchId: string)
     FROM b_bulk_recipients r JOIN b_clients c ON c.id=r.client_id WHERE r.batch_id=? ORDER BY r.ordinal`, batchId);
   const exclusions = await rows(db, 'SELECT x.client_id,c.name client,x.contact_id,x.address,x.reason FROM b_bulk_exclusions x JOIN b_clients c ON c.id=x.client_id WHERE x.batch_id=? ORDER BY c.name,x.address', batchId);
   const counts: Record<string, number> = {}; for (const r of recipients) counts[r.status] = (counts[r.status] ?? 0) + 1;
-  return { batch: { ...batch, filter: JSON.parse(batch.filter) }, attachments: await templateFiles(db, batch.template_id, batch.template_version), recipients, exclusions, counts };
+  const { destination, ...fields } = batch;
+  return { batch: { ...fields, channel: destination, filter: JSON.parse(batch.filter) }, attachments: await templateFiles(db, batch.template_id, batch.template_version), recipients, exclusions, counts };
 }
 
 export async function batches(db: D1Database, actor: Actor) {
   need(actor, 'owner', 'reviewer');
-  return { batches: await rows(db, `SELECT b.id,b.class,b.status,b.reason,b.topic,b.owner_email,b.created_at,b.send_at,b.approved_by,(SELECT count(*) FROM b_bulk_recipients r WHERE r.batch_id=b.id) recipients,
+  return { batches: await rows(db, `SELECT b.id,b.class,b.destination channel,b.status,b.reason,b.topic,b.owner_email,b.created_at,b.send_at,b.approved_by,(SELECT count(*) FROM b_bulk_recipients r WHERE r.batch_id=b.id) recipients,
     (SELECT count(*) FROM b_bulk_exclusions x WHERE x.batch_id=b.id) excluded FROM b_bulk_batches b ORDER BY b.created_at DESC LIMIT 200`) };
 }
 
@@ -204,26 +216,33 @@ export async function scheduleBatch(db: D1Database, actor: Actor, batchId: strin
   if (['scheduled', 'sending', 'sent'].includes(b.status)) return { ...await batchDetail(db, actor, b.id), resubmitted: true };
   insist(b.status === 'previewed' && !b.restore_review, 'A restored or paused batch needs a fresh preview', 409);
   insist(b.class === 'engagement' || b.approved_by, 'The principal approves every marketing batch before it is scheduled', 409);
-  const sendAt = body.sendAt === undefined ? now() : new Date(text(body.sendAt, 'Send at', 40)).toISOString();
+  const date = new Date(body.sendAt === undefined ? now() : text(body.sendAt, 'Send at', 40));
+  insist(Number.isFinite(date.valueOf()), 'Enter a valid delivery time');
+  const sendAt = date.toISOString();
   await atomic(db, actor, [stmt(db, "UPDATE b_bulk_batches SET status='scheduled',send_at=?,scheduled_by=?,scheduled_at=? WHERE id=? AND status='previewed'", sendAt, actor.email, now(), b.id),
     audit(db, actor, 'bulk.scheduled', b.id, `${b.class} batch to send from ${sendAt}`)]);
   return batchDetail(db, actor, b.id);
 }
 
-/** The batch's sender (?1) still holds the recipient's client (?2): the active principal, or an active, writable reviewer with the client grant. */
-const senderHolds = `EXISTS(SELECT 1 FROM oa_operators o WHERE o.email=?1 AND o.status='active' AND (o.role='owner'
-  OR (EXISTS(SELECT 1 FROM b_members m WHERE m.email=?1 AND m.active=1 AND m.role='reviewer')
-    AND NOT EXISTS(SELECT 1 FROM b_access_members am WHERE am.email=?1 AND am.read_only=1) AND ${clientGrantSql('?2', '?1', '0')})))`;
+/** The active principal, or an active, writable reviewer with the client grant. */
+const senderHolds = (sender: string, client: string) => `EXISTS(SELECT 1 FROM oa_operators o WHERE o.email=${sender} AND o.status='active' AND (o.role='owner'
+  OR (EXISTS(SELECT 1 FROM b_members m WHERE m.email=o.email AND m.active=1 AND m.role='reviewer')
+    AND NOT EXISTS(SELECT 1 FROM b_access_members am WHERE am.email=o.email AND am.read_only=1) AND ${clientGrantSql(client, 'o.email', '0')})))`;
 
 /** Why a claimed recipient may not be sent now (Q6/Q7), or '' when it may. */
 async function recheck(db: D1Database, b: Data, r: Data, linked: boolean) {
-  if (!await stmt(db, `SELECT 1 WHERE ${senderHolds}`, b.owner_email, r.client_id).first()) return 'the sender no longer holds this client';
+  if (!await stmt(db, `SELECT 1 WHERE ${senderHolds('?', '?')}`, b.owner_email, r.client_id).first()) return 'the sender no longer holds this client';
   const c = await stmt(db, `SELECT c.*,e.lifecycle,e.merged_into,${suppressed} invalid,${marketingGrantSql} granted,EXISTS(SELECT 1 FROM json_each(c.roles) WHERE value=?) has_role
     FROM b_client_contacts c JOIN b_clients e ON e.id=c.client_id WHERE c.id=? AND c.client_id=?`, b.role, r.contact_id, r.client_id).first<Data>();
   if (!c || c.lifecycle !== 'active' || c.merged_into) return 'client archived or merged';
   if (!c.active || c.email !== r.address) return 'contact inactive or address changed';
-  if (!c.email_consent) return 'email consent withdrawn';
-  if (c.invalid) return 'address invalid after a hard bounce';
+  if (b.destination === 'portal') {
+    const grant = await portalGrant(db, r.client_id, r.contact_id);
+    if (!grant || grant.account_id !== r.portal_account_id || grant.accepted_at !== r.portal_accepted_at) return 'portal access revoked or changed';
+  } else {
+    if (!c.email_consent) return 'email consent withdrawn';
+    if (c.invalid) return 'address invalid after a hard bounce';
+  }
   if ((c.language ?? 'en') !== r.preview_language) return 'contact language changed; preview again';
   const version = await stmt(db, 'SELECT subject,body FROM b_msg_template_versions WHERE template_id=? AND version=?', b.template_id, b.template_version).first<Data>();
   if (!version) return 'template version unavailable';
@@ -260,6 +279,39 @@ async function deliver(env: Bindings, deliveryId: string, to: string, subject: s
 
 const historyObject = (r: Data) => r.job_id ?? r.client_id;
 
+/** Publishing and logging a portal notice are one write. Concurrent chunks can only finish a pending row once. */
+async function finishPortalNotice(db: D1Database, b: Data, r: Data, attemptId: string, result: {
+  reason: string;
+} | { subject: string; body: string; attachments: string; contactRevision: string; missingTranslation: boolean }) {
+  const at = now(), workType = JSON.parse(b.filter).workTypeId;
+  const currentBatch = "SELECT 1 FROM b_bulk_batches b WHERE b.id=r.batch_id AND b.status='sending' AND b.owner_email=?";
+  const writes: D1PreparedStatement[] = [];
+  if (!('reason' in result)) writes.push(stmt(db, `UPDATE b_bulk_recipients AS r
+    SET status='delivered',subject=?,body=?,attachments=?,delivery='delivered to client portal',attempt_id=?,attempted_at=?
+    WHERE r.id=? AND r.status='pending' AND EXISTS(${currentBatch} AND ${senderHolds('b.owner_email', 'r.client_id')})
+    AND EXISTS(SELECT 1 FROM b_portal_grants g JOIN b_client_contacts c ON c.id=g.contact_id
+      WHERE g.client_id=r.client_id AND g.contact_id=r.contact_id AND g.account_id=r.portal_account_id AND g.accepted_at=r.portal_accepted_at
+      AND c.email=r.address AND c.revision=? AND c.language=r.preview_language
+      AND EXISTS(SELECT 1 FROM json_each(c.roles) WHERE value=?) AND ${liveGrantSql('g')})
+    AND (?=0 OR NOT EXISTS(SELECT 1 FROM b_msg_template_translations t
+      WHERE t.template_id=? AND t.version=? AND t.language=r.preview_language))
+    AND (EXISTS(SELECT 1 FROM b_jobs j WHERE j.client_id=r.client_id AND j.status<>'signed_off'
+        AND (r.job_id IS NULL OR j.id=r.job_id) AND (?='' OR j.work_type_id=?))
+      OR (r.job_id IS NULL AND EXISTS(SELECT 1 FROM b_recurrence_rules rr WHERE rr.client_id=r.client_id AND rr.status='active' AND (?='' OR 'wt-'||rr.template_id=?))))`,
+    result.subject, result.body, result.attachments, attemptId, at, r.id, b.owner_email,
+    result.contactRevision, b.role, result.missingTranslation ? 1 : 0, b.template_id, b.template_version, workType, workType, workType, workType));
+  const reason = 'reason' in result ? result.reason : 'portal eligibility or template wording changed during dispatch';
+  writes.push(stmt(db, `UPDATE b_bulk_recipients AS r SET status='held',held_reason=?,attempt_id=?,attempted_at=?
+    WHERE id=? AND status='pending' AND EXISTS(${currentBatch})`, `held: not sent (${reason})`, attemptId, at, r.id, b.owner_email));
+  writes.push(stmt(db, `INSERT INTO b_audit(id,actor,action,object_id,detail,at)
+    SELECT ?,?,CASE WHEN status='delivered' THEN 'bulk.sent' ELSE 'bulk.held' END,?,
+      'engagement portal: '||CASE WHEN status='delivered' THEN subject||' (delivered to '||address||')' ELSE held_reason END,?
+      FROM b_bulk_recipients WHERE id=? AND attempt_id=?`, id(), b.owner_email, historyObject(r), at, r.id, attemptId));
+  const changes = await db.batch(writes);
+  if (changes.at(-2)?.meta.changes) return 'held';
+  return changes.at(-1)?.meta.changes ? 'delivered' : 'unchanged';
+}
+
 /** One throttled chunk per due batch: claim, recheck, send; held, failed and uncertain recipients are never retried. */
 export async function runBulk(env: Bindings, at = new Date(), onlyBatch?: string) {
   const db = runtimeBindings(env).DB, origin = runtimeBindings(env).AUTH_ORIGIN;
@@ -268,19 +320,29 @@ export async function runBulk(env: Bindings, at = new Date(), onlyBatch?: string
   for (const b of due) {
     await stmt(db, "UPDATE b_bulk_batches SET status='sending' WHERE id=? AND status='scheduled'", b.id).run();
     const template = await stmt(db, 'SELECT subject,body FROM b_msg_template_versions WHERE template_id=? AND version=?', b.template_id, b.template_version).first<Data>();
-    const sender = await senderFor(db, b.owner_email), firm = await firmSettings(db), linked = b.class === 'engagement' && attachesRequest(template!);
+    const portal = b.destination === 'portal';
+    const sender = await senderFor(db, b.owner_email), firm = await firmSettings(db), linked = !portal && b.class === 'engagement' && Boolean(template && attachesRequest(template));
     // Every message goes with this template version's files, which never change; each recipient records them.
-    const files = await templateFiles(db, b.template_id, b.template_version, true), recorded = JSON.stringify(files.map(f => ({ name: f.name, mime: f.mime, size: f.size, sha256: f.sha256 })));
+    const files = await templateFiles(db, b.template_id, b.template_version, !portal), recorded = JSON.stringify(files.map(f => ({ ...(portal ? { ordinal: f.ordinal } : {}), name: f.name, mime: f.mime, size: f.size, sha256: f.sha256 })));
     let sent = 0, held = 0;
     for (const r of await rows(db, "SELECT * FROM b_bulk_recipients WHERE batch_id=? AND status='pending' ORDER BY ordinal LIMIT ?", b.id, b.chunk_size)) {
       const attemptId = id();
-      const claimed = await stmt(db, "UPDATE b_bulk_recipients SET status='claimed',attempt_id=?,attempted_at=? WHERE id=? AND status='pending'", attemptId, now(), r.id).run();
-      if (!claimed.meta.changes) continue;
-      const reason = await recheck(db, b, r, linked);
-      if (reason) {
+      if (!portal) {
+        const claimed = await stmt(db, "UPDATE b_bulk_recipients SET status='claimed',attempt_id=?,attempted_at=? WHERE id=? AND status='pending'", attemptId, now(), r.id).run();
+        if (!claimed.meta.changes) continue;
+      }
+      const hold = async (reason: string) => {
+        if (portal) {
+          if (await finishPortalNotice(db, b, r, attemptId, { reason }) === 'held') held++;
+          return;
+        }
         held++;
         await db.batch([stmt(db, "UPDATE b_bulk_recipients SET status='held',held_reason=? WHERE id=? AND attempt_id=?", `held: not sent (${reason})`, r.id, attemptId),
-          stmt(db, 'INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,?,?)', id(), b.owner_email, 'bulk.held', historyObject(r), `${b.class}: held, not sent to ${r.address} (${reason})`, now())]);
+          audit(db, sender, 'bulk.held', historyObject(r), `${b.class}: held, not sent to ${r.address} (${reason})`)]);
+      };
+      const reason = await recheck(db, b, r, linked);
+      if (reason) {
+        await hold(reason);
         continue;
       }
       const client = await stmt(db, 'SELECT * FROM b_clients WHERE id=?', r.client_id).first<Data>();
@@ -301,14 +363,25 @@ export async function runBulk(env: Bindings, at = new Date(), onlyBatch?: string
       // Check the actual wording read for delivery too: a translation may have been added
       // between the first send-time recheck and rendering. Never send unreviewed text.
       if ((contact?.language ?? 'en') !== r.preview_language || (r.template_wording_hash ? r.template_wording_hash !== await digest(JSON.stringify([localized.subject, localized.body])) : contact?.language === 'es')) {
-        held++;
-        await db.batch([stmt(db, "UPDATE b_bulk_recipients SET status='held',held_reason=? WHERE id=? AND attempt_id=?", 'held: not sent (language or translation changed; preview again)', r.id, attemptId), audit(db, sender, 'bulk.held', historyObject(r), `${b.class}: language or translation changed; preview again`)]);
+        await hold('language or translation changed; preview again');
         continue;
       }
-      const rendered = render(localized.subject, localized.body, await values(db, sender, b.class, { client: client!, contact: contact!, basis: r.basis, jobId: r.job_id, job }, link?.url ?? '', r.organizer_id), undefined);
+      const linkText = portal ? tr(localized.missing ? 'en' : localized.language, 'account.noticePage') : link?.url ?? '';
+      const rendered = render(localized.subject, localized.body, await values(db, sender, b.class, { client: client!, contact: contact!, basis: r.basis, jobId: r.job_id, job }, linkText, r.organizer_id, portal), undefined);
       if (rendered.missing.length) {
-        held++;
-        await stmt(db, "UPDATE b_bulk_recipients SET status='held',held_reason=? WHERE id=? AND attempt_id=?", `held: not sent (unresolved placeholder: ${rendered.missing.map(m => m.label).join(', ')})`, r.id, attemptId).run();
+        await hold(`unresolved placeholder: ${rendered.missing.map(m => m.label).join(', ')}`);
+        continue;
+      }
+      if (portal) {
+        if (rendered.body.length > 2000) {
+          await hold('portal notice exceeds 2,000 characters');
+          continue;
+        }
+        const outcome = await finishPortalNotice(db, b, r, attemptId, {
+          subject: rendered.subject, body: rendered.body, attachments: recorded, contactRevision: contact!.revision, missingTranslation: localized.missing,
+        });
+        if (outcome === 'delivered') sent++;
+        if (outcome === 'held') held++;
         continue;
       }
       const storedSubject = link ? rendered.subject.replaceAll(link.url, `${origin}/portal/…`) : rendered.subject;
@@ -361,12 +434,12 @@ export async function runBatch(env: Bindings, actor: Actor, batchId: string) {
   return batchDetail(db, actor, batchId);
 }
 
-/** Engagement notices sent to addresses without a current marketing opt-in, for the principal's review (refusal f). */
+/** Engagement notices without a marketing opt-in for their channel, for the principal's review (refusal f). */
 export async function reviewList(db: D1Database, actor: Actor) {
   need(actor, 'owner');
-  return { notices: await rows(db, `SELECT r.id,r.batch_id,b.reason,r.client_id,e.name client,r.address,r.subject,r.attempted_at sent_at,r.status,r.misclassified_by,r.misclassified_at,r.misclassified_reason
+  return { notices: await rows(db, `SELECT r.id,r.batch_id,b.reason,b.destination channel,r.client_id,e.name client,r.address,r.subject,r.attempted_at sent_at,r.status,r.misclassified_by,r.misclassified_at,r.misclassified_reason
     FROM b_bulk_recipients r JOIN b_bulk_batches b ON b.id=r.batch_id JOIN b_clients e ON e.id=r.client_id JOIN b_client_contacts c ON c.id=r.contact_id
-    WHERE b.class='engagement' AND r.status IN ('accepted','delivered','bounced','complained') AND NOT ${marketingGrantSql} ORDER BY r.attempted_at DESC,r.id LIMIT 500`) };
+    WHERE b.class='engagement' AND r.status IN ('accepted','delivered','bounced','complained') AND (b.destination='portal' OR NOT ${marketingGrantSql}) ORDER BY r.attempted_at DESC,r.id LIMIT 500`) };
 }
 
 export async function markMisclassified(db: D1Database, actor: Actor, recipientId: string, body: Data) {

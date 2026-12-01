@@ -170,6 +170,10 @@ export async function portalMessageFile(db: D1Database, token: string, itemId: s
   const file = recorded && await stmt(db, 'SELECT name,mime,sha256,content_base64 FROM b_msg_template_files WHERE template_id=? AND version=? AND ordinal=?', item.template_id, item.template_version, recorded.ordinal).first<Data>();
   insist(file && file.sha256 === recorded.sha256, 'File not found', 404);
   await stmt(db, 'INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,?,?)', id(), CLIENT, 'portal.message_file', item.id, `${file.name} ${file.sha256}`, now()).run();
+  return messageFileResponse(file);
+}
+
+export function messageFileResponse(file: Data) {
   const safeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'text/plain'];
   return new Response(Uint8Array.from(atob(file.content_base64), c => c.charCodeAt(0)), { headers: {
     'content-type': safeTypes.includes(file.mime) ? file.mime : 'application/octet-stream',

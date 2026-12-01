@@ -181,6 +181,8 @@ const C = {
   'account.codesDone': { en: 'I saved them', es: 'Ya los guardé' },
   'account.switch': { en: 'Showing', es: 'Mostrando' },
   'account.work': { en: 'Your work', es: 'Su trabajo' },
+  'account.inbox': { en: 'Inbox', es: 'Bandeja de entrada' },
+  'account.noticePage': { en: 'this secure page', es: 'esta página segura' },
   'account.workLine': { en: '{title} · {period} · {status}', es: '{title} · {period} · {status}' },
   'account.documents': { en: 'Shared documents', es: 'Documentos compartidos' },
   'account.signatures': { en: 'Signatures', es: 'Firmas' },

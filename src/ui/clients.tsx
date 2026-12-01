@@ -10,6 +10,7 @@ import { RecurrencePanel } from './recurrence';
 import { DuplicatesPanel } from './duplicates';
 import { TaskEditor, taskBody } from './tasks';
 import { MessageTemplates } from './messages';
+import { BulkNotices } from './bulk-notices';
 import { Pipeline } from './pipeline';
 import { ClientHistoryDetails } from './history';
 import { describe, FieldsPanel, GroupsPanel, ProfileInputs, profileBody, SegmentPanel } from './profiles';
@@ -87,6 +88,7 @@ export function Clients({ state, run, open, tick }: { state: Row; run: Run; open
         </Form>}
     </section>}
     <MessageTemplates actor={state.actor} run={run} tick={tick} />
+    {lead && !state.actor.accessScoped && !state.actor.readOnly && <BulkNotices workTypes={state.statusModel.workTypes} run={run} tick={tick} />}
     {lead && <section className="panel wide">
       <h2>Schedule work in bulk</h2>
       <p className="muted">Start one period's jobs for several clients. People come from an override, else the client's last period, else the default. Existing jobs are kept.</p>

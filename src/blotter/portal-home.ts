@@ -11,7 +11,7 @@ import { invoiceNumber } from './invoices-pdf';
 import { portalBilling } from './portal-billing';
 import { marketingGrantSql, withdrawStatements, withdrawnSql } from './marketing-consent';
 import { gateRefusal } from './payment-gates';
-import { clientProgress } from './portal-items';
+import { clientProgress, messageFileResponse } from './portal-items';
 import { id, insist, now, rows, stmt, type Data } from './model';
 import { liveGrantSql } from './portal-accounts';
 import type { Client } from './portal-session';
@@ -24,6 +24,10 @@ async function entityGrant(db: D1Database, client: Client, clientId: string) {
 }
 const audited = (db: D1Database, client: Client, action: string, objectId: string, detail: string) =>
   stmt(db, 'INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,?,?)', id(), `client portal (${client.email})`, action, objectId, detail, now());
+
+const portalNotices = `FROM b_bulk_recipients r JOIN b_bulk_batches b ON b.id=r.batch_id
+  JOIN b_portal_grants g ON g.client_id=r.client_id AND g.contact_id=r.contact_id AND g.account_id=r.portal_account_id AND g.accepted_at=r.portal_accepted_at
+  WHERE r.client_id=? AND g.account_id=? AND b.destination='portal' AND r.status='delivered' AND r.subject IS NOT NULL AND ${liveGrantSql('g')}`;
 
 /** One entity as this contact sees it. */
 export async function clientEntity(db: D1Database, client: Client, clientId: string) {
@@ -42,8 +46,11 @@ export async function clientEntity(db: D1Database, client: Client, clientId: str
     JOIN b_signature_signers x ON x.request_id=s.id AND x.attempt=s.attempt WHERE j.client_id=? AND x.contact_id=? AND s.status IN ('pending','completed') AND s.erased_at IS NULL ORDER BY s.created_at DESC`, clientId, g.contact_id);
   const billing = await portalBilling(db, client, clientId, g.contact_id);
   const marketing = await stmt(db, `SELECT ${marketingGrantSql} granted,${withdrawnSql} withdrawn FROM b_client_contacts c WHERE c.id=?`, g.contact_id).first<Data>();
+  const inbox = await rows(db, `SELECT r.id,r.subject,r.body,r.attachments,r.attempted_at deliveredAt
+    ${portalNotices} ORDER BY r.attempted_at DESC,r.id`, clientId, client.accountId);
   return { clientId, name: g.client_name, contactName: g.contact_name, language, work, documents: files,
     signatures: signatures.map(s => ({ id: s.id, title: s.title, status: s.status, signerStatus: s.signer_status, signedAt: s.signed_at, completedAt: s.completed_at })),
+    inbox: inbox.map(n => ({ ...n, attachments: JSON.parse(n.attachments) })),
     billing, bills: billing.invoices.map(b => ({ ...b, totalCents: b.documentTotalCents })),
     preferences: { marketingEmail: Boolean(marketing?.granted) && !marketing?.withdrawn } };
 }
@@ -58,6 +65,19 @@ export async function clientBilling(db: D1Database, client: Client, clientId: st
 export async function clientFile(db: D1Database, client: Client, clientId: string, ref: string) {
   const g = await entityGrant(db, client, clientId);
   return contactDownload(db, ref, g.contact_id);
+}
+
+/** A notice attachment is available only through the delivered notice and its original live grant. */
+export async function clientNoticeFile(db: D1Database, client: Client, clientId: string, noticeId: string, ordinal: string) {
+  const file = await stmt(db, `SELECT f.name,f.mime,f.sha256,f.content_base64,n.job_id
+    FROM (SELECT b.template_id,b.template_version,r.job_id,r.attachments ${portalNotices} AND r.id=?) n
+    JOIN b_msg_template_files f ON f.template_id=n.template_id AND f.version=n.template_version
+    WHERE CAST(f.ordinal AS TEXT)=? AND EXISTS(SELECT 1 FROM json_each(n.attachments) a WHERE
+        json_extract(a.value,'$.ordinal')=f.ordinal AND json_extract(a.value,'$.sha256')=f.sha256)`,
+    clientId, client.accountId, noticeId, ordinal).first<Data>();
+  insist(file, 'File not found', 404);
+  await audited(db, client, 'portal.notice_file', file.job_id ?? clientId, `${noticeId}: ${file.name} ${file.sha256}`).run();
+  return messageFileResponse(file);
 }
 
 const pdf = (bytes: string, name: string) => new Response(Uint8Array.from(atob(bytes), c => c.charCodeAt(0)), { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${name.replace(/[^A-Za-z0-9._-]+/g, '-')}"`, 'cache-control': 'no-store' } });
