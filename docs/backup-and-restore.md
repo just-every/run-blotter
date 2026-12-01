@@ -47,10 +47,11 @@ In the recovery checkout:
 rer install
 rer import --input exports/practice.rer --yes
 rer setup --owner-email owner@example.test --port 8790
+# Reapply checkout branding here if setup changed it.
 rer dev
 ```
 
-Use the intended owner email and a free port. Open the private sign-in link from `rer dev` and finish setup. To check another archive against the latest erasure journal, add `--journal exports/newer.rer` to the import command. If restoration reports a migration mismatch, retry from the exact source revision that created the archive. For an upgrade, restore there first and then upgrade that checkout.
+Use the intended owner email and a free port. Check `src/branding.json` after setup, and reapply your saved business branding if setup wrote different values. Open the private sign-in link from `rer dev` and finish setup. To check another archive against the latest erasure journal, add `--journal exports/newer.rer` to the import command. If restoration reports a migration mismatch, retry from the exact source revision that created the archive. For an upgrade, restore there first and then upgrade that checkout.
 
 ## Check the recovered installation
 

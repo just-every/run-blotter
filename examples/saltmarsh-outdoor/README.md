@@ -6,9 +6,10 @@ Use a local rehearsal checkout. Work as principal until the staff check. All nam
 
 ## Customer presentation
 
-Apply [branding.json](branding.json) to your business checkout from its root, then start the app:
+Finish the initial Blotter setup first. Setup can write the seed name and colour to `src/branding.json`. Stop the app, apply [branding.json](branding.json) from the checkout root, then start it again:
 
 ```sh
+rer dev --stop
 cp examples/saltmarsh-outdoor/branding.json src/branding.json
 rer dev
 ```
@@ -53,3 +54,7 @@ Restart with `rer dev --as preparer` after stopping the owner server. In a separ
 Upload a small sample carrier receipt. Follow [Backup and restore](../../docs/backup-and-restore.md) to recover into a separate local checkout. Preserve the applied branding file with source. Confirm the restored client field, receipt, checklist state, staff assignment and paused monthly rule. Re-establish staff sign-in and repeat Casey's assignment check before reviewing the rule for reactivation.
 
 The example uses existing setup, message, client field, segment and recurrence settings. The branding file is the only business change to a tracked application file when you apply this example. No Saltmarsh settings are installed when running the generic seed.
+
+## Release merge rehearsal
+
+The example directory and the applied branding file merged cleanly from `v0.1.0` to `v0.1.1`, and from `v0.1.1` to seed commit `3ad96eb`. A trial customization to shared firm defaults in `src/blotter/firm.ts` conflicted when merging `3ad96eb`, which changes that same code. The Saltmarsh settings are stored through the application instead. Neither comparison changed the core SQL migrations. See [Upgrade an adapted Blotter copy](../../docs/upgrading-an-adapted-copy.md) for the upgrade and recovery procedure.

@@ -59,7 +59,9 @@ local run entrypoint is `/run` in the static site built by `rer build --site`.
 The [documentation](docs/README.md) is maintained as repository Markdown and
 ships as `/docs` and its guide pages in that same static build.
 
-If your business has adapted this seed, see [Upgrade an adapted Blotter copy](docs/upgrading-an-adapted-copy.md) before bringing in a new release.
+Use the [Saltmarsh Outdoor Co. example](examples/saltmarsh-outdoor/README.md)
+to adapt the seed for a returns warehouse. See [Upgrade an adapted Blotter copy](docs/upgrading-an-adapted-copy.md)
+before bringing a new release into your business checkout.
 
 ## Do the first jobs
 
