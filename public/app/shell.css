@@ -1,9 +1,12 @@
 /* The app's one white top bar (mark, wordmark, tabs, search, initials) and each screen's head:
    tracked lilac eyebrow, heavy condensed heading with a marigold marker underline. Tokens: /site/tokens.css. */
 .topbar {display:flex;align-items:center;gap:12px 22px;min-height:78px;padding:10px 32px;background:var(--bl-white);border-bottom:1px solid var(--bl-line);}
-.brand {display:inline-flex;align-items:center;gap:9px;flex:none;color:var(--bl-ink);text-decoration:none;}
+.brand {display:inline-flex;align-items:center;gap:9px;flex:0 1 auto;min-width:0;color:var(--bl-ink);text-decoration:none;}
 .brand img {width:30px;height:30px;flex:none;}
-.brand span {font:900 31px/1 var(--bl-font-display);font-variation-settings:'wdth' 50;letter-spacing:.005em;}
+.brand span {max-width:12em;font:900 31px/1 var(--bl-font-display);font-variation-settings:'wdth' 50;letter-spacing:.005em;overflow-wrap:break-word;}
+/* The wordmark is the installation's name (src/branding.json); a long company name takes a smaller face on desktop
+   so every tab stays in view, and wraps at whole words. */
+.brand-long span {max-width:7.5em;font-size:23px;line-height:1.05;}
 .tabs {display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;}
 .tabs::-webkit-scrollbar {display:none;}
 .tabs button {flex:none;min-height:44px;padding:11px 10px 9px;border:0;border-bottom:3px solid transparent;border-radius:8px 8px 4px 4px;background:transparent;color:var(--bl-ink);font:500 16px/1 var(--bl-font-ui);white-space:nowrap;}

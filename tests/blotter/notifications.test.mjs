@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import branding from '../../src/branding.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import {harness} from './harness.mjs';
 import {notificationAppJourney} from './notifications-ui.mjs';
@@ -82,10 +83,10 @@ test('NOTIFY-001 / BASE-001: due thresholds, user-local quiet hours and once-dai
   let alerts=await h.json('/notifications',undefined,s.prep);
   assert.ok(alerts.some(n=>n.job_id===soon.id&&n.kind==='due_soon'));assert.ok(alerts.some(n=>n.job_id===late.id&&n.kind==='overdue'));assert.ok(!alerts.some(n=>n.job_id===outside.id&&n.kind==='due_soon'));
   await h.scheduled('2026-11-01T12:00:00Z');await h.scheduled('2026-11-01T12:00:00Z');await h.restart();await h.scheduled('2026-11-01T13:00:00Z');
-  const mails=h.mails.slice(at),digest=mails.filter(m=>m.subject==='Blotter: daily work digest');assert.equal(digest.length,1);
+  const mails=h.mails.slice(at),digest=mails.filter(m=>m.subject===`${branding.name}: daily work digest`);assert.equal(digest.length,1);
   assert.equal(digest[0].text.split('/app?job='+soon.id).length-1,1);assert.equal(digest[0].text.split('/app?job='+late.id).length-1,1);assert.ok(!digest[0].text.includes(outside.id));
   for(const [job,kind] of [[soon,'due_soon'],[late,'overdue']])assert.equal((await h.json('/notifications',undefined,s.prep)).filter(n=>n.job_id===job.id&&n.kind===kind).length,1);
-  assert.ok(mails.some(m=>m.text.includes('/app?job='+soon.id)&&m.subject!=='Blotter: daily work digest'));
+  assert.ok(mails.some(m=>m.text.includes('/app?job='+soon.id)&&m.subject!==`${branding.name}: daily work digest`));
   await h.json('/notifications/settings',{...base,timeZone:'UTC',quietStart:'00:00',quietEnd:'23:59',emailKinds:['mention']},s.prep);
   await h.json(`/jobs/${soon.id}/threads`,{title:'Deferred source check',body:'Inspect source',mentions:['prep@example.test']},h.owner);
   assert.ok((await h.json('/notifications',undefined,s.prep)).some(n=>n.kind==='mention'&&n.delivery.startsWith('deferred:')));

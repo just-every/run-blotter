@@ -1,4 +1,5 @@
 // One claimed delivery per user-local calendar day, including repeated DST hours.
+import branding from '../branding.json';
 import { runtimeBindings, type Bindings } from '../auth.server';
 import { sendMail } from './documents';
 import { firmSettings, localClock } from './firm';
@@ -21,7 +22,7 @@ export async function deliverDigests(env:Bindings,at:Date) {
     const claimed=await stmt(db,"INSERT OR IGNORE INTO b_notification_digests VALUES(?,?,'pending',?)",user.email,clock.localDate,at.toISOString()).run();
     if(!claimed.meta.changes)continue;
     const text=items.map((j:Data)=>`${j.due_date<clock.localDate?'Overdue':'Due soon'} · ${j.due_date}\n${bindings.AUTH_ORIGIN}/app?job=${encodeURIComponent(j.job_id)}`).join('\n\n');
-    const delivery=await sendMail(bindings,`digest:${user.email}:${clock.localDate}`,user.email,'Blotter: daily work digest',text);
+    const delivery=await sendMail(bindings,`digest:${user.email}:${clock.localDate}`,user.email,`${branding.name}: daily work digest`,text);
     await stmt(db,'UPDATE b_notification_digests SET delivery=? WHERE email=? AND local_date=?',delivery,user.email,clock.localDate).run();
   }
 }
