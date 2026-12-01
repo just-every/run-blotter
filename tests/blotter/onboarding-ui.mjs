@@ -51,6 +51,7 @@ export async function onboardingJourney(h, fixture) {
     assert.equal(await proposed.locator('code').innerText(), fixture.sourceDigest);
     for (const service of fixture.body.services) assert.ok((await proposed.innerText()).includes(service.quote));
     await proposed.getByRole('checkbox', { name: 'Invite client to arrange bank connection', exact: true }).uncheck();
+    await proposed.locator('li').filter({ hasText: fixture.body.services[0].quote }).getByRole('checkbox', { name: 'Review work schedule from template', exact: true }).uncheck();
     await proposed.getByLabel('Review reason', { exact: true }).fill(fixture.review.reason);
     await capture(page, panel, 'onboarding-preview');
     await proposed.getByRole('button', { name: 'Record selected items', exact: true }).click();
@@ -60,7 +61,7 @@ export async function onboardingJourney(h, fixture) {
     const id = records.plans[0].id;
     const current = () => h.json(`/clients/${fixture.client.id}/onboarding/plans/${id}`, undefined, h.owner);
     const reviewed = await current();
-    assert.equal(reviewed.items.filter(item => item.selected).length, 12);
+    assert.equal(reviewed.items.filter(item => item.selected).length, 11);
     assert.equal(reviewed.items.find(item => item.type === 'bank').selected, false);
     const reload = async () => {
       await page.reload(); await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Clients & templates', exact: true }).click();
@@ -72,6 +73,29 @@ export async function onboardingJourney(h, fixture) {
     assert.match(await retained.innerText(), /Invite client to arrange bank connection · Removed/);
     return {
       plan: reviewed,
+      launch: async schedule => {
+        await retained.getByText('Configure selected schedules', { exact: true }).click();
+        const form = retained.locator('form').filter({has:retained.getByRole('button',{name:'Launch selected schedules',exact:true})});
+        assert.equal(await form.locator('fieldset').count(),1);
+        assert.match(await form.locator('legend').innerText(), /Monthly bookkeeping with QBO/);
+        await form.getByLabel('First period starts', { exact: true }).fill(schedule.firstPeriod);
+        await form.getByLabel('Due, days after the period ends', { exact: true }).fill(String(schedule.dueDays));
+        await form.getByLabel('Where the due-date rule comes from', { exact: true }).fill(schedule.dueNote);
+        await form.getByLabel('Preparer', { exact: true }).selectOption(schedule.preparerEmail);
+        await form.getByLabel('Reviewer', { exact: true }).selectOption(schedule.reviewerEmail);
+        const response = page.waitForResponse(value => value.url().endsWith('/launch') && value.request().method() === 'POST');
+        await form.getByRole('button', { name: 'Launch selected schedules', exact: true }).click();
+        assert.equal((await response).status(), 200);
+        const launched = retained.getByRole('region', { name: 'Launched schedules', exact: true });
+        await launched.waitFor();
+        const saved = await current();
+        const [rule] = saved.scheduleLaunch.schedules;
+        assert.equal(await launched.getByRole('link', { name: 'Read signed scope', exact: true }).getAttribute('href'), fixture.sourceHref);
+        assert.equal(await launched.getByRole('link', { name: rule.templateName, exact: true }).getAttribute('href'), '#rule-' + rule.ruleId);
+        await page.locator('#rule-' + rule.ruleId).waitFor();
+        await capture(page, panel, 'onboarding-launched');
+        return saved;
+      },
       observe: async observation => {
         await retained.getByLabel('Setup item', { exact: true }).selectOption(observation.itemId);
         await retained.getByLabel('Observation state', { exact: true }).selectOption(observation.state);
@@ -120,6 +144,7 @@ export async function onboardingAccessJourney(h, fixture, id, cookie, held = fal
     await panel.getByRole('button', { name: 'Open review ' + id.slice(0, 8), exact: true }).click();
     await panel.getByText('Restored review is held.', { exact: false }).waitFor();
     assert.equal(await panel.getByRole('button', { name: 'Record observation', exact: true }).count(), 0);
+    assert.equal(await panel.getByText('Configure selected schedules', { exact: true }).count(), 0);
     await panel.getByText('Earlier observations (1)', { exact: true }).click();
     assert.match(await panel.innerText(), /QBO connection still missing/);
     await capture(page, panel, 'onboarding-held');

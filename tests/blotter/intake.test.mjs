@@ -117,7 +117,7 @@ test('CRM-005 embedded native browser intake submits with consent and an attachm
   } finally { await browser?.close();if(host)await new Promise(r=>host.close(r));await h.close(); }
 });
 
-test('ONBOARD-001 native signed-scope setup preview: exact source links, no effects, principal authority and unavailable-source refusal', async () => {
+test('ONBOARD-001 signed-scope review and principal launch: selected work once, exact source links and held restore', async () => {
   const h = await harness(); let copy, ui;
   try {
     const { PDFDocument, StandardFonts } = await import('pdf-lib');
@@ -182,7 +182,8 @@ test('ONBOARD-001 native signed-scope setup preview: exact source links, no effe
     const beforeReviewMail=h.mails.length, beforeReviewState=await h.json('/state',undefined,h.owner);
     const planDoor=`/clients/${client.id}/onboarding/plans`;
     const removed=result.items.find(item=>item.type==='bank').id;
-    const review={...body,fingerprint:result.fingerprint,selectedItemIds:result.items.filter(item=>item.id!==removed).map(item=>item.id),reason:'Reviewed the exact signed scope; bank setup handled separately'};
+    const [taxSchedule, booksSchedule]=result.items.filter(item=>item.type==='schedule');
+    const review={...body,fingerprint:result.fingerprint,selectedItemIds:result.items.filter(item=>![removed,taxSchedule.id].includes(item.id)).map(item=>item.id),reason:'Reviewed the exact signed scope; tax and bank setup handled separately'};
     await h.json(planDoor,{...review,selectedItemIds:[...review.selectedItemIds,'synthetic-blotter-outside']},h.owner,400);
     await h.json(planDoor,{...review,fingerprint:'synthetic-blotter-stale'},h.owner,409);
     await h.json(planDoor,review,reviewer,403);
@@ -192,11 +193,12 @@ test('ONBOARD-001 native signed-scope setup preview: exact source links, no effe
     await h.json(planDoor,undefined,reviewer,403);
     await h.json(planDoor,undefined,'',401);
     await onboardingAccessJourney(h,{client},'',reviewer);
-    ui=await onboardingJourney(h,{client,body,sourceHref:`/api/blotter/signatures/${signature.id}/files/signed`,sourceDigest:signatureBefore.signed_sha256,review});
+    ui=await onboardingJourney(h,{client,body,sourceHref:result.source.href,sourceDigest:signatureBefore.signed_sha256,review});
     let plan=ui.plan;
     assert.equal(plan.decidedBy,'owner@example.test');assert.ok(Number.isFinite(Date.parse(plan.decidedAt)));
-    assert.equal(plan.items.filter(item=>item.selected).length,12);
+    assert.equal(plan.items.filter(item=>item.selected).length,11);
     assert.equal(plan.items.find(item=>item.id===removed).selected,false);
+    assert.equal(plan.items.find(item=>item.id===taxSchedule.id).selected,false);
     assert.equal((await h.json(planDoor,review,h.owner)).id,plan.id,'Repeated review creates one retained record');
     await h.json(planDoor,{...review,selectedItemIds:result.items.map(item=>item.id)},h.owner,409);
     assert.match(plan.execution,/No invitation/);
@@ -223,13 +225,59 @@ test('ONBOARD-001 native signed-scope setup preview: exact source links, no effe
     assert.equal((await h.json(planDoor+'/'+plan.id,undefined,h.owner)).revision,plan.revision);
     await h.json(planDoor+'/'+plan.id,undefined,reviewer,403);
     assert.equal(h.mails.length,beforeReviewMail,'Setup review and observations never send mail');
+    const unchanged=await h.json('/state',undefined,h.owner);
+    for(const key of ['clients','jobs','templates','proposals']) assert.deepEqual(unchanged[key],beforeReviewState[key]);
+    assert.deepEqual((await h.json('/rules',undefined,h.owner)).rules,[]);
+
+    const today=new Date(), firstPeriod=today.toISOString().slice(0,7)+'-01';
+    const dueDate=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()+1,10)).toISOString().slice(0,10);
+    const schedule={itemId:booksSchedule.id,firstPeriod,dueDays:10,dueNote:'Firm close calendar',preparerEmail:'owner@example.test',reviewerEmail:address};
+    const launchDoor=planDoor+'/'+plan.id+'/launch';
+    const launch={revision:plan.revision,schedules:[schedule]};
+    await h.json(launchDoor,launch,reviewer,403);
+    await h.json(launchDoor,launch,'',401,{authorization:'Bearer '+key.key});
+    await h.json(`/clients/${other.id}/onboarding/plans/${plan.id}/launch`,launch,h.owner,404);
+    await h.json(launchDoor,{...launch,revision:observation.revision},h.owner,409);
+    await h.json(launchDoor,{...launch,schedules:[{...schedule,itemId:taxSchedule.id}]},h.owner,409);
+    await h.json(launchDoor,{...launch,schedules:[{...schedule,reviewerEmail:'inactive@example.test'}]},h.owner,400);
+    assert.deepEqual((await h.json('/rules',undefined,h.owner)).rules,[]);
+
+    const [launched,...retries]=await Promise.all([ui.launch(schedule),h.json(launchDoor,launch,h.owner),h.json(launchDoor,launch,h.owner)]);
+    plan=launched;
+    const receipt=plan.scheduleLaunch;
+    assert.equal(receipt.launchedBy,'owner@example.test');
+    assert.ok(Number.isFinite(Date.parse(receipt.launchedAt)));
+    assert.equal(receipt.schedules.length,1);
+    const [activated]=receipt.schedules;
+    assert.deepEqual(activated,{itemId:booksSchedule.id,ruleId:activated.ruleId,templateId:books.id,templateName:booksQuote,firstPeriod,preparerEmail:schedule.preparerEmail,reviewerEmail:address});
+    assert.equal(plan.items.find(item=>item.id===activated.itemId).scope.href,result.source.href);
+    for(const retry of retries) assert.deepEqual(retry.scheduleLaunch,receipt);
+    await h.json(launchDoor,{...launch,schedules:[{...schedule,dueDays:11}]},h.owner,409);
+    const runs=await Promise.all([h.json('/rules/run',{},h.owner),h.json('/rules/run',{},h.owner)]);
+    assert.equal(runs.reduce((total,run)=>total+run.created,0),1);
+    assert.equal((await h.json('/rules/run',{},h.owner)).created,0);
+    assert.deepEqual((await h.json(launchDoor,launch,h.owner)).scheduleLaunch,receipt);
+    const {rules,held}=await h.json('/rules',undefined,h.owner);
+    assert.deepEqual(rules.map(rule=>[rule.id,rule.client_id,rule.template_id,rule.status]),[[activated.ruleId,client.id,books.id,'active']]);
+    assert.deepEqual(held.map(period=>[period.rule_id,period.period_start,period.kind]),[[activated.ruleId,firstPeriod,'generated']]);
+    const afterLaunch=await h.json('/state',undefined,h.owner);
+    const newJobs=afterLaunch.jobs.filter(candidate=>candidate.id!==job.id);
+    assert.deepEqual(newJobs.map(candidate=>[candidate.id,candidate.client_id,candidate.template_id,candidate.preparer_email,candidate.reviewer_email,candidate.due_date]),
+      [[held[0].job_id,client.id,books.id,schedule.preparerEmail,address,dueDate]]);
+    assert.equal(afterLaunch.jobs.find(candidate=>candidate.id===job.id).template_id,tax.id);
+    for(const key of ['clients','templates','proposals']) assert.deepEqual(afterLaunch[key],beforeReviewState[key]);
+    assert.equal(h.mails.length,beforeReviewMail,'Schedule launch and generation send no onboarding mail');
+
     const hold=await h.json(`/clients/${client.id}/retention`,{scope:'client',kind:'hold',reason:'Retain signed onboarding review',owner:'owner@example.test',reviewDate:'2999-01-01'},h.owner);
     const archive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
     const audit=archive.trim().split('\n').map(line=>JSON.parse(line)).flatMap(part=>part.items??[]).filter(item=>item.table==='b_audit').map(item=>item.row);
     const decisions=audit.filter(row=>row.action==='onboarding.reviewed'&&JSON.parse(row.detail).planId===plan.id);
     assert.equal(decisions.length,1);assert.equal(decisions[0].actor,'owner@example.test');assert.equal(decisions[0].object_id,client.id);assert.ok(Number.isFinite(Date.parse(decisions[0].at)));
     assert.equal(audit.filter(row=>row.action==='onboarding.progress_recorded'&&JSON.parse(row.detail).planId===plan.id).length,2);
-    const unchanged=await h.json('/state',undefined,h.owner);for(const key of ['clients','jobs','templates','proposals'])assert.deepEqual(unchanged[key],beforeReviewState[key]);
+    const launches=audit.filter(row=>row.action==='onboarding.schedules_launched');
+    assert.equal(launches.length,1);assert.equal(launches[0].actor,'owner@example.test');assert.equal(launches[0].object_id,client.id);
+    assert.deepEqual(JSON.parse(launches[0].detail),{planId:plan.id,sourceId:signature.id,schedules:[{itemId:booksSchedule.id,ruleId:activated.ruleId}]});
+    assert.equal(audit.filter(row=>row.action==='rule.approved'&&row.object_id===activated.ruleId).length,1);
     assert.deepEqual(await h.json(`/signatures/${signature.id}`,undefined,h.owner),signatureBefore);
     assert.ok(archive.includes('onboarding.previewed')&&archive.includes('onboarding.reviewed')&&archive.includes('onboarding.progress_recorded'));
     copy=await harness();
@@ -237,6 +285,9 @@ test('ONBOARD-001 native signed-scope setup preview: exact source links, no effe
     assert.equal((await copy.json(`/clients/${client.id}/onboarding/preview`,body,copy.owner)).fingerprint,result.fingerprint);
     const restored=await copy.json(planDoor+'/'+plan.id,undefined,copy.owner);
     assert.equal(restored.status,'held');
+    assert.deepEqual(restored.scheduleLaunch,receipt);
+    assert.equal((await copy.json('/rules',undefined,copy.owner)).rules.find(rule=>rule.id===activated.ruleId).status,'paused');
+    await copy.json(launchDoor,launch,copy.owner,409);
     await onboardingAccessJourney(copy,{client},plan.id,copy.owner,true);
     assert.ok((await copy.json(`/clients/${client.id}/retention`,undefined,copy.owner)).marks.some(mark=>mark.kind==='hold'&&!mark.released_at));
     assert.deepEqual(restored.items,plan.items);
@@ -259,8 +310,8 @@ test('ONBOARD-001 native signed-scope setup preview: exact source links, no effe
     const deletion=await h.json(`/clients/${erasable.id}/erasure/preview`,undefined,h.owner);
     assert.deepEqual(deletion.blockers,[]);
     assert.ok(deletion.erase.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
-    const receipt=await h.json(`/clients/${erasable.id}/erasure`,{planHash:deletion.planHash,confirm:'synthetic-blotter-207',reason:'Synthetic onboarding erasure proof'},h.owner);
-    assert.ok(receipt.steps.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
+    const erasure=await h.json(`/clients/${erasable.id}/erasure`,{planHash:deletion.planHash,confirm:'synthetic-blotter-207',reason:'Synthetic onboarding erasure proof'},h.owner);
+    assert.ok(erasure.steps.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
     await h.json(`/clients/${erasable.id}/onboarding/plans/${erasePlan.id}`,undefined,h.owner,404);
     const erasedArchive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
     assert.ok(!erasedArchive.includes('Reviewed before synthetic erasure'));

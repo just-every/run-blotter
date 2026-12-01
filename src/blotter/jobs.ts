@@ -36,10 +36,16 @@ export function periodLabel(start: string, recurrence: Recurrence) {
   return first.year === last.year ? `${first.month}–${last.month} ${last.year}` : `${first.month} ${first.year}–${last.month} ${last.year}`;
 }
 
+const eligibleStaff = `SELECT 1 FROM b_members WHERE email=? AND active=1 AND role IN (SELECT value FROM json_each(?))
+  UNION ALL SELECT 1 FROM oa_operators WHERE email=? AND role='owner' AND status='active'`;
+
 /** An active member in one of these roles, or the active principal. */
 export async function eligible(db: D1Database, address: string, roles: string[]) {
-  return !!await stmt(db, `SELECT 1 FROM b_members WHERE email=? AND active=1 AND role IN (SELECT value FROM json_each(?))
-    UNION ALL SELECT 1 FROM oa_operators WHERE email=? AND role='owner' AND status='active'`, address, JSON.stringify(roles), address).first();
+  return !!await stmt(db, eligibleStaff, address, JSON.stringify(roles), address).first();
+}
+
+export function eligibleGuard(db: D1Database, address: string, roles: string[]) {
+  return guard(db, `EXISTS(${eligibleStaff})`, address, JSON.stringify(roles), address);
 }
 async function assignee(db: D1Database, address: unknown, label: string, roles: string[]) {
   const value = text(address, label, 254).toLowerCase();

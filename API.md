@@ -276,7 +276,7 @@ provider call is changed or authorized. Connected books (LEDGER-001), semantic
 conflict detection, ledger variance analysis, broader source joining, scope-bearing
 agent grants and the full engagement-agent journey remain unimplemented.
 ENGAGE-001's KBA-dependent completion and remaining lifecycle, CRM conversion
-and onboarding execution remain held; READY-001 stays partial.
+and onboarding execution from native proposals remain held. READY-001 stays partial.
 
 ## Bulk client messages and marketing consent (MSG-002, partial)
 
@@ -433,9 +433,20 @@ responses or provider connections. Missing items include an unsent chase draft.
 Removed items cannot acquire progress. All doors require the principal's person
 session; agent keys have no onboarding authority. Reviews are held on restore,
 refuse erased sources, and join the derived-data erasure class and its holds.
-There is no execution or reactivation door. Delegated partner review, native
-engagement generation, agent grants, sending, response ingestion and automatic
-escalation remain explicit contract gaps.
+
+POST `/api/blotter/clients/:id/onboarding/plans/:plan/launch` accepts the
+current `revision` and a `schedules` array, with one entry for every selected
+schedule. Each entry requires `itemId`, `firstPeriod` (YYYY-MM-DD), `dueDays`
+after period end, `dueNote` recording the source of that due rule, and the
+active staff assignments `preparerEmail` and `reviewerEmail`. The server takes
+the client, template and cadence from the reviewed mapping. Launch activates
+the rules together and returns the review with `scheduleLaunch`, whose
+receipt links each rule to the existing signed-source item. Identical retries
+return the saved launch. The regular scheduler creates eligible periods
+during its hourly run or when staff use Run now. Restored reviews refuse
+launch, and restored rules require the usual recurrence activation review.
+Delegated partner review, native proposal onboarding, agent grants, sending,
+response ingestion and automatic escalation remain explicit contract gaps.
 
 
 ## Stripe invoice payments
