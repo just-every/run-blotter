@@ -9,6 +9,8 @@ let h, reviewer, preparer, template;
 before(async () => {
   h = await harness();
   ({ reviewer, preparer } = await team(h));
+  await h.json('/clients/fields', { key: 'service_tier', label: 'Service tier', type: 'choice', choices: 'Essentials, Plus, Premier', required: true }, h.owner);
+  await h.json('/team/rates', { scope: 'staff', email: 'preparer@example.test', rateCents: 13000, effectiveFrom: '2000-01-01' }, h.owner);
   template = await h.json('/templates', {
     name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS',
     requests: 'Bank statements\nSales invoices', feeCents: 33000,
