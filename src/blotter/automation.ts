@@ -3,6 +3,7 @@ import { atomic, audit, digest, guard, human, id, insist, integer, need, now, ro
 import { eligible } from './jobs';
 import { previewReminder } from './documents';
 import { STAGES } from './statuses';
+import { followupDefinition, previewFollowup } from './automation-followup';
 
 export async function automationState(db: D1Database, actor: Actor) {
   human(actor); need(actor, 'owner');
@@ -11,7 +12,7 @@ export async function automationState(db: D1Database, actor: Actor) {
 }
 export async function previewAutomation(db: D1Database, actor: Actor, body: Data) {
   human(actor); need(actor,'owner');
-  const name = text(body.name,'Rule name',120), budget = integer(body.budget,'Lifetime attempt budget',1,10000);
+  const name = text(body.name,'Rule name',120);
   insist(Array.isArray(body.clientIds) && body.clientIds.length>0 && body.clientIds.length<=100,'Choose 1–100 clients');
   const clientIds = [...new Set(body.clientIds.map(String))].sort();
   for (const c of clientIds) insist(await stmt(db,"SELECT 1 FROM b_clients WHERE id=? AND lifecycle='active' AND merged_into IS NULL",c).first(),'Choose active clients',409);
@@ -23,6 +24,16 @@ export async function previewAutomation(db: D1Database, actor: Actor, body: Data
     if(input.subStatusId) { insist(await stmt(db,'SELECT 1 FROM b_sub_statuses WHERE id=? AND stage=? AND deleted_at IS NULL',String(input.subStatusId),input.stage).first(),'Trigger sub-status is unavailable',409); trigger.subStatusId=String(input.subStatusId); }
   }
   if(input.kind==='due') { insist(typeof input.at==='string' && /Z$|[+-]\d\d:\d\d$/.test(input.at) && Number.isFinite(Date.parse(input.at)),'Due time needs an ISO instant with offset');trigger.at=new Date(input.at).toISOString(); }
+  if (act.kind === 'document_followup') {
+    const action = await followupDefinition(db, actor, act, trigger, clientIds);
+    const definition = { clientIds, trigger, action }, budget = action.templateIds.length;
+    const jobs = await rows(db, 'SELECT j.id,j.title,c.name client,j.revision FROM b_jobs j JOIN b_clients c ON c.id=j.client_id WHERE j.id=?', action.jobId);
+    const previews = await previewFollowup(db, actor, action);
+    return { name, budget, definition, jobs, previews,
+      description: `Up to ${budget} portal reminders for this one job, at least ${action.intervalHours} hours apart. If documents are still missing ${action.intervalHours} hours after the last reminder, the assigned reviewer is alerted.`,
+      fingerprint: await digest(JSON.stringify({ name, budget, definition, jobs, previews })) };
+  }
+  const budget = integer(body.budget,'Lifetime attempt budget',1,10000);
   insist(['status','reminder','assign','request','rollforward'].includes(act.kind),'Choose an available native action');
   const action:Data={kind:act.kind};
   if(act.kind==='status') { insist(STAGES.includes(act.stage),'Choose target stage'); action.stage=act.stage;
