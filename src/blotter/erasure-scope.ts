@@ -82,6 +82,8 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     {cls:'derived_ai',table:'b_ai_decisions',action:'cascade',label:'AI proposal decisions and reviewed values',where:`draft_id IN ${aiDrafts}`},
     {cls:'derived_ai',table:'b_ai_drafts',action:'delete',label:'Saved AI drafts and extracted values with source references',where:`id IN ${aiDrafts}`},
     {cls:'link',table:'b_agent_rules',action:'redact',label:'Scheduled agent grants revoked',where:`client_id=${s.c} AND status<>'revoked'`,set:`status='revoked'`},
+    // Before the first agent is admitted, client erasure can still remove its review feed.
+    {cls:'derived_ai',table:'agent_door_events',action:'delete',label:'Job review feed events',where:`uri IN (SELECT 'blotter://jobs/' || id FROM b_jobs WHERE id IN ${s.JE})`},
     // Snapshot rule labels are derived client text too. Redact before the rule
     // name changes; retain the sponsor suffix and stable audit references.
     {cls:'derived_ai',table:'b_audit',action:'redact',label:'Scheduled agent names in activity (sponsor and stable references stay)',

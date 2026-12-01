@@ -72,7 +72,7 @@ export async function agentDocsJourney({ request, origin, cookie, phase, tool, m
   assert.equal(discovery.capabilities.resources,undefined);
   assert.equal(discovery.capabilities.prompts,undefined);
   assert.equal(discovery.capabilities.tools.listChanged,false);
-  assert.ok(!(await main.innerText()).includes('blotter.events.list'),'The omitted event tool is not advertised');
+  assert.equal(await page.locator('[data-tool="blotter.events.list"] [data-field="scope"]').innerText(),'events:read');
   const authority=page.getByRole('link',{name:'Authority',exact:true});
   await authority.focus();await page.keyboard.press('Enter');assert.equal(new URL(page.url()).hash,'#authority');
   const schema=page.locator('[data-tool="blotter.learning.prepare"] details').first();
@@ -113,7 +113,8 @@ const capabilitiesOf=discovery=>discovery._meta['com.runeditrun/capabilities'];
 function assertMetadataIsolation(tools,capabilities,origin){
  const denied=()=>{throw new Error('Catalogue evaluated a private runtime dependency');};
  const privateRuntime=new Proxy({}, {get:denied});
- const raw=tools.map(tool=>{
+ // The door adds its built-in event tool to the seed's registry.
+ const raw=tools.filter(tool=>tool.name!=='blotter.events.list').map(tool=>{
   const inputSchema=structuredClone(tool.inputSchema);
   const revisionType=inputSchema.properties.expected_revision?.type;
   delete inputSchema.properties.idempotency_key;delete inputSchema.properties.expected_revision;

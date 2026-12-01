@@ -61,7 +61,7 @@ export async function rows(db: D1Database, sql: string, ...values: unknown[]) { 
 
 /** Jobs a person may see: the principal and reviewers see all; preparers see their own. */
 export const visibleJobSql = `((?='owner' OR ?='reviewer' OR b_jobs.preparer_email=?) AND ${clientScopeSql('b_jobs.client_id')})`;
-export const visibleJobParams = (actor: Actor) => [actor.role, actor.role, actor.email, ...clientScopeParams(actor)];
+export const visibleJobParams = (actor: Parameters<typeof clientScopeParams>[0]) => [actor.role, actor.role, actor.email, ...clientScopeParams(actor)];
 export async function job(db: D1Database, actor: Actor, jobId: string) {
   const j = await stmt(db, `SELECT * FROM b_jobs WHERE id=? AND ${visibleJobSql}`, jobId, ...visibleJobParams(actor)).first<Data>();
   insist(j, 'Job not found', 404);

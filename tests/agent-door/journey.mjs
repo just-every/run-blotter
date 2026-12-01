@@ -54,11 +54,10 @@ export default async function({request,origin,cookie,tool}){
  const scoped=await localCall('blotter.context.read');
  assert.equal(scoped.status,200);
  assert.equal((await scoped.json()).result.structuredContent.jobs.length,data.jobs.length,'A native key reads only its sponsor context');
- // The released door subset omits the optional events capability: its typed refusal answers before any scope and returns no event data.
+ // Enabling the feed does not add events:read to an existing native key.
  const events=await localCall('blotter.events.list'),eventsBody=await events.json();
- assert.equal(events.status,200);
- assert.equal(eventsBody.result._meta['com.runeditrun/error'].code,'capability_not_declared');
- assert.equal(eventsBody.result.structuredContent,undefined,'The omitted events capability exposes no event data');
+ assert.equal(events.status,403);
+ assert.equal(eventsBody.error.data.code,'insufficient_scope');
  // A supervised native key keeps its limited native scopes: the plan grant never adds proposals:write.
  const price=await api('/api/blotter/costs/prices',{service:'agent_plan',included:0,unitCents:25,basisPoints:0,source:'synthetic-blotter-1: native plan cost estimate'});
  await api('/api/blotter/costs/budget',{limitCents:1000,thresholdCents:1000,reason:'Explicit lifetime optional-action budget'});

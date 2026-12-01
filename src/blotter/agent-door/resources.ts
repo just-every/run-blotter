@@ -1,5 +1,6 @@
 import type { ResourceDefinition, ResourceContext, ToolContext } from '../../modules/agent-door/index.ts';
 import { ToolRefusal } from '../../modules/agent-door/index.ts';
+import { reviewJobResource } from './review-events.ts';
 import { readiness } from '../readiness.ts';
 import { stmt, preparationOwnerSql, insist, need, job } from '../model.ts';
 import { nativeActor } from './people.ts';
@@ -20,6 +21,7 @@ const unavailable = async (read:()=>Promise<unknown>) => {
  catch(error) { if(error instanceof ToolRefusal || (error as any)?.status===404 || (error as any)?.status===403)return null; throw error; }
 };
 export const resources:ResourceDefinition[]=[
+ reviewJobResource,
  {uriTemplate:'blotter://engagements/{id}',name:'Native engagement readiness',scope:'readiness:read',classes:['sensitive'],
  classify:record=>{const value=record.json as any;return sensitive(value.documents.length+value.answers.length);},
  read:async(uri,ctx)=>unavailable(async()=>{const actor=await nativeActor(ctx);return redactAccess(ctx.db,actor,await readiness(ctx.db,actor,part(uri)));})},

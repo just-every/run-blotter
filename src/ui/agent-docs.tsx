@@ -31,19 +31,20 @@ export function AgentDocs({ catalog }: { catalog: AgentCatalog }) {
   <section id="tools" aria-labelledby="tools-title"><h2 id="tools-title">Tools by job</h2>
    {catalog.tools.map(tool => <article key={tool.name} data-tool={tool.name} aria-labelledby={`tool-${tool.name}`}>
     <h3 id={`tool-${tool.name}`}>{tool.title}</h3><p><code data-field="name">{tool.name}</code></p><p data-field="description">{tool.description}</p>
+    {tool.name === 'blotter.events.list' && <p>Follow job submissions, returns, reviewer sign-offs awaiting a partner, and final sign-offs. Use a Business grant with <code>events:read</code> and <code>context:read</code>. Pass the last <code>cursor</code> as <code>after</code> to resume. Review notes stay private.</p>}
     <dl><dt>Declared classes</dt><dd data-field="classes">{tool._meta['com.runeditrun/classes'].join(', ')}</dd><dt>Required scope</dt><dd><code data-field="scope">{tool._meta['com.runeditrun/scope']}</code></dd><dt>Operation</dt><dd>{tool.annotations.readOnlyHint ? 'Read permitted context' : 'Prepare an internal proposal'}</dd></dl>
     <details><summary>Input schema for {tool.name}</summary><pre tabIndex={0} role="region" aria-label={`Input schema for ${tool.name}`} data-field="inputSchema">{JSON.stringify(tool.inputSchema,null,2)}</pre></details>
     <details><summary>Output schema for {tool.name}</summary><pre tabIndex={0} role="region" aria-label={`Output schema for ${tool.name}`} data-field="outputSchema">{JSON.stringify(tool.outputSchema,null,2)}</pre></details>
    </article>)}
   </section>
   <section id="resources" aria-labelledby="resources-title"><h2 id="resources-title">Resource templates</h2>
-   {catalog.resourceTemplates.length ? <ul>{catalog.resourceTemplates.map(resource => <li key={resource.uriTemplate}><code data-resource-template>{resource.uriTemplate}</code> — {resource.name}</li>)}</ul> : <p>No resource templates are exposed by the declared CORE subset. Internal record links do not enable resource reads.</p>}
+   {catalog.resourceTemplates.length ? <ul>{catalog.resourceTemplates.map(resource => <li key={resource.uriTemplate}><code data-resource-template>{resource.uriTemplate}</code> — {resource.name}</li>)}</ul> : <p>This installation exposes no resource templates. Internal record links do not enable resource reads.</p>}
   </section>
   <section id="capabilities" aria-labelledby="capabilities-title"><h2 id="capabilities-title">Capabilities and unavailable families</h2>
-   <p>Declared CORE capabilities: <span data-capabilities>{catalog.capabilities.declared.join(', ')}</span>.</p>
+   <p>Declared capabilities: <span data-capabilities>{catalog.capabilities.declared.join(', ')}</span>.</p>
    <p>Optional families are unavailable in this installation:</p><ul>{catalog.capabilities.refused.map(name => <li key={name} data-unavailable={name}><code>{name}</code> — not enabled</li>)}</ul>
    <p>Other families remain outside the declared subset:</p><ul>{catalog.capabilities.unscoped.map(name => <li key={name} data-unscoped={name}><code>{name}</code> — unavailable</li>)}</ul>
-   <p>This includes custom events and subscriptions, multiple sponsors, outbound mail and resource refresh. No provider activation, person-only effect or custody hold is released. Discovery instructions, specialist prompts, computed-class fixture documentation and full conformance remain outside this catalogue.</p>
+   <p>This includes subscriptions, multiple sponsors, outbound mail and resource refresh. No provider activation, person-only effect or custody hold is released. Discovery instructions, specialist prompts, computed-class fixture documentation and full conformance remain outside this catalogue.</p>
   </section>
  </main>;
 }

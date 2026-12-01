@@ -10,7 +10,7 @@ import { nativeTrust } from './trust.ts';
 
 export function blotterAgentOptions(original:Bindings):AgentDoorOptions {
  const env=runtimeBindings(original);
- return {capabilities:CORE_CAPABILITIES,seed:'blotter',name:'Blotter',specialist:'practice coordinator',db:env.DB,origin:env.AUTH_ORIGIN,trust:nativeTrust(env),people:people(env),
+ return {capabilities:[...CORE_CAPABILITIES,'events'],seed:'blotter',name:'Blotter',specialist:'practice coordinator',db:env.DB,origin:env.AUTH_ORIGIN,trust:nativeTrust(env),people:people(env),
   tools:[...proposalTools,...readinessTools,...learningTools],resources,
   localCredentials:request=>localCredential(request,env),
   currentScopes:principal=>principal.clientId?.startsWith('blotter-key:')?keyScopes(env.DB,principal.clientId.slice(12)):Promise.resolve(principal.scopes),
