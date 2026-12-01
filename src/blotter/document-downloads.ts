@@ -1,8 +1,9 @@
 import { documentBytes } from './document-packets';
-// Audited staff, contact-portal and bearer download transports.
+// Audited staff, integration, contact-portal and bearer download transports.
 import { atomic, audit, digest, Fault, guard, id, insist, now, stmt, type Actor, type Data } from './model';
 import { source, staffFile, scopeGuard, CONTACT_OK } from './document-source';
 import { gateLockedSql, gateRefusal } from './payment-gates';
+import { DOCUMENT_DOWNLOAD } from './integration-keys';
 
 /** No documents import: these headers also avoid a documents/share circular dependency. */
 async function downloadResponse(db: D1Database, file: Data) {
@@ -19,6 +20,30 @@ export async function staffDownload(db: D1Database, actor: Actor, fileId: string
   const file = await staffFile(db, actor, fileId), [same, done] = scopeGuard(db, actor, file);
   await atomic(db, actor, [same, audit(db, actor, 'file.downloaded', file.file_key, JSON.stringify({ channel: 'staff', sha256: file.sha256 })), done]);
   return downloadResponse(db,file);
+}
+
+export async function integrationDownload(db: D1Database, actor: Actor, fileKey: string) {
+  const grant = actor.integration;
+  insist(grant?.action === DOCUMENT_DOWNLOAD, 'This integration key does not grant document downloads', 403);
+  insist(fileKey.length <= 250, 'Invalid document identifier');
+  // Client creation also adds a scope row. Its replay receipt distinguishes
+  // that automatic scope from the clients a principal picked for this key.
+  const scopedFile = `FROM b_document_sources f JOIN b_clients c ON c.id=f.client_id
+    JOIN b_integration_clients s ON s.client_id=c.id AND s.key_id=?
+    WHERE f.file_key=? AND c.erased_at IS NULL AND c.merged_into IS NULL AND f.content_base64 IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM b_api_client_writes w WHERE w.actor_email=? AND w.client_id=c.id)
+    AND NOT EXISTS(SELECT 1 FROM b_sensitive_documents d WHERE d.file_key=f.file_key)
+    AND (f.kind<>'deliverable' OR NOT ${gateLockedSql})`;
+  const params = [grant.keyId, fileKey, `integration:${grant.keyId}`, fileKey];
+  const file = await stmt(db, `SELECT f.* ${scopedFile}`, ...params).first<Data>();
+  insist(file, 'File not found in the integration client scope', 404);
+  const response = await downloadResponse(db, file);
+  const [check, done] = guard(db, `EXISTS(SELECT 1 ${scopedFile} AND f.client_id=? AND f.job_id IS ? AND f.sha256=?)`,
+    ...params, file.client_id, file.job_id, file.sha256);
+  await atomic(db, actor, [check, audit(db, actor, 'file.downloaded', file.file_key, JSON.stringify({
+    channel: 'integration', keyId: grant.keyId, clientId: file.client_id, sha256: file.sha256,
+  })), done]);
+  return response;
 }
 
 const sharedSql = `SELECT f.* FROM b_document_shares s JOIN b_document_access a ON a.file_key=s.file_key

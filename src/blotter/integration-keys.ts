@@ -3,7 +3,8 @@ import { accessActor, freshAccess } from './permissions';
 import { liveIntegrationSql } from './integration-policy';
 import { atomic, audit, digest, Fault, guard, human, id, insist, need, now, rows, secret, stmt, text, type Actor, type Data } from './model';
 
-export const INTEGRATION_ACTIONS = ['clients:read','clients:create','work:read','time:read','tasks:create','documents:metadata','billing:metadata','webhooks:completion'] as const;
+export const DOCUMENT_DOWNLOAD = 'documents:download';
+export const INTEGRATION_ACTIONS = ['clients:read','clients:create','work:read','time:read','tasks:create','documents:metadata',DOCUMENT_DOWNLOAD,'billing:metadata','webhooks:completion'] as const;
 const fields = 'id,label,creator_email,status,actions,reason,created_at,revoked_at';
 export async function integrationKeys(db:D1Database,actor:Actor) {
  human(actor);need(actor,'owner');
@@ -33,6 +34,20 @@ export async function revokeIntegrationKey(db:D1Database,actor:Actor,keyId:strin
  await atomic(db,actor,[stmt(db,"UPDATE b_integration_keys SET status='revoked',revoked_at=COALESCE(revoked_at,?) WHERE id=?",now(),keyId),stmt(db,"UPDATE b_integration_deliveries SET status='revoked',outcome='Integration key revoked',next_action='Never replay under this key' WHERE status='pending' AND hook_id IN (SELECT id FROM b_integration_hooks WHERE key_id=?)",keyId),audit(db,actor,'integration.key_revoked',keyId,reason)]);
  return {id:keyId,status:'revoked'};
 }
+
+/** Moving jobs to a survivor must not give existing keys access to their originals. */
+export function revokeMergedDocumentGrants(db:D1Database,actor:Actor,survivorId:string) {
+ const affected=`status='active' AND EXISTS(SELECT 1 FROM b_integration_clients c WHERE c.key_id=k.id AND c.client_id=?)
+  AND EXISTS(SELECT 1 FROM json_each(k.actions) WHERE value=?)`;
+ return [stmt(db,`INSERT INTO b_audit(id,actor,action,object_id,detail,at)
+   SELECT lower(hex(randomblob(16))),?,'integration.document_grant_revoked',k.id,json_object('clientId',?,'reason','Client merge moved jobs'),?
+   FROM b_integration_keys k WHERE ${affected}`,actor.email,survivorId,now(),survivorId,DOCUMENT_DOWNLOAD),
+  stmt(db,`UPDATE b_integration_keys AS k
+   SET status=CASE WHEN json_array_length(k.actions)=1 THEN 'suspended' ELSE status END,
+   actions=(SELECT json_group_array(value) FROM json_each(k.actions) WHERE value<>?)
+   WHERE ${affected}`,DOCUMENT_DOWNLOAD,survivorId,DOCUMENT_DOWNLOAD)];
+}
+
 export async function suspendIntegrationKey(db:D1Database,keyId:string) {
  await db.batch([stmt(db,"INSERT INTO b_audit(id,actor,action,object_id,detail,at) SELECT ?,creator_email,'integration.key_suspended',id,'Observed creator authority, identity, second-factor or client-scope loss; fresh review required',? FROM b_integration_keys WHERE id=? AND status='active'",id(),now(),keyId),stmt(db,"UPDATE b_integration_keys SET status='suspended' WHERE id=? AND status='active'",keyId)]);
 }

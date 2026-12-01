@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readArchive } from '@runeditrun/rer/modules/portability';
 import { harness } from './harness.mjs';
 import { integrationTaskJourney } from './integration-ui.mjs';
@@ -186,4 +187,96 @@ test('API-002 scoped document and billing metadata are paginated without bytes, 
   await h.json('/invoice-credits',{clientId:clients[0].id,amountCents:100},'',401,headers);
   await h.json('/v1/billing/invoices',{amountCents:100},'',403,headers);
  }finally{await h.close();}
+});
+
+test('API-002 / BASE-001 scoped document downloads return originals, audit the key, and stop on scope loss or revocation', async () => {
+ const h = await harness();
+ let restored;
+ try {
+  const {clients, jobs} = await fixture(h);
+  const factor = await enroll(h, h.owner);
+  await h.json('/access/step-up', {recoveryCode:factor.recovery[0]}, h.owner);
+  const key = await mint(h, [clients[0]], ['documents:download', 'clients:create']);
+  const metadata = await mint(h, [clients[0]], ['documents:metadata']);
+  const downloadable = await mint(h, [clients[0], clients[1]], ['documents:download']);
+  const original = Buffer.from([0, 255, 13, 10, 128, 65, 1]);
+  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const requestFor = async (job) => (await h.json('/jobs/' + job.id, undefined, h.owner)).requests[0].id;
+  const upload = async (job) => h.json(`/requests/${await requestFor(job)}/files`, {
+   name: 'Statement.bin', mime: 'application/octet-stream', contentBase64: original.toString('base64'),
+  }, h.owner);
+  const file = await upload(jobs[0]);
+  const outside = await upload(jobs[2]);
+  const restricted = await upload(jobs[0]);
+  await h.json(`/access/documents/${restricted.id}`, {classification:'Restricted workpaper', reason:'Staff access only', emails:[]}, h.owner);
+  const packet = Buffer.concat([Buffer.from('%PDF-1.4\n'), original]);
+  const started = await h.json(`/requests/${await requestFor(jobs[0])}/packet-uploads`, {
+   name:'Packet.pdf', mime:'application/pdf', size:packet.length, sha256:hash(packet), pageCount:1, source:'Bank', author:'Client',
+  }, h.owner);
+  await h.json(`/packet-uploads/${started.id}/chunks`, {chunkId:'first', offset:0, sha256:hash(packet), contentBase64:packet.toString('base64')}, h.owner);
+  const completed = await h.json(`/packet-uploads/${started.id}/complete`, {}, h.owner);
+
+  const path = (ref) => `/v1/documents/${encodeURIComponent(ref)}/file`;
+  const download = (app, ref, grant) => app.send('/api/blotter' + path(ref), undefined, '', bearer(grant));
+  const deny = (ref, grant, status) => h.json(path(ref), undefined, '', status, bearer(grant));
+  await h.json(path(file.id), undefined, h.owner, 401);
+  await deny(file.id, metadata, 403);
+  await deny(restricted.id, key, 404);
+  assert.deepEqual(await deny(outside.id, key, 404), await deny('missing', key, 404));
+  await h.json('/v1/documents', undefined, '', 403, bearer(key));
+  assert.ok((await h.json('/v1/documents', undefined, '', 200, bearer(metadata))).items.some(row => row.id === file.id));
+
+  const created = await h.json('/v1/clients', {name:'Automatically scoped'}, '', 200, {...bearer(key),'idempotency-key':'download-creation-scope'});
+  const newJob = await h.json('/jobs', {clientId:created.clientId, templateId:jobs[0].template_id, periodStart:'2026-01-01',
+   dueDate:'2026-11-30', dueNote:'Practitioner recorded', preparerEmail:'prep@example.test', reviewerEmail:'owner@example.test'}, h.owner);
+  await deny((await upload(newJob)).id, key, 404);
+
+  for (const [ref, bytes, name, mime] of [[file.id, original, 'Statement.bin', 'application/octet-stream'], [completed.fileId, packet, 'Packet.pdf', 'application/pdf']]) {
+   const response = await download(h, ref, key);
+   assert.equal(response.status, 200);
+   assert.equal(response.headers.get('content-type'), mime);
+   assert.equal(response.headers.get('content-disposition'), `attachment; filename="${name}"`);
+   assert.equal(response.headers.get('cache-control'), 'no-store');
+   assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  }
+  await h.json(`/integration-keys/${key.id}/revoke`, {reason:'Stop receiving originals'}, h.owner);
+  await deny(file.id, key, 401);
+  const events = (await h.json('/team', undefined, h.owner)).audit.filter(row => row.action === 'file.downloaded');
+  assert.equal(events.length, 2);
+  for (const [ref, bytes] of [[file.id, original], [completed.fileId, packet]]) {
+   const row = events.find(event => event.object_id === ref);
+   assert.equal(row.actor, `owner@example.test (integration: ${key.id})`);
+   assert.deepEqual(JSON.parse(row.detail), {channel:'integration', keyId:key.id, clientId:clients[0].id, sha256:hash(bytes)});
+  }
+  const day = events[0].at.slice(0, 10);
+  const csv = await h.request(`/api/blotter/security/access-log.csv?from=${day}&to=${day}`, undefined, h.owner);
+  assert.equal(csv.status, 200);
+  assert.match(await csv.text(), /"integration","bearer; identity not verified"/);
+  const preview = await h.json(`/clients/${clients[0].id}/erasure/preview`, undefined, h.owner);
+  assert.ok(preview.externalCopies.some(copy => copy.source === 'integration-downloads' && copy.count === 2 && copy.holder.includes('owner@example.test')));
+
+  const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+  restored = await harness();
+  await restored.json('/restore', {archive, confirm:'RESTORE', acknowledge:'erasure history unverified: supply your latest erasure journal'}, restored.owner);
+  assert.equal((await download(restored, file.id, downloadable)).status, 401);
+  const restoredFile = await restored.request(`/api/blotter/documents/${completed.fileId}/file`, undefined, restored.owner);
+  assert.equal(restoredFile.status, 200);
+  assert.deepEqual(Buffer.from(await restoredFile.arrayBuffer()), packet);
+  const restoredEvents = (await restored.json('/team', undefined, restored.owner)).audit;
+  assert.ok(events.every(event => restoredEvents.some(row => row.id === event.id && row.actor === event.actor)));
+
+  await h.json(`/files/${file.id}/erase`, {confirm:'Statement.bin', reason:'Remove original at client request'}, h.owner);
+  await deny(file.id, downloadable, 404);
+  await h.json('/restore', {archive, confirm:'RESTORE'}, h.owner, 409);
+
+  await h.json('/clients/merge', {survivor:clients[0].id, merged:clients[2].id, keep:{name:'survivor'}}, h.owner);
+  await deny(outside.id, downloadable, 401);
+  const reviewed = await mint(h, [clients[0]], ['documents:download']);
+  const mergedFile = await download(h, outside.id, reviewed);
+  assert.equal(mergedFile.status, 200);
+  assert.deepEqual(Buffer.from(await mergedFile.arrayBuffer()), original);
+ } finally {
+  await restored?.close();
+  await h.close();
+ }
 });

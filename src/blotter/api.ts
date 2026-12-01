@@ -374,9 +374,13 @@ api.get(`${P}/integration-keys`, as((a,c)=>integrationKeys(db(c),a)));
 api.post(`${P}/integration-keys`, as(async(a,c)=>mintIntegrationKey(db(c),a,await body(c,10000))));
 api.post(`${P}/integration-keys/:id/revoke`, as(async(a,c)=>revokeIntegrationKey(db(c),a,param(c),await body(c,2000))));
 api.use(`${P}/v1/*`,async(c,next)=>{
- if(c.req.header('authorization'))return c.json(await integrationRequest(db(c),c.req.raw));
+ if(c.req.header('authorization')) {
+  const result=await integrationRequest(db(c),c.req.raw);
+  return result instanceof Response ? result : c.json(result);
+ }
  await next();
 });
+api.get(`${P}/v1/documents/:ref/file`,c=>c.json({error:'An integration key is required'},401));
 api.get(`${P}/v1/work`, as((a,c)=>workPage(db(c),a,c.req.query())));
 api.post(`${P}/v1/time`, as(async(a,c)=>createTimeOnce(db(c),a,await body(c,5000),c.req.header('idempotency-key'))));
 api.get(`${P}/v1/time`, as((a,c)=>timePage(db(c),a,c.req.query())));

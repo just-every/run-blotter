@@ -477,6 +477,7 @@ Integration bearers are non-person credentials. They authenticate only the versi
 | `time:read` | GET `https://blotter.example.test/api/blotter/v1/time` | Native date and person filters intersected with the key's clients. |
 | `tasks:create` | POST `https://blotter.example.test/api/blotter/v1/tasks` | `jobId` and `label` only; adds an uncompleted task to an active client's open job. Does not assign another person, complete work or approve anything. Returns `jobId`, `ordinal` and `replayed`. |
 | `documents:metadata` | GET `https://blotter.example.test/api/blotter/v1/documents` | Identifiers, names, kind, media type, size and checksum only; no original bytes or annotations. |
+| `documents:download` | GET `https://blotter.example.test/api/blotter/v1/documents/<id>/file` | Original bytes as an uncached attachment for explicitly selected clients. Use the URL-encoded `id` from the metadata page or a known document reference. |
 | `billing:metadata` | GET `https://blotter.example.test/api/blotter/v1/billing/invoices` | Invoice identifiers, status, number, currency, integer totals, dates and PDF checksum only. No snapshot, PDF bytes, recipient narrative, payment credential or financial execution. |
 | `webhooks:completion` | Principal registers a completion webhook as described below. | Thin events for this key's clients only. |
 
@@ -486,7 +487,9 @@ All admitted key requests share a durable rolling limit of 60 requests in 60 sec
 
 Both creation doors require the existing `Idempotency-Key` header syntax and canonical JSON semantics. Each integration key has its own replay space. A repeat with the same intent returns the original reference; changed intent returns HTTP 409. Validation failure consumes no receipt. Concurrent repeats commit one effect and attributed audit. Task replay also requires the job still to be open and in the current client scope. Client replay is refused after its reference is merged or erased. This is record creation, not automatic human approval.
 
-Metadata pages use `items` and `nextCursor`, a default limit of 50, maximum 100, and optional exact `client` and `job` filters. They sort by identifier in SQLite BINARY order. Their cursor binds the integration key, route and filters. All pages remain live views. New broad work mutations, time recording and document-byte integration doors remain unbuilt; callers must not infer support from the native app's unversioned doors.
+Metadata pages use `items` and `nextCursor`, a default limit of 50, maximum 100, and optional exact `client` and `job` filters. They sort by identifier in SQLite BINARY order. Their cursor binds the integration key, route and filters. All pages remain live views.
+
+Grant `documents:download` when minting a key. Add `documents:metadata` separately if the integration needs to discover IDs. A client added automatically by `clients:create` requires a new principal-reviewed key for downloads. Missing, erased, restricted, payment-locked and out-of-scope originals return HTTP 404. A key without the download action gets 403, and invalid, revoked or suspended keys get 401. When a merge moves jobs to a survivor, existing keys scoped to that survivor lose their download action and need fresh principal review. Each successful response commits an attributed `file.downloaded` event with the key, client, document reference and checksum before releasing the bytes. Erasure previews count these downloads as external copies, and restores retain the history and originals with the key authority disabled.
 
 ## Thin completion webhooks
 
@@ -502,7 +505,7 @@ For a delivery id, the principal can POST a confirmed `accepted` or `not_accepte
 
 Archives retain inactive key and endpoint metadata, grants, digest-only replay receipts and delivery history; bearer digests, endpoint destinations, signing secrets and transient rate rows cannot authorize anything after restore. Unfinished delivery history restores held. A fresh endpoint and new reviewed key are required, without replaying historical completions. Whole-client erasure removes key grants and client replay receipts, suspends a key whose final client was erased, cancels unfinished deliveries as `record_erased`, records the counts and names possible external copies. A stale archive remains refused by the existing erasure journal.
 
-Native evidence: `tests/blotter/integration-keys.test.mjs` covers the lifecycle, event writes, rolling limit, erasure and metadata boundaries; `tests/blotter/integration-webhooks.test.mjs` covers signed completion notices and recovery through the built Worker with only the receiver network edge replaced. The full clause remains partial: an authorized Zapier workspace and its complete mapped live integration journey have not been supplied.
+Native evidence is in `tests/blotter/integration-keys.test.mjs` for the lifecycle, event writes, rolling limit, erasure, metadata and original downloads. `tests/blotter/integration-webhooks.test.mjs` covers signed completion notices and recovery through the built Worker with only the receiver network edge replaced. The live mapped Zapier journey requires an authorized workspace.
 
 ## Principal revenue review
 
@@ -553,8 +556,8 @@ existing erasure policy, and the erasure journal fences older restores.
 Integration bearers and agent keys gain no time-write action. This door
 creates no person API token or session type. API-002 stays PARTIAL: the
 live mapped Zapier workflow requires an authorized workspace; broader work
-mutations, non-person integration time recording, document-byte integration
-doors and remaining integration activation evidence are held. Billing
+mutations, non-person integration time recording and remaining integration
+activation evidence are held. Billing
 integration remains metadata-only with no financial execution. Future
 person-created API credentials still owe ACCESS-004 before activation.
 ## Recorded access-log CSV (SECURE-001 partial)
@@ -572,7 +575,7 @@ Reversed or invalid dates return 400. The last date must precede 9999-12-31.
 Rows are ordered by instant, then event ID; an empty range returns headings.
 
 Coverage is the retained `file.downloaded` audit events, generated by successful
-staff, contact-portal and document-bearer downloads. It excludes sign-ins,
+staff, contact-portal, document-bearer and integration downloads. It excludes sign-ins,
 other reads, refused downloads and activity before recording began. It is not
 a complete access history or evidence of certification. The response header
 `X-Access-Log-Coverage` discloses this limitation, also repeated on each CSV row.

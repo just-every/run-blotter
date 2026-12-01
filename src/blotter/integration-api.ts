@@ -1,7 +1,8 @@
 // This explicit allowlist never forwards integration bearers to person-only doors.
 import { integrationMetadata } from './integration-metadata';
 import { createClientOnce } from './client-writes';
-import { integrationActor } from './integration-keys';
+import { integrationDownload } from './document-downloads';
+import { DOCUMENT_DOWNLOAD, integrationActor } from './integration-keys';
 import { integrationScopeSql } from './integration-policy';
 import { workPage, timePage, clientPage } from './read-pages';
 import { stepInsert } from './tasks';
@@ -39,6 +40,14 @@ async function createTask(db:D1Database,actor:Actor,body:Data,request:Request) {
 }
 export async function integrationRequest(db:D1Database,request:Request) {
  const url=new URL(request.url),route=url.pathname.replace('/api/blotter/v1/','');
+ const download=request.method==='GET' ? /^documents\/([^/]+)\/file$/.exec(route) : null;
+ if(download) {
+  const actor=await integrationActor(db,request,DOCUMENT_DOWNLOAD);
+  let ref:string;
+  try { ref=decodeURIComponent(download[1]); }
+  catch { throw new Fault('Invalid document identifier',400); }
+  return integrationDownload(db,actor,ref);
+ }
  const actions:Record<string,string>=request.method==='GET'?{'clients':'clients:read','work':'work:read','time':'time:read','documents':'documents:metadata',['billing'+'/'+'invoices']:'billing:metadata'}:request.method==='POST'?{'tasks':'tasks:create','clients':'clients:create'}:{};
  const action=Object.hasOwn(actions,route)?actions[route]:undefined;
  const actor=await integrationActor(db,request,action??'unavailable');

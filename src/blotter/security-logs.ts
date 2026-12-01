@@ -2,7 +2,7 @@
 import { atomic, guard, id, insist, need, stmt, type Actor, type Data } from './model';
 import { freshAccess } from './permissions';
 
-const COVERAGE = 'Recorded successful document downloads only: staff, contact portal and document bearer. Not a complete access history; excludes sign-ins, other reads, failed attempts and activity before recording began. Bearers do not verify a person.';
+const COVERAGE = 'Recorded successful document downloads only: staff, contact portal, document bearer and integration. Not a complete access history; excludes sign-ins, other reads, failed attempts and activity before recording began. Bearers do not verify a person.';
 function boundary(value: unknown, label: string) {
   insist(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value), `${label}: use YYYY-MM-DD`);
   const at = Date.parse(value + 'T00:00:00.000Z');
@@ -30,7 +30,7 @@ export async function exportAccessLog(db: D1Database, actor: Actor, query: Data)
   const result = await atomic(db, actor, [confirmed,
     stmt(db, `SELECT id,at,actor,action,object_id,
       CASE WHEN json_valid(detail) THEN CASE json_extract(detail,'$.channel')
-        WHEN 'staff' THEN 'staff' WHEN 'contact_portal' THEN 'contact_portal' WHEN 'bearer' THEN 'bearer' ELSE 'not recorded' END
+        WHEN 'staff' THEN 'staff' WHEN 'contact_portal' THEN 'contact_portal' WHEN 'bearer' THEN 'bearer' WHEN 'integration' THEN 'integration' ELSE 'not recorded' END
       ELSE 'not recorded' END channel FROM b_audit WHERE ${filter} ORDER BY julianday(at),id`, start, end),
     stmt(db, `INSERT INTO b_audit(id,actor,action,object_id,detail,at)
       SELECT ?,?,'security.access_log_exported','access-log',json_object('from',?,'endExclusive',?,'rows',count(*),'eventIds',json_group_array(id)),? FROM b_audit WHERE ${filter}`,

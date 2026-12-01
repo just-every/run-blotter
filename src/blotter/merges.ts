@@ -14,6 +14,7 @@
 // on the surviving contact, and undo restores both sides exactly.
 import { client, fieldRows, linked } from './duplicates';
 import { grantedContacts } from './marketing-consent';
+import { revokeMergedDocumentGrants } from './integration-keys';
 import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 const UNDO_MS = 30 * 24 * 60 * 60 * 1000;
@@ -105,6 +106,7 @@ export async function mergeClients(db: D1Database, actor: Actor, body: Data) {
     stmt(db, "UPDATE b_sms_consents SET invalidated_at=?,invalidation_reason='Entity merged; a fresh client choice is required' WHERE (client_id IN (?,?) OR contact_id IN (SELECT id FROM b_client_contacts WHERE client_id IN (?,?))) AND invalidated_at IS NULL", at.toISOString(), s.id, m.id, s.id, m.id),
     // Existing credentials are never widened by a merge.
     stmt(db,'UPDATE b_portal_links SET revoked_at=? WHERE revoked_at IS NULL AND job_id IN (SELECT id FROM b_jobs WHERE client_id IN (?,?))',at.toISOString(),s.id,m.id),
+    ...(moved.jobs.length ? revokeMergedDocumentGrants(db, actor, s.id) : []),
     ...mergedContacts.map(c => {
       const same = c.active && c.email && survivorContacts.find(x => x.active && x.email === c.email);
       return same ? stmt(db,"UPDATE b_client_contacts SET client_id=?,active=0,revision=? WHERE id=?",s.id,id(),c.id)
