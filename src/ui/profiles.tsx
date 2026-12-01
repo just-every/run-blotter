@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { api, Field, Form, type Row, type Run } from './common';
 
 /** Inputs for each firm-defined field and the tags, named field:<key> and tags. */
-export function ProfileInputs({ fields }: { fields: Row[] }) {
+export function ProfileInputs({ fields, showTags = true }: { fields: Row[]; showTags?: boolean }) {
   return <>
     {fields.map(f => <Field key={f.key} label={`${f.label}${f.required ? '' : ' (optional)'}`} name={'field:' + f.key} required={!!f.required}>
       {f.type === 'choice'
         ? <select name={'field:' + f.key} required={!!f.required} defaultValue=""><option value="">—</option>{JSON.parse(f.choices).map((c: string) => <option key={c}>{c}</option>)}</select>
         : <input name={'field:' + f.key} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'number' ? 'decimal' : undefined} required={!!f.required} />}
     </Field>)}
-    <Field label="Tags (optional, separated by commas)" name="tags" required={false} />
+    {showTags && <Field label="Tags (optional, separated by commas)" name="tags" required={false} />}
   </>;
 }
 export const profileBody = (data: Row) => ({

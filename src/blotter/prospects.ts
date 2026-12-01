@@ -4,15 +4,16 @@ import { firmCurrency } from './firm';
 // and reviewers track prospects through the firm's ordered stages with lead
 // source, requested services, estimated annual fees and owner. Moving to a
 // lost stage needs a reason. Winning converts the prospect into exactly one
-// client with its contact and starts its onboarding job from a template in the
-// same batch; repeating the win returns that client and creates nothing. The
+// client with its contacts, files any signed letter and starts onboarding in
+// the same batch. Repeating the win returns that client and creates nothing. The
 // pipeline report counts conversion, stage age and fees by source and owner.
+import { signedEngagementStatements } from './engagements';
 import { prospectUploads } from './intake';
 import { createStatements, eligible } from './jobs';
 import { intakeGrantStatements } from './marketing-consent';
 import { erasedAddress } from './erasure-scope';
 import { fieldDefs, profileFields } from './profiles';
-import { atomic, audit, date, email, guard, human, id, insist, integer, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, email, Fault, guard, human, id, insist, integer, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
 
 const DAY = 86_400_000;
 const lead = (actor: Actor) => need(actor, 'owner', 'reviewer');
@@ -85,14 +86,14 @@ export async function moveProspect(db: D1Database, actor: Actor, prospectId: str
   return prospectRow(db, p.id);
 }
 
-/**
- * Winning converts the prospect into exactly one client with its contact and starts the onboarding job from the
- * chosen template, in one batch. A repeated win (the same acceptance arriving again) returns that client unchanged.
- */
+const repeatedWin = (p: Data) => ({ repeated: true, clientId: p.client_id, jobId: p.onboarding_job_id, prospect: p });
+
+/** File the optional signed letter with the new client and its onboarding job in one batch. */
 export async function winProspect(db: D1Database, actor: Actor, prospectId: string, body: Data) {
   human(actor); lead(actor);
+  if (body.signedEngagement !== undefined) need(actor, 'owner');
   const p = await prospectRow(db, prospectId);
-  if (p.client_id) return { repeated: true, clientId: p.client_id, jobId: p.onboarding_job_id, prospect: p };
+  if (p.client_id) return repeatedWin(p);
   insist(p.stage_kind === 'open', 'Reopen a lost prospect before winning it', 409);
   const template = await stmt(db, 'SELECT * FROM b_templates WHERE id=?', text(body.templateId, 'Onboarding template')).first<Data>();
   insist(template, 'Template not found', 404);
@@ -102,6 +103,8 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
   insist(await eligible(db, preparer, ['preparer', 'reviewer']), `${preparer} cannot prepare work`);
   insist(await eligible(db, reviewer, ['reviewer']) && reviewer !== preparer, 'The reviewer must be an active reviewer other than the preparer');
   const clientId = id(), jobId = id(), at = now(), won = (await stages(db)).find(s => s.kind === 'won');
+  const signedEngagement = body.signedEngagement === undefined ? null
+    : await signedEngagementStatements(db, actor, clientId, body.signedEngagement);
   const intakeFiles = await rows(db, 'SELECT * FROM b_prospect_files WHERE prospect_id=? AND erased_at IS NULL AND content_base64 IS NOT NULL', p.id);
   const intakeRequest = id();
   const intakeMoves = intakeFiles.flatMap(f => { const movedId = id(); return [
@@ -114,7 +117,7 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
   // An address that withdrew before a client erasure gets no carried grant.
   const optIn = optedIn && p.contact_email && !await erasedAddress(db, String(p.contact_email).toLowerCase(), String(optedIn.at)) ? optedIn : undefined;
   const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND client_id IS NULL AND stage_id=?)', p.id, p.stage_id);
-  await atomic(db, actor, [check,
+  const statements = [check,
     stmt(db, "INSERT INTO b_clients(id,name,abn,contact_name,contact_email,source,revision,created_at,fields,tags) VALUES(?,?,'',?,?,'native',?,?,?,'[]')", clientId, p.name, p.contact_name, p.contact_email, id(), at, JSON.stringify(fields)),
     stmt(db, 'UPDATE b_clients SET services=? WHERE id=?', p.services,clientId),
     contactInsert(db,actor,clientId,legacyContactValues(p.contact_name,p.contact_email),'legacy:'+clientId),
@@ -124,10 +127,19 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
     audit(db, actor, 'client.added', clientId, `${p.name} (won prospect)`),
     ...await createStatements(db, actor, template, { id: jobId, clientId, periodStart: date(body.periodStart, 'Onboarding period start'), dueDate: date(body.dueDate, 'Onboarding due date'),
       dueNote: text(body.dueNote, 'Where the onboarding due date comes from', 300), preparer, reviewer }),
-
+    ...(signedEngagement?.statements ?? []),
     ...(intakeFiles.length ? [stmt(db, `INSERT INTO b_requests(id,job_id,ordinal,label,status,note,updated_by,updated_at) SELECT ?,?,coalesce(MAX(ordinal),0)+1,'Website intake attachments','received','',?,? FROM b_requests WHERE job_id=?`, intakeRequest, jobId, actor.email, at, jobId), ...intakeMoves] : []),
     stmt(db, 'UPDATE b_prospects SET stage_id=?,stage_since=?,lost_reason=NULL,client_id=?,onboarding_job_id=? WHERE id=?', won!.id, at, clientId, jobId, p.id),
-    event(db, p.id, p.stage_id, won!.id, 'Won', actor.email, at), audit(db, actor, 'prospect.won', p.id, `${p.name} became a client`), release]);
+    event(db, p.id, p.stage_id, won!.id, 'Won', actor.email, at), audit(db, actor, 'prospect.won', p.id, `${p.name} became a client`), release];
+  try {
+    await atomic(db, actor, statements);
+  } catch (error) {
+    if (!(error instanceof Fault) || error.status !== 409) throw error;
+    // A concurrent win may have committed after we read the open prospect.
+    const current = await prospectRow(db, p.id);
+    if (current.client_id) return repeatedWin(current);
+    throw error;
+  }
   return { repeated: false, clientId, jobId, prospect: await prospectRow(db, p.id) };
 }
 

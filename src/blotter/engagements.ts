@@ -17,14 +17,23 @@ export async function recordEngagement(db: D1Database, actor: Actor, clientId: s
   const client = await stmt(db, 'SELECT erased_at FROM b_clients WHERE id=?', clientId).first<Data>();
   insist(client, 'Client not found', 404);
   insist(!client.erased_at, 'This client was already erased', 409);
+  const { engagementId, statements } = await signedEngagementStatements(db, actor, clientId, body);
+  await atomic(db, actor, statements);
+  return { id: engagementId, label: ENGAGEMENT_LABEL };
+}
+
+/** Prepare the signed record and its audit entry for the caller's atomic batch. */
+export async function signedEngagementStatements(db: D1Database, actor: Actor, clientId: string, body: Data) {
+  insist(body && typeof body === 'object' && !Array.isArray(body), 'Supply the signed engagement details');
   const signers = (Array.isArray(body.signers) ? body.signers : String(body.signers ?? '').split('\n')).map((v: unknown) => String(v).trim()).filter(Boolean);
   insist(signers.length > 0 && signers.length <= 20 && signers.every((v: string) => v.length <= 200), 'Name the signers (up to 20)');
   const file = decodeFile(body.file ?? {}), engagementId = id();
-  await atomic(db, actor, [
+  const statements = [
     stmt(db, 'INSERT INTO b_engagements(id,client_id,title,signers,signed_date,label,name,mime,size,sha256,content_base64,recorded_by,recorded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
       engagementId, clientId, text(body.title, 'Title', 200), JSON.stringify(signers), date(body.signedDate, 'Signed date'), ENGAGEMENT_LABEL, file.name, file.mime, file.bytes.length, await digest(file.bytes), file.encoded, actor.email, now()),
-    audit(db, actor, 'engagement.recorded', clientId, `${engagementId.slice(0, 8)}; ${ENGAGEMENT_LABEL}`)]);
-  return { id: engagementId, label: ENGAGEMENT_LABEL };
+    audit(db, actor, 'engagement.recorded', clientId, `${engagementId.slice(0, 8)}; ${ENGAGEMENT_LABEL}`),
+  ];
+  return { engagementId, statements };
 }
 
 export async function downloadEngagement(db: D1Database, actor: Actor, engagementId: string) {

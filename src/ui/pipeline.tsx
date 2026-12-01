@@ -1,5 +1,36 @@
 import { useEffect, useState } from 'react';
-import { api, money, Empty, Field, Form, today, type Row, type Run } from './common';
+import { api, money, Empty, Field, Form, readFile, today, type Row, type Run } from './common';
+import { ProfileInputs, profileBody } from './profiles';
+
+function ProspectWin({ prospectId, state, run }: { prospectId: string; state: Row; run: Run }) {
+  const [attachLetter, setAttachLetter] = useState(false);
+  const mayAttachLetter = state.actor.role === 'owner';
+  return <Form label="Record manual win: create client and onboarding work" submit={async data => {
+    const withLetter = mayAttachLetter && attachLetter;
+    await run(async () => api(`/prospects/${prospectId}/win`, {
+      templateId: data.templateId, preparerEmail: data.preparerEmail, reviewerEmail: data.reviewerEmail,
+      periodStart: data.periodStart, dueDate: data.dueDate, dueNote: data.dueNote,
+      fields: profileBody(data).fields,
+      signedEngagement: withLetter ? {
+        title: data.title, signers: data.signers, signedDate: data.signedDate, file: await readFile(data.letter),
+      } : undefined,
+    }), 'Prospect marked won');
+  }}>
+    <div className="row">
+      <Field label="Onboarding template" name="templateId"><select name="templateId">{state.templates.map((t: Row) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      <Field label="Preparer (email)" name="preparerEmail" type="email" /><Field label="Reviewer (email)" name="reviewerEmail" type="email" />
+    </div>
+    <div className="row"><Field label="Period start" name="periodStart" type="date" value={today()} /><Field label="Due" name="dueDate" type="date" /><Field label="Where the due date comes from" name="dueNote" /></div>
+    <ProfileInputs fields={state.fields} showTags={false} />
+    {mayAttachLetter && <div className="field"><label><input type="checkbox" checked={attachLetter} onChange={e => setAttachLetter(e.target.checked)} /> Attach an already-signed engagement letter</label></div>}
+    {mayAttachLetter && attachLetter && <>
+      <Field label="Engagement title" name="title" />
+      <Field label="Signers (one per line)" name="signers"><textarea name="signers" required rows={2} /></Field>
+      <Field label="Signed date" name="signedDate" type="date" />
+      <Field label="Signed letter" name="letter"><input type="file" name="letter" required /></Field>
+    </>}
+  </Form>;
+}
 
 /** Prospects through the firm's stages, lost reasons, winning into a client with onboarding work, and the pipeline report (CRM-005). */
 export function Pipeline({ state, run, tick, open }: { state: Row; run: Run; tick: number; open: (id: string) => void }) {
@@ -20,11 +51,7 @@ export function Pipeline({ state, run, tick, open }: { state: Row; run: Run; tic
           <div className="row"><Field label="Stage" name="stageId"><select name="stageId">{data.stages.filter((s: Row) => s.kind !== 'won' && s.id !== p.stage_id).map((s: Row) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
             <Field label={`Reason (needed for ${lost?.name ?? 'lost'})`} name="reason" required={false} /></div>
         </Form>
-        {p.stage_kind === 'open' && <Form label="Record manual win: create client and onboarding work" submit={async data => run(() => api(`/prospects/${p.id}/win`, { templateId: data.templateId, preparerEmail: data.preparerEmail, reviewerEmail: data.reviewerEmail, periodStart: data.periodStart, dueDate: data.dueDate, dueNote: data.dueNote }), 'Client created')}>
-          <div className="row"><Field label="Onboarding template" name="templateId"><select name="templateId">{state.templates.map((t: Row) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-            <Field label="Preparer (email)" name="preparerEmail" type="email" /><Field label="Reviewer (email)" name="reviewerEmail" type="email" /></div>
-          <div className="row"><Field label="Period start" name="periodStart" type="date" value={today()} /><Field label="Due" name="dueDate" type="date" /><Field label="Where the due date comes from" name="dueNote" /></div>
-        </Form>}
+        {p.stage_kind === 'open' && <ProspectWin prospectId={p.id} state={state} run={run} />}
       </details>}</li>)}</ul>}
     <details><summary>Add a prospect</summary>
       <Form label="Add prospect" submit={async (form, el) => run(async () => { await api('/prospects', { name: form.name, contactName: form.contactName, contactEmail: form.contactEmail, source: form.source, services: String(form.services).split(',').map(s => s.trim()).filter(Boolean), estimatedFeeCents: Math.round(Number(form.fee) * 100), ownerEmail: form.ownerEmail, stageId: form.stageId, contacts:form.additionalEmail ? [{name:form.additionalName,email:form.additionalEmail,roles:['billing'],authorized:form.additionalAuthority === 'true',portal:form.additionalAuthority === 'true',requestConsent:form.additionalAuthority === 'true',emailConsent:form.additionalAuthority === 'true',consentNote:form.additionalNote}] : [] }); el.reset(); }, 'Prospect added')}>

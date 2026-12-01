@@ -3,6 +3,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signWith } from 'node:crypto';
+import { PDFDocument } from 'pdf-lib';
+import { chromium } from '@playwright/test';
 import { harness } from './harness.mjs';
 import { mobileTimeJourney, mobileTaskJourney } from './mobile-ui.mjs';
 
@@ -1649,9 +1651,11 @@ test('CRM-005 pipeline slice: prospects with source, services, fees and owner mo
   await h.json(`/prospects/${vega.id}/stage`, { stageId: stage('Lost') }, h.owner, 400);
   assert.equal((await h.json(`/prospects/${vega.id}/stage`, { stageId: stage('Lost'), reason: 'Chose a cheaper local firm' }, h.owner)).lost_reason, 'Chose a cheaper local firm');
   // Winning creates exactly one client with the contact and its onboarding job; the same win again creates nothing.
-  const win = { templateId: onboarding.id, preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test', periodStart: '2031-01-01', dueDate: '2031-02-15', dueNote: 'Engagement start + 45 days', fields: { service_tier: 'Plus' } };
+  const beforeWin = await h.json('/state', undefined, h.owner);
+  const fields = beforeWin.fields.some(f => f.key === 'service_tier') ? { service_tier: 'Plus' } : {};
+  const win = { templateId: onboarding.id, preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test', periodStart: '2031-01-01', dueDate: '2031-02-15', dueNote: 'Engagement start + 45 days', fields };
   await h.json(`/prospects/${vega.id}/win`, win, h.owner, 409);
-  const clientsBefore = (await h.json('/state', undefined, h.owner)).clients.length;
+  const clientsBefore = beforeWin.clients.length;
   const first = await h.json(`/prospects/${reyes.id}/win`, win, reviewer);
   const again = await h.json(`/prospects/${reyes.id}/win`, win, reviewer);
   assert.deepEqual([first.repeated, again.repeated, again.clientId, again.jobId], [false, true, first.clientId, first.jobId]);
@@ -1669,6 +1673,118 @@ test('CRM-005 pipeline slice: prospects with source, services, fees and owner mo
   assert.deepEqual(report.byOwner.map(r => [r.owner, r.prospects, r.won, r.lost]), [['owner@example.test', 1, 0, 1], ['reviewer@example.test', 2, 1, 0]]);
   assert.deepEqual(report.stageAge.find(s => s.stage === 'Inquiry'), { stage: 'Inquiry', open: 1, averageDays: 0, oldestDays: 0 });
   assert.equal(prospects.find(p => p.id === kim.id).stageAgeDays, 0);
+});
+
+test('CRM-005 principal win files the original signed scope once, including on concurrent submission', async () => {
+  const onboarding = await h.json('/templates', { name: 'Signed scope onboarding', recurrence: 'annual', steps: 'Collect prior returns', requests: 'Prior-year returns' }, h.owner);
+  const prospect = await h.json('/prospects', {
+    name: 'River House Studio', contactName: 'Dana Rivers', contactEmail: 'dana@riverhouse.example',
+    source: 'Referral', services: ['Monthly bookkeeping'], estimatedFeeCents: 600000, ownerEmail: 'owner@example.test',
+  }, h.owner);
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Monthly bookkeeping scope. Signed by Dana Rivers.');
+  const bytes = Buffer.from(await pdf.save());
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const path = `/prospects/${prospect.id}/win`;
+  const before = await h.json('/state', undefined, h.owner);
+  const win = {
+    templateId: onboarding.id, preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test',
+    periodStart: '2031-01-01', dueDate: '2031-02-15', dueNote: 'Agreed onboarding date',
+    fields: before.fields.some(f => f.key === 'service_tier') ? { service_tier: 'Plus' } : {},
+    signedEngagement: {
+      title: 'Monthly bookkeeping engagement', signers: 'Dana Rivers\nPriya Shah', signedDate: '2030-12-15',
+      file: { name: 'signed-scope.pdf', mime: 'application/pdf', contentBase64: bytes.toString('base64') },
+    },
+  };
+  await h.json(path, win, reviewer, 403);
+  const invalid = await h.json(path, { ...win, signedEngagement: { ...win.signedEngagement, file: undefined } }, h.owner, 400);
+  assert.match(invalid.error, /File name is required/);
+  const afterRefusal = await h.json('/state', undefined, h.owner);
+  assert.deepEqual([afterRefusal.clients.length, afterRefusal.jobs.length], [before.clients.length, before.jobs.length]);
+  const pipeline = await h.json('/pipeline', undefined, h.owner);
+  assert.equal(pipeline.prospects.find(p => p.id === prospect.id).stage_kind, 'open');
+
+  const wins = await Promise.all([h.json(path, win, h.owner), h.json(path, win, h.owner)]);
+  assert.equal(wins.filter(result => !result.repeated).length, 1);
+  const [{ clientId, jobId }] = wins;
+  assert.ok(clientId && jobId);
+  for (const result of wins) assert.deepEqual([result.clientId, result.jobId, result.prospect.stage_kind], [clientId, jobId, 'won']);
+
+  const engagementPath = `/clients/${clientId}/engagements`;
+  const original = await h.json(engagementPath, undefined, h.owner);
+  pdf.addPage().drawText('Replacement scope');
+  const replacement = { ...win.signedEngagement, title: 'Replacement', file: { ...win.signedEngagement.file, contentBase64: Buffer.from(await pdf.save()).toString('base64') } };
+  const replay = await h.json(path, { ...win, signedEngagement: replacement }, h.owner);
+  assert.deepEqual([replay.repeated, replay.clientId, replay.jobId], [true, clientId, jobId]);
+  const state = await h.json('/state', undefined, h.owner);
+  assert.equal(state.clients.length, before.clients.length + 1);
+  assert.equal(state.jobs.length, before.jobs.length + 1);
+  assert.deepEqual(state.clients.filter(c => c.name === prospect.name).map(c => c.id), [clientId]);
+  assert.deepEqual(state.jobs.filter(j => j.client_id === clientId).map(j => j.id), [jobId]);
+
+  const engagements = await h.json(engagementPath, undefined, h.owner);
+  assert.equal(engagements.length, 1);
+  assert.deepEqual(engagements, original);
+  const [engagement] = engagements;
+  assert.equal(engagement.title, win.signedEngagement.title);
+  assert.deepEqual(JSON.parse(engagement.signers), ['Dana Rivers', 'Priya Shah']);
+  assert.equal(engagement.signed_date, win.signedEngagement.signedDate);
+  assert.equal(engagement.sha256, sha256);
+  const filePath = `/api/blotter/engagements/${engagement.id}/file`;
+  const file = await h.request(filePath, undefined, h.owner);
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('content-type'), 'application/pdf');
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
+  assert.equal((await h.request(filePath, undefined, reviewer)).status, 403);
+});
+
+test('CRM-005 the principal attaches a signed letter from Move or win', async () => {
+  const prospect = await h.json('/prospects', {
+    name: 'Summit Studio', contactName: 'Alex Park', contactEmail: 'alex@summit.example', source: 'Referral',
+    services: ['Monthly bookkeeping'], estimatedFeeCents: 400000, ownerEmail: 'owner@example.test',
+  }, h.owner);
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Scope signed by Alex Park.');
+  const bytes = Buffer.from(await pdf.save());
+  const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
+  try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    await context.addCookies(h.owner.split('; ').map(cookie => {
+      const at = cookie.indexOf('=');
+      return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
+    }));
+    const page = await context.newPage();
+    await page.goto(h.origin + '/app');
+    if (new URL(page.url()).pathname === '/setup') {
+      await page.getByRole('checkbox').check();
+      await page.getByRole('button', { name: 'Finish setup' }).click();
+      await page.waitForURL('**/app');
+    }
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Clients & templates', exact: true }).click();
+    const pipeline = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Prospects', exact: true }) });
+    const entry = pipeline.getByRole('listitem').filter({ hasText: prospect.name });
+    await entry.getByText('Move or win', { exact: true }).click();
+    await entry.getByRole('checkbox', { name: 'Attach an already-signed engagement letter' }).check();
+    await entry.getByLabel('Onboarding template').selectOption(template.id);
+    await entry.getByLabel('Preparer (email)').fill('preparer@example.test');
+    await entry.getByLabel('Reviewer (email)').fill('reviewer@example.test');
+    await entry.getByLabel('Period start').fill('2031-01-01');
+    await entry.getByLabel('Due', { exact: true }).fill('2031-02-15');
+    await entry.getByLabel('Where the due date comes from').fill('Agreed onboarding date');
+    if (await entry.getByLabel('Service tier', { exact: true }).count()) await entry.getByLabel('Service tier', { exact: true }).selectOption('Plus');
+    await entry.getByLabel('Engagement title').fill('Summit onboarding scope');
+    await entry.getByLabel('Signers (one per line)').fill('Alex Park');
+    await entry.getByLabel('Signed date').fill('2030-12-15');
+    await entry.getByLabel('Signed letter', { exact: true }).setInputFiles({ name: 'summit-scope.pdf', mimeType: 'application/pdf', buffer: bytes });
+    await entry.getByRole('button', { name: 'Record manual win: create client and onboarding work' }).click();
+    await entry.getByRole('button', { name: 'Open onboarding' }).waitFor();
+    const { prospects } = await h.json('/pipeline', undefined, h.owner);
+    const won = prospects.find(p => p.id === prospect.id);
+    const filed = await h.json(`/clients/${won.client_id}/engagements`, undefined, h.owner);
+    assert.deepEqual(filed.map(e => [e.title, e.sha256]), [['Summit onboarding scope', createHash('sha256').update(bytes).digest('hex')]]);
+  } finally {
+    await browser.close();
+  }
 });
 
 test('WORK-007 work types and statuses: a 1040 type with a sub-status limited to it, moves on the board, queue and report by sub-status, review gates hold, and deleting a used sub-status needs a previewed move while history is kept', async () => {

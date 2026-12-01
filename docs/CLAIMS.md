@@ -18,6 +18,14 @@ Evidence: `src/ui/portal.tsx`; `src/ui/workspace.tsx`; `src/ui/job.tsx`; `src/ui
 
 Gap: Browser timer and manual-time, client to-do and staff review, keyboard navigation, automated accessibility, tooltip and revoked-authority journeys are proven. Browser interrupted uploads of a selected multi-page original now retain confirmed progress, require explicit retry and exact-original reselection after reload, complete once, preserve contact attribution, exclude staging from archives and retain existing completed-file custody and erasure fencing. Camera scanning and cropping and capture qualification, native iOS and Android apps and distribution, physical-device client and staff journeys, consented private push with NOTIFY-001, offline draft state and organizer conflict reconciliation with current-confirmation rules, and native assistive-technology qualification remain missing. Those capabilities require real devices and Apple and Google developer accounts with signing and push credentials. Remaining native records and provider copies still owe the inherited BASE-001 and ERASURE-002 activation gates.
 
+## CRM-005 — Prospects intake and onboarding pipeline
+
+Status: **done**.
+
+Evidence: `src/blotter/prospects.ts`; `src/blotter/intake.ts`; `src/blotter/intake-page.ts`; `migrations/core/0047_intake.sql`; `src/ui/pipeline.tsx`; `tests/blotter/intake.test.mjs`; `tests/blotter/pipeline-forecast.test.mjs`; `src/blotter/engagements.ts` and `tests/blotter/flows.test.mjs` (CRM-005 principal win via Move or win and the HTTP door: optional practitioner-recorded signed letter, signers and date filed with one client and one onboarding job, retaining the original PDF hash and bytes across repeated and concurrent submissions).
+
+Gap: Done for the native intake and manual pipeline. Consult booking and accepted-proposal conversion remain with INTEGRATE-005, ENGAGE-001 and INTEGRATE-004.
+
 ## ENGAGE-001 — Proposals engagement letters and signatures
 
 Status: **partial**.

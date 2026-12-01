@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "020d88a12b3fcc27ca6c1d4b7b0c33df9032d094adb5ce2cd998ececfaf56f4f",
+      "sha256": "1e54b544450b0a20f4df20462b28ec2f25640d76625a8700517295497531e326",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "c3e79755d79535640f7552a531b62e8495cf70078deeafd62c5d71f46b3c1120",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "47cbeb770d13b31691c535bcd831f26609f708353978a9fb0287cdecb1e068b9",
+      "sha256": "b450dc77fc9f8e206110a97ccd09aa1be5f3243fa468bfc1468e3e7d897e95b8",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -1008,7 +1008,7 @@
       "executable": false
     },
     "scripts/contract-docs.mjs": {
-      "sha256": "2fe0ba666e39942d2feb904c9da4cb670a160fceb256a489ab1d0fbe667d5a8d",
+      "sha256": "7fa3d5744c7c9bf8f404c8ec2a69650d097a96d5465d946a74dec07cdcc1878b",
       "executable": false
     },
     "scripts/delivery/base/artifact.mjs": {
@@ -2180,7 +2180,7 @@
       "executable": false
     },
     "src/blotter/engagements.ts": {
-      "sha256": "e8caf4b1b6d185d4508082fdc7bbda05d11110f45f22c8b569690a60d978333d",
+      "sha256": "bf6eef369f76e0b06785535d672027df42de5feb0a1dd085af6a0e42071d921c",
       "executable": false
     },
     "src/blotter/enterprise-directory.ts": {
@@ -2564,7 +2564,7 @@
       "executable": false
     },
     "src/blotter/prospects.ts": {
-      "sha256": "71d6aad0e365ec952d3ef917c355593afc4427b74cdf43ae4ab57fcd789cf09a",
+      "sha256": "8bde6a6cbb71a6b000a3ed924b67d27fedd27c8a5f00c46a4b49031bbb62b58f",
       "executable": false
     },
     "src/blotter/rates.ts": {
@@ -5596,7 +5596,7 @@
       "executable": false
     },
     "src/ui/pipeline.tsx": {
-      "sha256": "c69bb820bf366cb20d6772e19cd0913c0b09ed093d2a06f340eff79318ab11fe",
+      "sha256": "e789d6d76d3a14c10c5a8b0b18778a23a113c2c48a60d0c9989a1580a00437d4",
       "executable": false
     },
     "src/ui/plan.tsx": {
@@ -5612,7 +5612,7 @@
       "executable": false
     },
     "src/ui/profiles.tsx": {
-      "sha256": "c9f7fb3c49157c09c49c83ae1d191c7b813e1f5533dd9d9265fd8b82e14f02f1",
+      "sha256": "d3b6246066948a2b202932b93aaad184079410aefc471fa38fe645ab1e60b944",
       "executable": false
     },
     "src/ui/proposals.tsx": {
@@ -5904,7 +5904,7 @@
       "executable": false
     },
     "tests/blotter/flows.test.mjs": {
-      "sha256": "08c6849867bb797061b842c6b70069209063659a0a4201280b650a33aeaab94a",
+      "sha256": "912e2f133ef286625ddca94fdb929dc98a329b7f8553cd5341548a2498682c78",
       "executable": false
     },
     "tests/blotter/harness.mjs": {
