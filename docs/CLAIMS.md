@@ -178,6 +178,14 @@ Evidence: `src/blotter/onboarding.ts`; `src/blotter/recurrence.ts`; `src/ui/onbo
 
 Gap: Native principal-only signed-scope review, observed progress and exactly-once launch of selected work schedules are implemented. Remaining work includes ENGAGE-001 proposal and signed-scope lifecycle, agent preparation under explicit grants and budgets, partner review, approved invitation and request dispatch, client and provider response ingestion, automatic targeted chases and blocker escalation, and complete setup execution. QBO and Xero connections require LEDGER-001. Outbound mail requires MAIL-001. Restored reviews stay held and merged-client review migration remains unimplemented.
 
+## NOTICE-002 — Notice response drafting through the mail and e-file path
+
+Status: **done**.
+
+Evidence: `src/blotter/notices.ts`; `src/ui/notices.tsx`; `migrations/core/0124_notice_responses.sql`; `tests/blotter/flows.test.mjs` (DUE-002 / NOTICE-002 tax notice journey); `tests/blotter/notice-responses.test.mjs` (scoped browser draft, approval and ZIP download, cross-client evidence denial, live grant revocation, exact and attributed backup and restore, client erasure and stale archive refusal)
+
+Gap:
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

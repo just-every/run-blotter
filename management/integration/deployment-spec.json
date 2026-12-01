@@ -741,6 +741,12 @@
     },
     {
       "binding": "DB",
+      "name": "0124_notice_responses.sql",
+      "sha256": "183f3ad00ab31f741c77151c93294e61000fae0c603ebcdd073017306ba6ecd6",
+      "sql": "-- NOTICE-002: retain the precise letter and evidence selection reviewed for each response.\nCREATE TABLE b_notice_responses (\n id TEXT PRIMARY KEY,\n notice_id TEXT NOT NULL REFERENCES b_notices(id),\n version INTEGER NOT NULL CHECK(version>0),\n letter TEXT NOT NULL CHECK(length(letter) BETWEEN 1 AND 8000),\n evidence TEXT NOT NULL CHECK(json_valid(evidence) AND json_type(evidence)='array' AND json_array_length(evidence)<=10),\n drafted_by TEXT NOT NULL,\n drafted_at TEXT NOT NULL,\n approved_by TEXT,\n approved_at TEXT,\n letter_base64 TEXT,\n UNIQUE(notice_id,version),\n CHECK((approved_by IS NULL AND approved_at IS NULL AND letter_base64 IS NULL)\n    OR (approved_by IS NOT NULL AND approved_by<>drafted_by AND approved_at IS NOT NULL AND letter_base64 IS NOT NULL))\n);\n\nCREATE TRIGGER b_notice_responses_immutable BEFORE UPDATE ON b_notice_responses\nWHEN OLD.approved_at IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.notice_id IS NOT OLD.notice_id\n OR NEW.version IS NOT OLD.version OR NEW.letter IS NOT OLD.letter OR NEW.evidence IS NOT OLD.evidence\n OR NEW.drafted_by IS NOT OLD.drafted_by OR NEW.drafted_at IS NOT OLD.drafted_at\nBEGIN SELECT RAISE(ABORT,'notice response versions are immutable'); END;\n"
+    },
+    {
+      "binding": "DB",
       "name": "0124_portal_account_uploads.sql",
       "sha256": "d42c194bd3c5997a4ac9cf88674db69aab35efa3913f4ca32da42d626f816661",
       "sql": "-- Keep signed-in staging private to the account, even when a reminder link rotates.\n-- Existing staff and emailed-link uploads have no portal account.\nALTER TABLE b_document_uploads ADD COLUMN portal_account_id TEXT REFERENCES b_portal_accounts(id);\nCREATE INDEX b_document_uploads_account ON b_document_uploads(portal_account_id,request_id,expires_at) WHERE portal_account_id IS NOT NULL;\n"

@@ -2,7 +2,7 @@
 
 A US principal or operations manager of a 1–15 staff bookkeeping or accounting firm can complete the following journeys. This replaces the earlier Australian first-release checklist with the full target; existing tested workflows remain part of it. Each numbered item corresponds to exactly one CONTRACT.md clause. Candidate status follows the named evidence and remaining gaps in each clause, matching CONTRACT.md (27 October 2026). The REVENUE-001 source and test baseline is `83f849a50ea31844e903a91dad44c1ce628f1603` (the CT-judged candidate `7bc2dbcb01872282b30dd4bb9093cd281460d563` rebased onto current main), including first-write and replay acknowledgments, and CT judged REVENUE-001 and accepted it as done. The identity source baseline is `254d43d34f4352a40a64c7189e0a58ec6a8a1d11`; the identity candidate adds atomic native-deactivation fencing and isolated live-journey proof configuration, and the branch handoff reports its exact commit and verification runs. Partial evidence proves only the subset and gap stated below. Real provider, native app and hosted journeys remain open unless explicitly evidenced.
 
-Summary: 63 done, 41 partial, 17 missing; 121 total.
+Summary: 64 done, 41 partial, 16 missing; 121 total.
 
 1. **US-001 — US firm setup and currency.** Status: **done**. Set up a US bookkeeping and tax practice, add an LLC and individual client, select USD and America/New_York, and create payroll, sales-tax and annual-tax work. Inspect currency and dates across a daylight-saving change; imported AUD history remains AUD.
    Inherited MSG-002 marketing consent (ct 20 Oct 21:21Z), asserted on MSG-002's doors before marketing ships: the firm's US postal address appears on every marketing email, and a marketing send without it is refused.
@@ -502,7 +502,9 @@ The destination includes provider apps/agreements, US tax-calendar maintenance, 
 
 107. **PORTAL-006 — Portal sign-in on the firm custom domain.** Status: **missing**. Live sign-in on a deployed firm custom domain, with host-bound cookies and a certificate. Blocked on the owner's domain; separate from PORTAL-002 per ct 25 Oct 20:20Z.
 
-108. **NOTICE-002 — Notice response drafting through the mail and e-file path.** Status: **missing**. The mail and e-file response drafting path is unbuilt; separate from NOTICE-001 per ct 25 Oct 20:20Z.
+108. **NOTICE-002 — Notice response drafting through the mail and e-file path.** Status: **done**. Save and approve a response with a supporting transcript, then save a revision. Inspect the PDF and ZIP for the text and evidence from the approved version. Try the same downloads as unassigned staff and confirm refusal. After the export, inspect the open notice with no submission recorded, then record the acceptance and receipt separately to resolve it. With scoped staff, draft, approve and download in the workspace, then confirm revoking the client or selected-file grant removes the corresponding response access. Back up and restore the exact versions, originals and audit rows. Erase the client, inspect the recorded outside copies and removal, and refuse a stale archive with the updated erasure journal. New capabilities, record kinds and doors supply BASE-001 activation evidence before shipping.
+   Current evidence: `src/blotter/notices.ts`; `src/ui/notices.tsx`; `migrations/core/0124_notice_responses.sql`; `tests/blotter/flows.test.mjs` (DUE-002 / NOTICE-002 tax notice journey); `tests/blotter/notice-responses.test.mjs` (scoped browser draft, approval and ZIP download, cross-client evidence denial, live grant revocation, exact and attributed backup and restore, client erasure and stale archive refusal)
+   Remaining:
 
 <!-- generated-agent-door-clauses -->
 

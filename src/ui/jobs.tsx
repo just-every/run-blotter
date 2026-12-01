@@ -36,7 +36,10 @@ function JobList({ state, jobs, open, run, tick }: { state: Row; jobs: Row[]; op
       </tr>)}</tbody>
     </table>}
     {jobs.length > 0 && state.actor.role !== 'preparer' && !state.actor.accessScoped && !state.actor.readOnly && <details><summary>Reassign or reschedule in bulk</summary><ReassignBulk state={state} run={run} /></details>}
-  </section></Blotter>{jobs.length === 0
+  </section></Blotter>
+    {jobs.length > 0 && <MyWeek state={state} open={open} run={run} tick={tick} />}
+    <Notices actor={state.actor} run={run} tick={tick} />
+    {jobs.length === 0
     ? <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /></section>
-    : <><MyWeek state={state} open={open} run={run} tick={tick} />{!state.actor.accessScoped&&<Notices actor={state.actor} run={run} tick={tick} />}<StaffSignatures run={run} tick={tick} /><MyAlerts tick={tick} open={open} />{!state.actor.accessScoped&&<><MyTimesheet actor={state.actor} people={state.people} run={run} tick={tick} /><SuggestedTime run={run} tick={tick} open={open} /></>}{state.actor.accessScoped && <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /><CalendarConsent run={run} tick={tick} /></section>}</>}</>;
+    : <><StaffSignatures run={run} tick={tick} /><MyAlerts tick={tick} open={open} />{!state.actor.accessScoped&&<><MyTimesheet actor={state.actor} people={state.people} run={run} tick={tick} /><SuggestedTime run={run} tick={tick} open={open} /></>}{state.actor.accessScoped && <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /><CalendarConsent run={run} tick={tick} /></section>}</>}</>;
 }
