@@ -108,7 +108,7 @@ async function target(db: D1Database, j: Data, stage: unknown, subId: unknown, a
       insist(await canEnterEfileReady(db, j.id), EFILE_BLOCKED, 409);
     }
   }
-  return { stage: stage as string, sub: sub?.id ?? null };
+  return { stage: stage as string, sub: sub?.id ?? null, efileReady: !!sub?.efile_ready };
 }
 
 /** The job's people move it between open stages and sub-statuses; In review and Completed go through submission and sign-off. */
@@ -126,7 +126,8 @@ export async function moveJob(db: D1Database, actor: Actor, jobId: string, body:
   insist(to.stage !== from.stage || to.sub !== from.sub, 'The job is already there', 409);
   const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?)', j.id, j.revision);
   await atomic(db, actor, [check,
-    stmt(db, 'UPDATE b_jobs SET open_stage=CASE WHEN status=\'open\' THEN ? ELSE open_stage END,sub_status_id=?,revision=? WHERE id=?', OPEN_STAGES.includes(to.stage) ? to.stage : j.open_stage, to.sub, id(), j.id),
+    stmt(db, `UPDATE b_jobs SET open_stage=CASE WHEN status='open' THEN ? ELSE open_stage END,sub_status_id=?,revision=?,efile_ready_sub_status=? WHERE id=?`,
+      OPEN_STAGES.includes(to.stage) ? to.stage : j.open_stage, to.sub, id(), to.efileReady ? to.sub : null, j.id),
     release, historyRow(db, j.id, from, to, actor.email), audit(db, actor, 'job.status', j.id, `${await label(db, from)} → ${await label(db, to)}`)]);
   return { stage: to.stage, subStatusId: to.sub };
 }
@@ -148,7 +149,8 @@ async function deletionPlan(db: D1Database, actor: Actor, subId: string, body: D
   const problems: string[] = [];
   if (jobs.length) {
     insist(body.toSubStatusId !== subId, 'Move the jobs to another status');
-    to = await target(db, { work_type_id: null }, body.toStage ?? sub.stage, null);
+    const initial = await target(db, { work_type_id: null }, body.toStage ?? sub.stage, null);
+    to = { stage: initial.stage, sub: initial.sub };
     const into = body.toSubStatusId ? await stmt(db, 'SELECT * FROM b_sub_statuses WHERE id=? AND deleted_at IS NULL', String(body.toSubStatusId)).first<Data>() : null;
     if (body.toSubStatusId) { insist(into && into.stage === to.stage, 'That sub-status is not under this stage'); to.sub = into.id; }
     if (into?.efile_ready) problems.push('Move each job into protected e-file readiness individually after reviewing its Form 8879.');

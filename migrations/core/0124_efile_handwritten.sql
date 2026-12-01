@@ -49,11 +49,14 @@ CREATE VIEW b_efile_ready AS
 SELECT e.job_id FROM b_efile_current_signatures e JOIN b_jobs j ON j.id=e.job_id
 WHERE e.reviewed_submission=j.submitted_at AND e.reviewed_by<>j.preparer_email AND e.reviewed_by<>j.submitted_by;
 
+-- Mark protected status entries so an archive can clear the live designation
+-- while keeping the recorded transition in status history.
+ALTER TABLE b_jobs ADD COLUMN efile_ready_sub_status TEXT;
 DROP TRIGGER b_efile_ready_move;
 CREATE TRIGGER b_efile_ready_move BEFORE UPDATE OF sub_status_id ON b_jobs
 WHEN NEW.sub_status_id IS NOT OLD.sub_status_id
   AND EXISTS(SELECT 1 FROM b_sub_statuses WHERE id=NEW.sub_status_id AND efile_ready=1)
-  AND NOT EXISTS(SELECT 1 FROM b_efile_ready WHERE job_id=NEW.id)
+  AND (NEW.efile_ready_sub_status IS NOT NEW.sub_status_id OR NOT EXISTS(SELECT 1 FROM b_efile_ready WHERE job_id=NEW.id))
 BEGIN SELECT RAISE(ABORT,'invalid job transition: Form 8879 verification and independent review required'); END;
 
 -- A receipt date may arrive after collection. Until then, keep the return PDF

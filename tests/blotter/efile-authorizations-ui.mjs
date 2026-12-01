@@ -95,7 +95,7 @@ export async function handwrittenEfileJourney(h, s) {
       await panel.getByRole('button', { name: `Verify signature for ${contact.name}`, exact: true }).waitFor({ state: 'hidden' });
     }
     await panel.getByText(/Both handwritten signatures verified. Independent review is required/).waitFor();
-    const signed = await s.submit();
+    await s.submit();
     await open();
     await panel.getByLabel('Filing review note').fill('Compared the returned form with the reviewed return and checked both required signatures.');
     await panel.getByRole('button', { name: 'Approve filing review' }).click();
@@ -108,6 +108,5 @@ export async function handwrittenEfileJourney(h, s) {
     const returned = await context.request.get(h.origin + await panel.getByRole('link', { name: 'Download returned signed PDF' }).getAttribute('href'));
     assert.equal(returned.status(), 200);
     assert.deepEqual(await returned.body(), Buffer.from(s.file.contentBase64, 'base64'));
-    return signed;
   } finally { await browser.close(); }
 }

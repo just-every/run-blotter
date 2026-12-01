@@ -290,6 +290,16 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     await expire(signed.id, 409);
     await h.json('/retention/periods', { class: 'efile_auth', years: 3, reason: 'Use the recorded return retention floor' }, h.owner);
 
+    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const restored = await harness();
+    copies.push(restored);
+    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    const history = await restored.json(path, undefined, restored.owner);
+    assert.deepEqual([history.record.restored, history.readyToFile, history.record.signed.sha256], [true, false, signed.sha256]);
+    assert.equal((await detail(restored, j)).job.sub_status_id, null);
+    await restored.json(`/jobs/${j.id}/status`, { stage: 'in_progress', subStatusId: protectedStatus.id }, restored.owner, 409);
+    assert.equal((await restored.request('/api/blotter' + path + '/signed/' + signed.id, undefined, restored.owner)).status, 409);
+
     const ack = await h.json(`/requests/${requestId}/files`, { name: 'irs-acknowledgment.txt', mime: 'text/plain', contentBase64: Buffer.from('Synthetic IRS acknowledgment').toString('base64') }, s.prep);
     await h.json(`/jobs/${j.id}/deadline/filing`, { fileId: ack.id, submissionId: 'synthetic-8879-return', acceptedOn: '2026-07-02' }, s.prep);
     work = await submit(s.prep);
@@ -300,19 +310,14 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     assert.equal(preview.eligible, true, preview.blockers.join(' '));
     assert.equal(preview.classes.find(c => c.class === 'efile_auth').retained, 2);
     assert.ok(preview.externalCopies.some(c => c.source === 'efile-signed-downloads' && c.holder.includes(reviewerEmail)));
-    for (const record of preview.records.filter(r => r.class === 'efile_auth')) {
+    assert.ok(preview.externalCopies.some(c => c.source === 'archive-downloads'));
+    const authorizationRecords = preview.records.filter(r => r.class === 'efile_auth');
+    assert.equal(authorizationRecords.length, 2);
+    for (const record of authorizationRecords) {
       assert.equal(record.clock, '2026-07-02');
       assert.equal(record.expiry, '2029-07-02');
     }
     await expire(signed.id, 409);
-
-    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-    const restored = await harness();
-    copies.push(restored);
-    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
-    const history = await restored.json(path, undefined, restored.owner);
-    assert.deepEqual([history.record.restored, history.readyToFile, history.record.signed.sha256], [true, false, signed.sha256]);
-    assert.equal((await restored.request('/api/blotter' + path + '/signed/' + signed.id, undefined, restored.owner)).status, 409);
 
     await h.json(`/clients/${s.client.id}/erasure`, { planHash: preview.planHash, confirm: s.client.name, reason: 'Client requested erasure' }, h.owner);
     const later = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
@@ -333,7 +338,13 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     ]);
     const ready = (await h.json('/retention/ready', undefined, h.owner)).ready.find(r => r.id === signed.id);
     assert.deepEqual([ready.clock, ready.expiry], ['2019-04-15', '2022-04-15']);
+    const hold = await h.json(`/clients/${s.foreign.id}/retention`, {
+      kind: 'hold', scope: 'class', class: 'efile_auth', firmWide: true, reason: 'Record preservation', owner, reviewDate: '2099-01-01',
+    }, h.owner);
+    await expire(signed.id, 409);
+    await h.json(`/retention/${hold.id}/release`, { reason: 'Preservation reviewed' }, h.owner);
     assert.ok((await expire(signed.id, 200)).effects.some(e => e.table === 'b_efile_signed_pdfs' && e.count === 1));
+    assert.ok((await expire(first.id, 200)).effects.some(e => e.table === 'b_efile_authorizations' && e.count === 1));
     const expired = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     const erasedPdf = snapshotRows(expired, 'b_efile_signed_pdfs').find(row => row.id === signed.id);
     assert.deepEqual([erasedPdf.signed_base64, erasedPdf.verifications, erasedPdf.sha256, erasedPdf.reviewed_by], [null, '[]', signed.sha256, reviewerEmail]);

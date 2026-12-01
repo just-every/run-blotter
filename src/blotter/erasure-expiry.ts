@@ -103,10 +103,11 @@ export async function confirmExpiry(db: D1Database, actor: Actor, body: Data) {
   const [check, release] = guard(db, 'NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind=? AND record_id=?)', item.kind, item.id);
   const efileGuard = record.kind === 'efile_auth' ? guard(db, `EXISTS(SELECT 1 FROM b_efile_pdf_retention p WHERE p.id=? AND p.clock=?
     AND coalesce((SELECT years FROM b_retention_periods WHERE class='efile_auth'),?)=?
+    AND (NOT EXISTS(SELECT 1 FROM b_efile_pdf_retention other WHERE other.authorization_id=p.authorization_id AND other.id<>p.id))=?
     AND NOT EXISTS(SELECT 1 FROM b_retention_marks m WHERE m.released_at IS NULL AND (m.kind='hold' OR m.until>=?)
       AND (m.client_id IS NULL OR m.client_id=p.client_id)
       AND (m.scope='client' OR (m.scope='class' AND m.class='efile_auth') OR (m.scope='job' AND m.target_id=p.job_id) OR (m.scope='file' AND m.target_id=p.file_id))))`,
-    record.id, record.clock, DEFAULT_YEARS, record.years, list.today) : [];
+    record.id, record.clock, DEFAULT_YEARS, record.years, Number(item.effects.some((e: Data) => e.table === 'b_efile_authorizations')), list.today) : [];
   const batch: D1PreparedStatement[] = [check,...(record.kind==='invoice'?guard(db,noInvoiceOpenBalanceSql,record.clientIds[0],record.clientIds[0]):[]), ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
     stmt(db, 'INSERT INTO b_expiry_erasures(id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts,journal_epoch) VALUES(?,?,?,?,?,?,?,?,0)', expiryId, item.kind, item.id, item.clientIds[0] ?? null, reason, actor.email, at, JSON.stringify(item.effects))];
   batch.push(...efileGuard);

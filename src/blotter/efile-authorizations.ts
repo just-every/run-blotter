@@ -186,7 +186,8 @@ export async function verifyEfileSpouse(db: D1Database, actor: Actor, jobId: str
   await atomic(db, actor, [...before, same, ...(exists ? [] : [
     stmt(db, 'UPDATE b_efile_signed_pdfs SET verifications=? WHERE id=?', JSON.stringify(verifications), latest.id),
     audit(db, actor, 'efile.spouse_verified', jobId, `Required spouse ${roster.indexOf(signer) + 1} on handwritten Form 8879 ${latest.sha256}`),
-    ...(verifications.length === roster.length ? [audit(db, actor, 'efile.signatures_verified', jobId, `Both required spouses verified on ${latest.sha256}`)] : []),
+    ...(verifications.length === roster.length ? [audit(db, actor, 'efile.signatures_verified', jobId,
+      JSON.stringify({ signedId: latest.id, sha256: latest.sha256, summary: 'Both required spouses verified' }))] : []),
   ]), sameDone, ...after]);
   return efileAuthorization(db, actor, jobId);
 }
