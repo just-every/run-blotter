@@ -55,8 +55,8 @@ export function Calendar({ state, open, run, tick }: { state: Row; open: (id: st
           <small className="muted"> {j.work_type} · {statusLabel(model, j.stage, j.sub_status)}</small> <JobFlags job={j} />
           {lead && j.status !== 'signed_off' && <MoveDue job={j} run={run} />}</li>)}
         {d.tasks.map((t: Row) => <li key={t.job_id + t.ordinal}><button className="quiet text-action" onClick={() => open(t.job_id)}>{t.label}</button> <small className="muted">task · {t.client} · {t.job} {t.period} · {t.owner}</small></li>)}
-        {d.consultations.map((slot: Row) => <li key={slot.id}><strong>Consultation · {slot.prospect_name}</strong> <small className="muted">{consultationTime(slot.starts_at, slot.ends_at, slot.time_zone)}</small></li>)}
-        {d.consultationAvailability.map((slot: Row) => <li key={slot.id}>Available consultation slot · {consultationTime(slot.starts_at, slot.ends_at, slot.time_zone)}
+        {d.consultations.map((slot: Row) => <li key={slot.id}><strong>Consultation · {slot.prospect_name}</strong> <small className="muted">{consultationTime(slot.starts_at, slot.ends_at, slot.calendar_time_zone)}</small></li>)}
+        {d.consultationAvailability.map((slot: Row) => <li key={slot.id}>Available consultation slot · {consultationTime(slot.starts_at, slot.ends_at, slot.calendar_time_zone)}
           {canPublish && <> <button className="quiet" onClick={() => run(() => api(`/calendar/consultation-slots/${slot.id}/withdraw`, {}), 'Consultation slot withdrawn')}>Withdraw slot</button></>}</li>)}
       </ul>
     </div>)}

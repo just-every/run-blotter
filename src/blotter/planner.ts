@@ -9,7 +9,7 @@
 import { capacity } from './capacity';
 import { clientScopeParams, clientScopeSql } from './access-sql';
 import { hasFilters, listJobs, parseFilters, PRIORITIES, type Filters } from './filters';
-import { firmSettings, localClock } from './firm';
+import { DEFAULT_FIRM, firmSettings, localClock } from './firm';
 import { pendingStep } from './flow';
 import { previewReassign } from './bulk';
 import { atomic, audit, date, email, guard, human, id, insist, integer, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
@@ -97,8 +97,9 @@ export async function publishConsultationSlot(db: D1Database, actor: Actor, body
   const start = consultationStart(body.start, firm), minutes = integer(body.minutes, 'Duration in minutes', 1, 480);
   const startsAt = new Date(start).toISOString(), endsAt = new Date(start + minutes * 60_000).toISOString(), slotId = id();
   insist(startsAt > now(), 'Publish a future consultation time');
-  const [check, release] = guard(db, `NOT EXISTS(SELECT 1 FROM b_consultation_slots
-    WHERE withdrawn_at IS NULL AND starts_at<? AND ends_at>?)`, endsAt, startsAt);
+  const [check, release] = guard(db, `coalesce((SELECT json_extract(settings,'$.timeZone') FROM b_firm WHERE id=1),?)=?
+    AND ?>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND NOT EXISTS(SELECT 1 FROM b_consultation_slots
+    WHERE withdrawn_at IS NULL AND starts_at<? AND ends_at>?)`, DEFAULT_FIRM.timeZone, firm.timeZone, startsAt, endsAt, startsAt);
   await atomic(db, actor, [check,
     stmt(db, 'INSERT INTO b_consultation_slots(id,starts_at,ends_at,time_zone,published_by,published_at) VALUES(?,?,?,?,?,?)',
       slotId, startsAt, endsAt, firm.timeZone, actor.email, now()),
@@ -118,15 +119,19 @@ export async function withdrawConsultationSlot(db: D1Database, actor: Actor, slo
 async function calendarConsultations(db: D1Database, actor: Actor, f: Filters, lo: string, hi: string) {
   if (lo > hi || actor.channel !== 'person' || actor.role === 'preparer' || f.workType || f.stage || f.subStatus || f.blocked || f.overdue || f.priority) return [];
   const { timeZone } = await firmSettings(db);
-  const slots = await rows(db, `SELECT s.id,s.starts_at,s.ends_at,s.time_zone,b.prospect_id,p.name prospect_name,p.client_id
-    FROM b_consultation_slots s LEFT JOIN b_prospect_consultations b ON b.slot_id=s.id LEFT JOIN b_prospects p ON p.id=b.prospect_id
+  // The original conversion is permanent. Its job follows the surviving client on merge and undo.
+  const client = 'coalesce(j.client_id,p.client_id)';
+  const slots = await rows(db, `SELECT s.id,s.starts_at,s.ends_at,s.time_zone,b.prospect_id,p.name prospect_name,${client} client_id
+    FROM b_consultation_slots s LEFT JOIN b_prospect_consultations b ON b.slot_id=s.id
+    LEFT JOIN b_prospects p ON p.id=b.prospect_id LEFT JOIN b_jobs j ON j.id=p.onboarding_job_id
     WHERE s.withdrawn_at IS NULL AND s.starts_at>=? AND s.starts_at<?
       AND ((b.prospect_id IS NULL AND ?='' AND ?='' AND ?=0 AND s.starts_at>?)
-        OR (b.prospect_id IS NOT NULL AND (?='' OR p.client_id=?) AND (?='' OR p.owner_email=?)
-          AND (p.client_id IS NOT NULL OR ?=0) AND ${clientScopeSql('p.client_id')}))
+        OR (b.prospect_id IS NOT NULL AND (?='' OR ${client}=?) AND (?='' OR p.owner_email=?)
+          AND (${client} IS NOT NULL OR ?=0) AND ${clientScopeSql(client)}))
     ORDER BY s.starts_at`, shift(lo, -1), shift(hi, 2), f.client, f.assignee, Number(!!actor.accessScoped), now(),
     f.client, f.client, f.assignee, f.assignee, Number(!!actor.accessScoped), ...clientScopeParams(actor));
-  return slots.map((slot): Data => ({ ...slot, date: localDate(slot.starts_at, timeZone) })).filter(s => s.date >= lo && s.date <= hi);
+  return slots.map((slot): Data => ({ ...slot, date: localDate(slot.starts_at, timeZone), calendar_time_zone: timeZone }))
+    .filter(s => s.date >= lo && s.date <= hi);
 }
 
 /** A firm calendar (or one client's, with the client filter): jobs and open tasks on their due dates, from `from` to `to` inclusive (at most 62 days). */

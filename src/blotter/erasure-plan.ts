@@ -10,6 +10,7 @@ import { active, firmToday } from './client-retention';
 import { lit, retained, rowsOf, selectors, steps, suppressionDigest, unheld, type Context, type Held, type Step } from './erasure-scope';
 import { identityOf } from './retained-records';
 import { clocks } from './retention-clock';
+import { integrationFamilySql } from './integration-policy';
 import { digest, insist, now, rows, stmt, type Actor, type Data } from './model';
 
 const count = async (db: D1Database, table: string, where: string) => rowsOf(await stmt(db, `SELECT count(*) n FROM ${table} WHERE ${where}`).first<Data>());
@@ -28,8 +29,16 @@ async function auditedValues(db: D1Database, clientId: string) {
 
 /** The marks that preserve records: the client, record classes (this client or the whole firm), jobs and files. */
 async function heldBy(db: D1Database, clientId: string, today: string) {
-  const marks = await rows(db, `SELECT id,scope,target_id,class,kind,until,owner,review_date,reason,placed_by FROM b_retention_marks WHERE (client_id=? OR (client_id IS NULL AND scope='class')) AND ${active(today)} ORDER BY placed_at,id`, clientId);
-  const held: Held = { client: marks.some(m => m.scope === 'client'), classes: marks.filter(m => m.scope === 'class').map(m => String(m.class)), jobs: marks.filter(m => m.scope === 'job').map(m => String(m.target_id)), files: marks.filter(m => m.scope === 'file'||m.scope==='signature').map(m => String(m.target_id)) };
+  const marks = await rows(db, `SELECT id,client_id,scope,target_id,class,kind,until,owner,review_date,reason,placed_by
+    FROM b_retention_marks WHERE (client_id=? OR (client_id IS NULL AND scope='class')
+      OR ((scope='client' OR (scope='class' AND class='prospect')) AND client_id IN
+        (SELECT client_id FROM b_prospects WHERE client_id IN ${integrationFamilySql(lit(clientId))}))) AND ${active(today)}
+    ORDER BY placed_at,id`, clientId);
+  const current = marks.filter(m => !m.client_id || m.client_id === clientId);
+  const held: Held = { client: current.some(m => m.scope === 'client'), classes: current.filter(m => m.scope === 'class').map(m => String(m.class)),
+    jobs: current.filter(m => m.scope === 'job').map(m => String(m.target_id)),
+    files: current.filter(m => m.scope === 'file' || m.scope === 'signature').map(m => String(m.target_id)),
+    prospectClients: marks.filter(m => m.client_id && m.client_id !== clientId).map(m => String(m.client_id)) };
   return { marks, held };
 }
 
@@ -90,7 +99,9 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   blockers.push(...await openWork(db, clientId));
   if (client.merged_into) blockers.push('This client was merged into another. Erase the surviving client: erasure covers it and every record merged into it.');
   // Which marks preserve what, so the preview can say held with the hold.
-  const holders = (cls: string) => marks.filter(m => m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file').map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
+  const holders = (cls: string) => marks.filter(m => (!m.client_id || m.client_id === clientId || cls === 'prospect')
+    && (m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file'))
+    .map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
   const classes = (Object.keys(CLIENT_CLASSES) as ClientClass[]).map(cls => {
     const mine = counts.filter(c => c.cls === cls);
     return { class: cls, label: CLIENT_CLASSES[cls], removed: mine.filter(c => c.action !== 'redact').reduce((n, c) => n + c.count, 0), marker: mine.filter(c => c.action === 'redact').reduce((n, c) => n + c.count, 0),

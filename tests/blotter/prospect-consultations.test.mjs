@@ -4,6 +4,9 @@ import { chromium, expect } from '@playwright/test';
 import { harness } from './harness.mjs';
 import { b64, signedOff, team } from './erasure-fixture.mjs';
 
+const archiveRows = (archive, table) => archive.trim().split('\n').map(JSON.parse)
+  .flatMap(part => part.items ?? []).filter(item => item.table === table).map(item => item.row);
+
 test('INTEGRATE-005 private consultation booking moves across DST without double-booking', async () => {
   const h = await harness();
   let browser, restored;
@@ -125,9 +128,8 @@ test('INTEGRATE-005 private consultation booking moves across DST without double
     const { path: liveLink } = await h.json(linkDoor(loser), {}, reviewer);
     const backup = async () => (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     const snapshot = await backup();
-    const items = snapshot.trim().split('\n').map(JSON.parse).flatMap(part => part.items ?? []);
-    assert.equal(items.filter(item => item.table === 'b_prospect_consultations').length, 2);
-    assert.ok(!items.some(item => item.table === 'b_prospect_consultation_links'));
+    assert.equal(archiveRows(snapshot, 'b_prospect_consultations').length, 2);
+    assert.equal(archiveRows(snapshot, 'b_prospect_consultation_links').length, 0);
     assert.ok(!snapshot.includes(liveLink));
     const actions = (await h.json('/team', undefined, h.owner)).audit.filter(a => a.object_id === winner.id && /^consultation\.(booked|moved)$/.test(a.action));
     assert.deepEqual(actions.map(a => [a.action, a.actor]).sort(), [
@@ -144,25 +146,68 @@ test('INTEGRATE-005 private consultation booking moves across DST without double
     assert.deepEqual(entries(await calendar(reviewer, won.clientId)), [[after, winner.id, newSlot.id]]);
     assert.equal((await get(winnerPath)).status(), 404);
     await signedOff(h, { prep, reviewer }, { id: won.jobId }, { name: 'bank.txt', mime: 'text/plain', contentBase64: b64('Bank statement') });
-    const client = `/clients/${won.clientId}`, detail = await h.json(client + '/detail', undefined, h.owner);
+    const duplicate = await h.json('/clients', {
+      name: winner.name, contactName: winner.name, contactEmail: winner.name.toLowerCase() + '@example.test',
+    }, h.owner);
+    const source = `/clients/${won.clientId}`;
+    const hold = await h.json(source + '/retention', { scope: 'class', class: 'prospect', kind: 'hold', reason: 'Consultation follow-up',
+      owner: 'reviewer@example.test', reviewDate: after }, h.owner);
+    const comparison = await h.json(`/clients/compare?a=${duplicate.id}&b=${won.clientId}`, undefined, h.owner);
+    const keep = Object.fromEntries(comparison.fields.filter(f => !f.same && f.key !== 'source').map(f => [f.key, 'survivor']));
+    const merge = () => h.json('/clients/merge', { survivor: duplicate.id, merged: won.clientId, keep }, h.owner);
+    const merged = await merge();
+    assert.deepEqual(entries(await calendar(reviewer, duplicate.id)), [[after, winner.id, newSlot.id]]);
+    assert.deepEqual(entries(await calendar(reviewer, won.clientId)), []);
+    await h.json(`/clients/merges/${merged.id}/undo`, {}, h.owner);
+    assert.deepEqual(entries(await calendar(reviewer, duplicate.id)), []);
+    assert.deepEqual(entries(await calendar(reviewer, won.clientId)), [[after, winner.id, newSlot.id]]);
+    await merge();
+
+    const scope = clientId => h.json('/access/people', { email: 'reviewer@example.test', clientIds: [clientId], readOnly: false }, h.owner);
+    const unrelated = await h.json('/clients', { name: 'Unrelated practice client' }, h.owner);
+    await scope(unrelated.id);
+    assert.deepEqual(entries(await calendar()), []);
+    await h.json('/pipeline', undefined, reviewer, 403);
+    await h.json(linkDoor(loser), {}, reviewer, 403);
+    await h.json(slotDoor, slotInput(after, '22:00'), reviewer, 403);
+    await scope(duplicate.id);
+    assert.deepEqual(entries(await calendar()), [[after, winner.id, newSlot.id]]);
+
+    const client = `/clients/${duplicate.id}`, detail = await h.json(client + '/detail', undefined, h.owner);
     await h.json(client + '/lifecycle', { lifecycle: 'archived', revision: detail.revision }, h.owner);
     const erasePreview = () => h.json(client + '/erasure/preview', undefined, h.owner);
-    const hold = await h.json(client + '/retention', { scope: 'class', class: 'prospect', kind: 'hold', reason: 'Consultation follow-up',
-      owner: 'reviewer@example.test', reviewDate: after }, h.owner);
-    assert.ok(!(await erasePreview()).erase.some(s => s.table === 'b_prospect_consultations'));
+    const held = await erasePreview();
+    assert.ok(!held.erase.some(s => s.table === 'b_prospect_consultations'));
+    assert.ok(held.held.some(s => s.table === 'b_prospect_consultations' && s.count === 1));
+    assert.ok(held.holds.some(mark => mark.id === hold.id));
     await h.json(`/retention/${hold.id}/release`, { reason: 'Follow-up complete' }, h.owner);
     const stale = await backup(), preview = await erasePreview();
     assert.ok(preview.erase.some(s => s.table === 'b_prospect_consultations' && s.count === 1));
     const receipt = await h.json(client + '/erasure', { planHash: preview.planHash, confirm: winner.name, reason: 'Client asked' }, h.owner);
     assert.ok(receipt.steps.some(s => s.table === 'b_prospect_consultations' && s.count === 1));
-    assert.deepEqual(entries(await calendar(reviewer, won.clientId)), []);
+    assert.deepEqual(entries(await calendar(h.owner, duplicate.id)), []);
+    assert.equal((await h.json('/pipeline', undefined, h.owner)).prospects.find(p => p.id === winner.id).name, 'Erased prospect');
     const journal = await backup();
 
     restored = await harness();
+    assert.equal((await restored.request(liveLink)).status, 404, 'Another installation cannot open the source link');
+    assert.deepEqual(entries(await restored.json(`/calendar?from=${before}&to=${after}`, undefined, restored.owner)), []);
     await restored.json('/restore', { archive: stale, journal, confirm: 'RESTORE' }, restored.owner, 409);
     await restored.json('/restore', { archive: journal, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.equal((await restored.request(liveLink)).status, 404, 'A live source link has no authority after restore');
     assert.deepEqual(entries(await restored.json(`/calendar?from=${before}&to=${after}`, undefined, restored.owner)), [[before, loser.id, oldSlot.id]]);
+    const copied = await (await restored.request('/api/blotter/backup', undefined, restored.owner)).text();
+    for (const table of ['b_consultation_slots', 'b_prospect_consultations', 'b_prospect_consultation_links']) {
+      assert.deepEqual(archiveRows(copied, table), archiveRows(journal, table), table);
+    }
+    const firm = await restored.json('/firm/settings', undefined, restored.owner);
+    await restored.json('/firm/settings', {
+      ...firm, name: 'Restored firm', ein: '123456789', address: '1 Main Street', city: 'New York', state: 'NY', zip: '10001', timeZone: 'UTC',
+    }, restored.owner);
+    const changedZone = await restored.json(`/calendar?from=${before}&to=${after}`, undefined, restored.owner);
+    assert.deepEqual(entries(changedZone), [[day(-1), loser.id, oldSlot.id]]);
+    const [appointment] = changedZone.days.find(d => d.date === day(-1)).consultations;
+    assert.deepEqual([appointment.time_zone, appointment.calendar_time_zone], ['America/New_York', 'UTC']);
   } finally {
     await browser?.close();
     await restored?.close();
