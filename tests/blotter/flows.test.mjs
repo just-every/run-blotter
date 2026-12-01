@@ -240,12 +240,18 @@ test('TIME-003 rate cards resolve client and service, client, service, staff mem
   assert.ok((await h.json('/team', undefined, preparer)).rates.every(r => r.scope === 'staff' && r.person_email === 'preparer@example.test'), 'Preparers see only their own staff rates');
 });
 
+// Keep the closed period away from the live timer dates used later in this practice.
+const closedYear = Math.max(2027, new Date().getUTCFullYear() + 1);
+const closedDay = day => new Date(Date.UTC(closedYear, 11, day)).toISOString().slice(0, 10);
+
 test('TIME-002 timesheets: submit a week, return and correct, approve, close the period, then only adjustments change it', async () => {
   const log = (date, minutes, description, who = preparer, expected = 200) => h.json(`/jobs/${nextJob.id}/time`, { date, minutes, description }, who, expected);
-  const e1 = await log('2026-12-07', 60, 'Reconcile December bank'), e2 = await log('2026-12-08', 30, 'Client call');
-  await h.json('/timesheets/submit', { weekStart: '2026-12-08' }, preparer, 400);
-  assert.equal((await h.json('/timesheets/submit', { weekStart: '2026-12-07' }, preparer)).submitted, 2);
-  await h.json('/timesheets/submit', { weekStart: '2026-12-07' }, preparer, 409);
+  const monday = 1 + (8 - new Date(closedDay(1)).getUTCDay()) % 7;
+  const weekStart = closedDay(monday), tuesday = closedDay(monday + 1);
+  const e1 = await log(weekStart, 60, 'Reconcile December bank'), e2 = await log(tuesday, 30, 'Client call');
+  await h.json('/timesheets/submit', { weekStart: tuesday }, preparer, 400);
+  assert.equal((await h.json('/timesheets/submit', { weekStart }, preparer)).submitted, 2);
+  await h.json('/timesheets/submit', { weekStart }, preparer, 409);
   await h.json(`/time/${e1.id}/review`, { decision: 'approve' }, preparer, 403);
   await h.json(`/time/${e1.id}/delete`, {}, preparer, 409);
   await h.json(`/time/${e2.id}/review`, { decision: 'return' }, reviewer, 400);
@@ -256,7 +262,7 @@ test('TIME-002 timesheets: submit a week, return and correct, approve, close the
   assert.equal(mine.find(e => e.id === e2.id).reason, 'The call was 20 minutes');
   let ready = (await h.json('/billing', undefined, reviewer)).unbilled.map(l => l.source_id);
   assert.ok(ready.includes(e1.id) && !ready.includes(e2.id), 'Returned time is not billable');
-  const close = { startDate: '2026-12-01', endDate: '2026-12-31', note: 'December closed' };
+  const close = { startDate: closedDay(1), endDate: closedDay(31), note: 'December closed' };
   assert.match((await h.json('/periods/close', close, h.owner, 409)).error, /1 time entry in this period is not approved/);
   await h.json(`/time/${e2.id}/correct`, { minutes: 20, description: 'Client call' }, reviewer, 403);
   const fixed = await h.json(`/time/${e2.id}/correct`, { minutes: 20, description: 'Client call' }, preparer);
@@ -265,9 +271,9 @@ test('TIME-002 timesheets: submit a week, return and correct, approve, close the
   await h.json(`/time/${fixed.id}/review`, { decision: 'approve' }, reviewer);
   await h.json('/periods/close', close, reviewer, 403);
   await h.json('/periods/close', close, h.owner);
-  await h.json('/periods/close', { ...close, startDate: '2026-12-31', endDate: '2027-01-05' }, h.owner, 409);
+  await h.json('/periods/close', { ...close, startDate: close.endDate, endDate: closedDay(36) }, h.owner, 409);
   // Closed time is locked: no new entries, deletions or corrections in the period.
-  await log('2026-12-15', 10, 'Late entry', preparer, 409);
+  await log(closedDay(15), 10, 'Late entry', preparer, 409);
   await h.json(`/time/${e1.id}/delete`, {}, h.owner, 409);
   await h.json(`/time/${e1.id}/correct`, { minutes: 50, description: 'x' }, preparer, 409);
   // Reservations still bill each item once.
@@ -296,7 +302,7 @@ test('TIME-004 expenses: a receipted filing fee with markup is approved and bill
   assert.deepEqual([fee.costCents, fee.chargeCents, fee.status], [4500, 4950, 'pending']);
   const courier = await add({ kind: 'postage', date: '2026-11-03', description: 'Courier to client', costCents: 1200, billable: false });
   await add({ kind: 'postage', date: '2026-11-03', description: 'Marked-up but not billable', costCents: 100, billable: false, markupPercent: 5 }, preparer, 400);
-  await add({ kind: 'postage', date: '2026-12-10', description: 'In the closed December period', costCents: 100 }, preparer, 409);
+  await add({ kind: 'postage', date: closedDay(10), description: 'In the closed December period', costCents: 100 }, preparer, 409);
   // Mileage costs tenths of a mile at the firm rate in force on its date.
   const drive = { kind: 'mileage', date: '2026-11-04', description: 'Drive to client office', miles: '12.4', billable: true, paidBy: 'staff' };
   await add(drive, preparer, 409);

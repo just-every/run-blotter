@@ -61,6 +61,7 @@ export function KarbonWorkImport({ run }: { run: Run }) {
               <Mapping key={role} label={label} from={row.source[role]} to={row.mapping[role]} />)}
             <Mapping label="Period start" from={row.source.periodStart} to={row.mapping.periodStart} />
             <Mapping label="Due date" from={row.source.dueDate} to={row.mapping.dueDate} />
+            {row.mapping.budgetMinutes !== null && <Mapping label="Blotter time budget" to={`${row.mapping.budgetMinutes} minutes`} />}
           </dl>
         </details>
       </li>)}</ul>

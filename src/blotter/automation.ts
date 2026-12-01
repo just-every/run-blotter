@@ -31,16 +31,22 @@ export async function previewAutomation(db: D1Database, actor: Actor, body: Data
   if(act.kind==='request') action.label=text(act.label,'Document request',200);
   if(act.kind==='reminder') { action.templateId=text(act.templateId,'Message template',100); const t=await stmt(db,"SELECT t.id,t.version,v.message_class FROM b_msg_templates t JOIN b_msg_template_versions v ON v.template_id=t.id AND v.version=t.version WHERE t.id=? AND t.deleted_at IS NULL AND (t.scope='firm' OR t.owner_email=?)",action.templateId,actor.email).first<Data>();insist(t,'Message template unavailable',409);insist(t.message_class!=='marketing','Automation sends engagement messages only; a marketing template goes only in a principal-approved marketing batch',409);action.templateVersion=t.version; }
   if(act.kind==='rollforward') {action.dueDate=text(act.dueDate,'Recorded next due date',10);action.dueNote=text(act.dueNote,'Due-date source',300);}
-  const definition={clientIds,trigger,action}, jobs=await rows(db,"SELECT j.id,j.title,c.name client,j.revision FROM b_jobs j JOIN b_clients c ON c.id=j.client_id WHERE j.client_id IN (SELECT value FROM json_each(?)) AND j.status<>'signed_off' ORDER BY j.id",JSON.stringify(clientIds));
+  const definition={clientIds,trigger,action};
+  const candidates=await rows(db,`SELECT j.id,j.title,c.name client,j.revision,s.job_id IS NOT NULL imported
+    FROM b_jobs j JOIN b_clients c ON c.id=j.client_id LEFT JOIN b_karbon_work_sources s ON s.job_id=j.id
+    WHERE j.client_id IN (SELECT value FROM json_each(?)) AND j.status<>'signed_off' ORDER BY j.id`,JSON.stringify(clientIds));
+  const jobs=candidates.map(({id,title,client,revision})=>({id,title,client,revision}));
+  const importedJobIds=candidates.filter(job=>job.imported).map(job=>job.id);
   const previews=[];
   if(action.kind==='reminder') for(const j of jobs) {try {previews.push({jobId:j.id,...await previewReminder(db,actor,j.id,action)});} catch(e) { previews.push({jobId:j.id,error:e instanceof Error?e.message:'Cannot send'}); }}
-  return {name,budget,definition,jobs,previews,description:`At most ${budget} lifetime attempts, including failures; future work for these explicitly selected clients is included`,fingerprint:await digest(JSON.stringify({name,budget,definition,jobs,previews}))};
+  return {name,budget,definition,jobs,previews,importedJobIds,description:`At most ${budget} lifetime attempts, including failures. Future native work for these clients is included. Karbon jobs must appear in the saved preview.`,fingerprint:await digest(JSON.stringify({name,budget,definition,jobs,previews,importedJobIds}))};
 }
 export async function saveAutomation(db:D1Database,actor:Actor,body:Data) {
   const p=await previewAutomation(db,actor,body);insist(body.fingerprint===p.fingerprint,'Preview the current rule and scope first',409);
   const ruleId=id();let family=ruleId,version=1;
   if(body.ruleId) { const prior=await stmt(db,'SELECT * FROM b_automation_rules WHERE id=?',String(body.ruleId)).first<Data>();insist(prior,'Prior version not found',404);family=prior.family;version=Number((await stmt(db,'SELECT MAX(version) n FROM b_automation_rules WHERE family=?',family).first<Data>())!.n)+1; }
-  await atomic(db,actor,[stmt(db,'INSERT INTO b_automation_rules(id,family,version,name,definition,budget,created_at) VALUES(?,?,?,?,?,?,?)',ruleId,family,version,p.name,JSON.stringify(p.definition),p.budget,now()),audit(db,actor,'automation.drafted',ruleId,`version ${version}; ${p.description}`)]);
+  const definition={...p.definition,importedJobIds:p.importedJobIds};
+  await atomic(db,actor,[stmt(db,'INSERT INTO b_automation_rules(id,family,version,name,definition,budget,created_at) VALUES(?,?,?,?,?,?,?)',ruleId,family,version,p.name,JSON.stringify(definition),p.budget,now()),audit(db,actor,'automation.drafted',ruleId,`version ${version}; ${p.description}`)]);
   return {id:ruleId,version,status:'draft'};
 }
 export async function automationStatus(db:D1Database,actor:Actor,ruleId:string,status:string) {
@@ -49,7 +55,9 @@ export async function automationStatus(db:D1Database,actor:Actor,ruleId:string,s
   const [check,release]=guard(db,'EXISTS(SELECT 1 FROM b_automation_rules WHERE id=? AND status=?)',ruleId,r.status);
   const changes=[check];
   if(status==='active') {
-    const def=JSON.parse(r.definition);const current=await previewAutomation(db,actor,{...def,name:r.name,budget:r.budget});insist(JSON.stringify(current.definition)===r.definition,'Definition dependencies changed; preview and save a new version',409);
+    const {importedJobIds, ...def}=JSON.parse(r.definition);
+    const current=await previewAutomation(db,actor,{...def,name:r.name,budget:r.budget});
+    insist(JSON.stringify(current.definition)===JSON.stringify(def),'Definition dependencies changed; preview and save a new version',409);
     changes.push(stmt(db,"UPDATE b_automation_rules SET status='revoked' WHERE family=? AND id<>? AND status='active'",r.family,r.id),stmt(db,"UPDATE b_automation_rules SET status='active',approved_by=?,principal_id=?,approved_at=?,after_seq=(SELECT COALESCE(MAX(seq),0) FROM b_automation_events) WHERE id=?",actor.email,actor.id,now(),ruleId));
   } else changes.push(stmt(db,'UPDATE b_automation_rules SET status=? WHERE id=?',status,ruleId));
   changes.push(release,audit(db,actor,'automation.'+status,ruleId,`version ${r.version}`));await atomic(db,actor,changes);return {id:ruleId,status};

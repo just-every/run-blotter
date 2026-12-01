@@ -91,7 +91,7 @@ async function catalog(db: D1Database, rows: WorkRow[]) {
   const [clients, types, statuses, people, sources] = await Promise.all([
     snapshot(db, `SELECT json_object('id',id,'name',name) row_json FROM b_clients
       WHERE lifecycle='active' AND merged_into IS NULL AND lower(name) IN (SELECT value FROM json_each(?)) ORDER BY id`, inputValues(rows, 'client')),
-    snapshot(db, `SELECT json_object('id',w.id,'name',w.name,'roles',json(w.roles),'template',
+    snapshot(db, `SELECT json_object('id',w.id,'name',w.name,'roles',json(w.roles),'budgetMinutes',w.budget_minutes,'template',
       CASE WHEN t.id IS NOT NULL THEN json_object('id',t.id,'name',t.name,'recurrence',t.recurrence,'currency',t.currency) END) row_json
       FROM b_work_types w LEFT JOIN b_templates t ON t.id=w.template_id WHERE lower(w.name) IN (SELECT value FROM json_each(?)) ORDER BY w.id`, inputValues(rows, 'workType')),
     snapshot(db, `SELECT json_object('id',id,'name',name,'stage',stage,'types',json(work_types),'protected',efile_ready) row_json
@@ -101,7 +101,8 @@ async function catalog(db: D1Database, rows: WorkRow[]) {
       UNION SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active') ORDER BY email,role`),
     snapshot(db, `SELECT json_object('sourceDigest',s.source_digest,'rowDigest',s.row_digest,'reviewDigest',s.review_digest,'jobId',j.id,
       'mapping',json_object('client',c.name,'workType',w.name,'template',t.name,'stage',${stageSql('j')},'subStatus',sub.name,
-        'preparer',j.preparer_email,'reviewer',j.reviewer_email,'manager',j.manager_email,'partner',j.partner_email,'periodStart',j.period_start,'dueDate',j.due_date)) row_json
+        'preparer',j.preparer_email,'reviewer',j.reviewer_email,'manager',j.manager_email,'partner',j.partner_email,'periodStart',j.period_start,'dueDate',j.due_date,
+        'budgetMinutes',j.budget_minutes)) row_json
       FROM b_karbon_work_sources s JOIN b_jobs j ON j.id=s.job_id JOIN b_clients c ON c.id=j.client_id
       JOIN b_templates t ON t.id=j.template_id LEFT JOIN b_work_types w ON w.id=j.work_type_id LEFT JOIN b_sub_statuses sub ON sub.id=j.sub_status_id
       WHERE s.source_digest IN (SELECT value FROM json_each(?)) ORDER BY s.source_digest`, JSON.stringify(rows.map(row => row.sourceDigest))),
@@ -148,8 +149,9 @@ function resolveRow(row: WorkRow, practice: Awaited<ReturnType<typeof catalog>>,
   if (!row.title || row.title.length > 200) reasons.push('A work title of 1–200 characters is required');
   if (row.repeating) reasons.push('Repeating work needs a separate schedule migration');
 
-  const mapping = { client: client?.name ?? null, workType: type?.name ?? null, template: type?.template?.name ?? null, stage, subStatus: sub?.name ?? null, ...people, periodStart, dueDate };
-  const values = { clientId: client?.id ?? null, templateId: type?.template?.id ?? null, workTypeId: type?.id ?? null, subStatusId: sub?.id ?? null, stage, periodStart, dueDate, ...people };
+  const budgetMinutes = type?.budgetMinutes ?? null;
+  const mapping = { client: client?.name ?? null, workType: type?.name ?? null, template: type?.template?.name ?? null, stage, subStatus: sub?.name ?? null, ...people, periodStart, dueDate, budgetMinutes };
+  const values = { clientId: client?.id ?? null, templateId: type?.template?.id ?? null, workTypeId: type?.id ?? null, subStatusId: sub?.id ?? null, stage, periodStart, dueDate, budgetMinutes, ...people };
   return { mapping, values, template: type?.template, reasons };
 }
 

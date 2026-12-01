@@ -103,9 +103,11 @@ e-file evidence. When the export does not identify recurring work, filter
 it to one-off jobs in Karbon before saving the CSV.
 
 **Import mapped jobs** writes the ready rows together. New jobs carry the
-reviewed open stage and assignments, with zero fixed fees and no copied
-template checklist, requests, or payment instructions. Existing automation
-approvals do not enroll newly imported jobs. Open a job from the report to
+reviewed open stage and assignments, with the Blotter work type's default time
+budget if configured. They start with zero fixed fees and no copied template
+checklist, requests, or payment instructions. A Karbon job can join an
+automation only when it appears in the saved rule preview and the principal
+activates that version. Open a job from the report to
 see its Karbon key as principal. The same file can be replayed safely and the
 report links to the existing jobs. Keep your export for correcting held
 rows and later reconciliation. Blotter retains the imported work key and
