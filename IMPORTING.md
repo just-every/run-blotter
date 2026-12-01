@@ -61,6 +61,8 @@ Download a segment as the principal from **Clients & templates → Segments**.
 The CSV carries client IDs as source identifiers, names and saved custom field
 values. For contacts, tags, group membership, lifecycle or work history, use a
 practice archive to restore the whole installation.
+Erasure previews identify which segment downloads included the client and who
+downloaded them. The downloader is responsible for the external copies.
 
 Define the same field keys, types and choices at the destination, then choose
 the original CSV in **Move in**. Blotter maps the profile columns automatically.

@@ -232,7 +232,7 @@
       "executable": false
     },
     "IMPORTING.md": {
-      "sha256": "0e110414560c69b42fe2a3f07d170892c27b389cea4af0e43fc1860b34947dc5",
+      "sha256": "9383a7b104122e4e57b30d4bd288cd112b958e889b7d57439b21b71f6d27fd8d",
       "executable": false
     },
     "LICENSE": {
@@ -2232,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-copies.ts": {
-      "sha256": "e66bcb52ba1f3e8d863435d266dfa20d77d4e5c696a2faddba54c9d2dcded089",
+      "sha256": "ca4675b4a38d711284bb36addfc79c2dd710040340ae774ec6854ab495c2d028",
       "executable": false
     },
     "src/blotter/erasure-expiry.ts": {
@@ -2580,7 +2580,7 @@
       "executable": false
     },
     "src/blotter/profiles.ts": {
-      "sha256": "d93daa47e7b4010ccac731e50c6932f85c870e0f469834ec0d5e16851b1c5e61",
+      "sha256": "a9ab3f1476fbce18101a3200f423bba7489d463a69f3882e7bd1cb41a65e14e0",
       "executable": false
     },
     "src/blotter/proposals.ts": {
@@ -6152,7 +6152,7 @@
       "executable": false
     },
     "tests/blotter/saltmarsh.test.mjs": {
-      "sha256": "1bedf275f07483261177378f36b2449ec5aa79df5c57e966c32d2eb236b408b5",
+      "sha256": "dd031abb870d465a8e2956bd610de1b9199c1ca66eaa01039661e3fe188922aa",
       "executable": false
     },
     "tests/blotter/security-logs-ui.mjs": {

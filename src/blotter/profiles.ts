@@ -102,29 +102,39 @@ export async function groups(db: D1Database) {
   return list.map(g => ({ ...g, members: members.filter(m => m.group_id === g.id) }));
 }
 
-function segmentStatement(db: D1Database, actor: Actor, query: Data) {
+function segmentSelection(actor: Actor, query: Data) {
   const groupId = String(query.groupId ?? ''), tag = String(query.tag ?? '').trim().toLowerCase(), field = String(query.field ?? ''), value = String(query.value ?? '');
   insist(groupId || tag || field, 'Choose a group, a tag or a field');
   if (field) insist(/^[a-z][a-z0-9_]*$/.test(field), 'Unknown client field');
-  return stmt(db, `SELECT * FROM b_clients c WHERE c.merged_into IS NULL AND c.erased_at IS NULL AND ${clientAuthority(actor, 'c.id')}
+  const where = `FROM b_clients c WHERE c.merged_into IS NULL AND c.erased_at IS NULL AND ${clientAuthority(actor, 'c.id')}
     AND (?='' OR c.id IN (SELECT client_id FROM b_client_group_members WHERE group_id=?))
-    AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?) ORDER BY c.name,c.id`,
-    groupId, groupId, tag, tag, field, field, value);
+    AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?)`;
+  return { where, params: [groupId, groupId, tag, tag, field, field, value] };
 }
 
 /** Clients in a group, with a tag, and/or with one field value. */
 export async function segment(db: D1Database, actor: Actor, query: Data) {
   need(actor, 'owner', 'reviewer');
-  return (await segmentStatement(db, actor, query).all()).results;
+  const { where, params } = segmentSelection(actor, query);
+  return rows(db, `SELECT c.* ${where} ORDER BY c.name,c.id`, ...params);
 }
 
 /** A profile-only CSV of the live segment, with one stable column per defined field. */
 export async function exportSegment(db: D1Database, actor: Actor, query: Data) {
   human(actor); need(actor, 'owner');
   await freshAccess(db, actor);
-  const [definitions, matches] = await atomic(db, actor, [
-    stmt(db, fieldDefinitions), segmentStatement(db, actor, query),
-    audit(db, actor, 'client_segment.exported', 'clients', 'Client names and custom fields'),
+  const { where, params } = segmentSelection(actor, query);
+  const since = new Date(Date.now() - 5 * 60_000).toISOString();
+  const [confirmed, release] = guard(db, 'EXISTS(SELECT 1 FROM b_access_stepups WHERE session_id=? AND email=? AND verified_at>?)', actor.sessionId ?? '', actor.email, since);
+  const [, definitions, matches] = await atomic(db, actor, [
+    confirmed,
+    stmt(db, fieldDefinitions),
+    stmt(db, `SELECT c.id,c.name,c.fields ${where} ORDER BY c.name,c.id`, ...params),
+    // Keep only membership for the erasure inventory, in the same snapshot as the export.
+    stmt(db, `INSERT INTO b_audit(id,actor,action,object_id,detail,at)
+      SELECT ?,?,'client_segment.exported','clients',json_object('clientIds',json_group_array(c.id)),? ${where}`,
+      id(), actor.email, now(), ...params),
+    release,
   ]);
   const keys = (definitions.results as FieldDef[]).map(field => field.key);
   const csvRows = [['client_id', 'client_name', ...keys.map(key => 'field:' + key), SEGMENT_CSV_FORMAT]];

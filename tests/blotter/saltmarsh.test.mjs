@@ -28,7 +28,7 @@ test('Saltmarsh uses the client portal, profile fields and recurring work settin
   const older = await h.json('/clients', { name: 'Existing partner', tags: 'wholesale' }, h.owner);
   await h.json('/clients/fields', profile.clientField, h.owner);
   const client = await h.json('/clients', { ...profile.client, tags: 'wholesale' }, h.owner);
-  await h.json('/clients', { name: 'Other outfitter', fields: { fulfillment_lane: 'Parcel delivery' } }, h.owner);
+  const excluded = await h.json('/clients', { name: 'Other outfitter', fields: { fulfillment_lane: 'Parcel delivery' } }, h.owner);
   const state = await h.json('/state', undefined, h.owner);
   assert.deepEqual(JSON.parse(state.clients.find(c => c.id === client.id).fields), profile.client.fields);
   assert.deepEqual(JSON.parse(state.clients.find(c => c.id === older.id).fields), {});
@@ -87,6 +87,12 @@ test('Saltmarsh uses the client portal, profile fields and recurring work settin
   assert.deepEqual(upload.requests.map(request => request.label), [profile.template.requests]);
   assert.equal(upload.fulfillment_lane, undefined);
   await saltmarshUi(h, freshOwner, new URL(reminder.portalUrl).pathname, expectedCsv);
+  const copies = async id => (await h.json(`/clients/${id}/erasure/preview`, undefined, h.owner))
+    .externalCopies.filter(copy => copy.source === 'segment-downloads');
+  assert.deepEqual((await copies(client.id)).map(copy => copy.count), [3]);
+  assert.deepEqual((await copies(older.id)).map(copy => copy.count), [1]);
+  assert.deepEqual(await copies(excluded.id), []);
+  assert.match((await copies(client.id))[0].holder, /owner@example.test/);
 
   const other = await harness();
   t.after(() => other.close());
