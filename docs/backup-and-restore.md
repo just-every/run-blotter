@@ -33,7 +33,15 @@ rer dev --stop
 rer export --output exports/practice.rer
 ```
 
-Create a separate checkout at the archived source revision. Copy the archive into its `exports/` directory, then run these commands there:
+Create a separate checkout at the archived source revision. From the source checkout:
+```sh
+git worktree add --detach ../blotter-recovery <archived-commit>
+mkdir -p ../blotter-recovery/exports
+cp exports/practice.rer ../blotter-recovery/exports/
+cd ../blotter-recovery
+```
+
+In the recovery checkout:
 
 ```sh
 rer install

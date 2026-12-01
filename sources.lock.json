@@ -176,7 +176,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "2ad398a9c6950b8f66e18dd22e4cfe4fbdc598cb33a38e3eebdeaf3674a31f4f",
+      "sha256": "c0497c3084312ef81ce7983f0fa78b86ee9eef14d5864f8f923047393c7de45b",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -212,7 +212,7 @@
       "executable": false
     },
     "docs/upgrading-an-adapted-copy.md": {
-      "sha256": "7bd153c9bd53c616f2f99522480ce69f89bd7b3b0ed946e39f7ee40bdc4f1bff",
+      "sha256": "306c18cdf6219f8f83a1081fb56528b0bb4bf1413df515627c5efe6418eae93d",
       "executable": false
     },
     "edition.json": {
@@ -1908,7 +1908,7 @@
       "executable": false
     },
     "src/blotter/access-gate.ts": {
-      "sha256": "9c2db070475848f90105c8f59c983689b5897c500fe9b15efefae62e769cd4b7",
+      "sha256": "1cbe77df8c1f72ab3d09a1234f42bce3de1ac22096433260df7e0cebbb7f50a6",
       "executable": false
     },
     "src/blotter/access-sql.ts": {
