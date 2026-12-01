@@ -44,10 +44,9 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
     };
     const october = await jobFor('2034-10-01', taylor), november = await jobFor('2034-11-01', taylor), september = await jobFor('2034-09-01', jo);
     const path = `/client/entities/${client.id}`, requestPath = r => `${path}/requests/${r.id}/packet-uploads`;
-    const bytes = Buffer.from('Synthetic November statement');
+    const bytes = Buffer.from('Synthetic November statement\n'.repeat(11_000));
     const digest = createHash('sha256').update(bytes).digest('hex');
     const meta = { name: 'november.txt', mime: 'text/plain', size: bytes.length, sha256: digest, pageCount: 1 };
-    const chunk = { offset: 0, chunkId: 'chunk-0', contentBase64: bytes.toString('base64'), sha256: digest };
     const beginSession = async contact => {
       await h.json(`/clients/${client.id}/contacts/${contact.id}/portal-invite`, {}, h.owner);
       const invite = h.mails.findLast(m => m.to.includes(contact.email) && m.text.includes('/client?invite='));
@@ -87,8 +86,11 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
 
     const pending = await h.json(requestPath(november.request), meta, allowed);
     const packet = `${path}/packet-uploads/${pending.id}`;
-    await h.json(packet + '/chunks', chunk, allowed);
-    await h.json(packet, undefined, other, 404);
+    for (let offset = 0; offset < bytes.length; offset += pending.limits.chunkBytes) {
+      const chunk = bytes.subarray(offset, offset + pending.limits.chunkBytes);
+      await h.json(packet + '/chunks', { offset, chunkId: `chunk-${offset}`, contentBase64: chunk.toString('base64'), sha256: createHash('sha256').update(chunk).digest('hex') }, allowed);
+    }
+    assert.deepEqual(await h.json(packet, undefined, other, 404), await h.json(`${path}/packet-uploads/no-such-upload`, undefined, other, 404));
     await h.json(packet + '/complete', {}, other, 404);
     const { grants } = await h.json(`/clients/${client.id}/portal-access`, undefined, h.owner);
     const { accountId } = grants.find(g => g.contactId === taylor.id);

@@ -135,7 +135,7 @@ function DocumentRequests({ entity, path, setEntity }: { entity: Row; path: stri
   };
   return <section className="panel" aria-labelledby="document-requests">
     <h2 id="document-requests" ref={heading} tabIndex={-1}>{t('account.documentRequests')}</h2>
-    <p role="status" className={notice ? 'notice' : undefined} hidden={!notice}>{notice}</p>
+    <p role="status" className={notice ? 'notice' : 'sr-only'}>{notice}</p>
     {entity.documentRequests.length ? <ul className="list">{entity.documentRequests.map((request: Row) =>
       <DocumentRequest key={request.id} request={request} path={path} reload={() => received(request)} />)}</ul>
       : <p className="muted">{t('account.noDocumentRequests')}</p>}

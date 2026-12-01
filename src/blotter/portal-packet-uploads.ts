@@ -13,12 +13,12 @@ type Context = {
   request: { id: string; status: string };
 };
 
-async function context(db: D1Database, access: Access, requestId: string): Promise<Context> {
+async function context(db: D1Database, access: Access, requestId: string, notFound = 'Request not found'): Promise<Context> {
   if (typeof access !== 'string') {
     const scope = accountRequestScope(access.client, access.clientId);
     const r = await stmt(db, `SELECT r.id,r.status,r.job_id,c.id contact_id,c.revision,l.id link_id
       ${scope.sql} AND r.id=?`, ...scope.params, requestId).first<Data>();
-    insist(r, 'Request not found', 404);
+    insist(r, notFound, 404);
     return { request: { id: r.id, status: r.status }, job: { id: r.job_id }, contact: { id: r.contact_id, revision: r.revision }, link: { id: r.link_id } };
   }
   const c = await portalJob(db, access);
@@ -58,7 +58,7 @@ function event(db: D1Database, c: Context, action: string, fileId: string) {
 async function load(db: D1Database, access: Access, uploadId: string) {
   const u = await stmt(db, 'SELECT * FROM b_document_uploads WHERE id=?', text(uploadId, 'Upload', 100)).first<Data>();
   insist(u?.portal_link_id, 'Upload not found', 404);
-  const c = await context(db, access, u.request_id);
+  const c = await context(db, access, u.request_id, 'Upload not found');
   insist(u.portal_link_id === c.link.id && u.portal_contact_id === c.contact.id && u.portal_contact_revision === c.contact.revision, 'Upload not found', 404);
   insist(u.expires_at > now(), 'This upload expired. Start again with the original.', 410);
   if (u.state === 'completed') insist(await stmt(db, 'SELECT 1 FROM b_files WHERE id=? AND erased_at IS NULL', u.file_id).first(), 'Original no longer available', 404);

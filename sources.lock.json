@@ -2548,7 +2548,7 @@
       "executable": false
     },
     "src/blotter/portal-packet-uploads.ts": {
-      "sha256": "3783a971d1364b2c07b393ce296a73abb4ec07d174416c0f957b02e91f3a633b",
+      "sha256": "44d5cf264a03182acbe722b29543f8861463dbb2ad5d92711f988e9c7217cb61",
       "executable": false
     },
     "src/blotter/portal-session.ts": {
@@ -5420,7 +5420,7 @@
       "executable": false
     },
     "src/ui/client-account.tsx": {
-      "sha256": "f9875368b4517dd9cd45d71313f0057fabaf660e64d8077da31ab8bc622aac50",
+      "sha256": "860e93ffa954cf63a197c6bd6499374c07bcc4bead81474ff969a2c041b0af90",
       "executable": false
     },
     "src/ui/client-billing.tsx": {
@@ -6052,7 +6052,7 @@
       "executable": false
     },
     "tests/blotter/portal-accounts.test.mjs": {
-      "sha256": "6be534e16643a81012fe1346641b44acaa91b9fd77a15ec6c7debbcaa597fb19",
+      "sha256": "a96d7f38eb080214125e023b84e7ef9a33fefb6fd1874c0114212711b106024f",
       "executable": false
     },
     "tests/blotter/portal-billing-fixture.mjs": {
