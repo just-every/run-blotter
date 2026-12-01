@@ -330,12 +330,12 @@ test('ONBOARD-001 signed-scope review and principal launch: selected work once, 
     assert.equal(erasableRules.length,2);
     for(const rule of erasableRules) await h.json(`/rules/${rule.ruleId}/status`,{status:'paused'},h.owner);
     await h.json(`/clients/${erasable.id}/lifecycle`,{lifecycle:'archived',revision:(await h.json(`/clients/${erasable.id}/detail`,undefined,h.owner)).revision},h.owner);
+    const beforeErasure=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
+    assert.ok(beforeErasure.includes(privateNote));
     const deletion=await h.json(`/clients/${erasable.id}/erasure/preview`,undefined,h.owner);
     assert.deepEqual(deletion.blockers,[]);
     assert.ok(deletion.erase.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
     assert.ok(deletion.erase.some(step=>step.table==='b_recurrence_rules'&&step.count===2));
-    const beforeErasure=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
-    assert.ok(beforeErasure.includes(privateNote));
     const erasure=await h.json(`/clients/${erasable.id}/erasure`,{planHash:deletion.planHash,confirm:'synthetic-blotter-207',reason:'Synthetic onboarding erasure proof'},h.owner);
     assert.ok(erasure.steps.some(step=>step.table==='b_onboarding_plans'&&step.count===1));
     await h.json(`/clients/${erasable.id}/onboarding/plans/${erasePlan.id}`,undefined,h.owner,404);
