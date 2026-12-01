@@ -38,7 +38,7 @@ export function TaxPreparationPacket({ detail, run }: { detail: Row; run: Run })
     <p className="muted">Download source PDFs and a manifest to hand off to your tax software. Filing status stays as recorded.</p>
     {sourceError ? <p role="alert">{sourceError}</p>
       : !sources ? <p>Loading source PDFs…</p>
-      : !sources.length ? <p>Accept a document request with a PDF to start a packet.</p>
+      : !sources.length ? <p>Start with a current PDF from an accepted request. Resolve any pending or returned file reviews first.</p>
       : <fieldset className="stack" disabled={busy}>
         <legend>Select PDFs from accepted requests</legend>
         {sources.map(file => <label className="check" key={file.fileId}>

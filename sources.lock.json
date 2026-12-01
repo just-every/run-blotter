@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "29c473906aea906e3887f53142ce33cc66c695cb2db2acd8d26e3fec9bcd8511",
+      "sha256": "78e498000c7716af50ccb48357d6c2815cef385e60c73f16d1c7aaf69c5f44bf",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "cafe96152d769f71295f95e0c48c9aefd2b8a7f4d7f8a854b2a47c577a78f88e",
+      "sha256": "64e9c0ad0976f91d38e08781e8334c84d17643b22267e1c5e2d240251635a174",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "08b9cf7db6a3cb5e7614126c9e74b70ffb1c50b0479469bf7b767d9a78fe9042",
+      "sha256": "9a86036f03372b9aed0aa2c8c9c5ebf052ddc72fc09850ccd2d0c90fdc4b4381",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2740,7 +2740,7 @@
       "executable": false
     },
     "src/blotter/tax-preparation-packet.ts": {
-      "sha256": "dc212e8a7e57acae9ddfb6cb842a37dc7e6d92111e50f70f1e84251f3da9515d",
+      "sha256": "db4f97f23d9c7080d76c318ae6e4a17dc0053227728b64da697077fd4b81b2f5",
       "executable": false
     },
     "src/blotter/team.ts": {
@@ -5708,7 +5708,7 @@
       "executable": false
     },
     "src/ui/tax-preparation-packet.tsx": {
-      "sha256": "368320fcbca700616aee52def5a49986020d9001cf3e4006346e3d7c132cfbf9",
+      "sha256": "bb87eedbf42596db288902041d7261545775915f2f3e3bdbf0274b1815c46e6f",
       "executable": false
     },
     "src/ui/team.tsx": {
@@ -6172,7 +6172,7 @@
       "executable": false
     },
     "tests/blotter/tax-preparation-packet.test.mjs": {
-      "sha256": "3f6cc20e6126d1def6228f6e9e2048c9467c5c0efad0458e1a7988ced35632ff",
+      "sha256": "001fd8303d4ea0c2f75ad3560d2073d1334e4513dc66bd37c5178b61e87434c5",
       "executable": false
     },
     "tests/blotter/timers.test.mjs": {

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { accountingPacket } from './document-packet-fixture.mjs';
+import { enroll } from './erasure-fixture.mjs';
 import { harness } from './harness.mjs';
 
 const prepEmail = 'prep@example.test';
@@ -18,11 +19,13 @@ const manifestOf = contents => JSON.parse(Buffer.from(contents['manifest.json'])
 async function browserPacket(h, job, sourceName) {
   const browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}), args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
   try {
-    await h.stepUp(h.owner);
+    const { recovery } = await enroll(h, h.owner);
+    const cookie = await h.login('owner@example.test');
+    await h.json('/mfa/verify', { recoveryCode: recovery[0] }, cookie);
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 900 } });
-    await context.addCookies(h.owner.split('; ').map(cookie => {
-      const at = cookie.indexOf('=');
-      return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
+    await context.addCookies(cookie.split('; ').map(part => {
+      const at = part.indexOf('=');
+      return { name: part.slice(0, at), value: part.slice(at + 1), url: h.origin };
     }));
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
@@ -45,7 +48,12 @@ async function browserPacket(h, job, sourceName) {
     assert.equal(await approval.count(), 0);
     await source.check();
     await panel.getByRole('button', { name: 'Preview packet' }).click();
-    const [file] = await Promise.all([page.waitForEvent('download'), approval.click()]);
+    const confirmSecondFactor = async () => {
+      const prompt = await page.waitForEvent('dialog');
+      assert.equal(prompt.type(), 'prompt');
+      await prompt.accept(recovery[1]);
+    };
+    const [file] = await Promise.all([page.waitForEvent('download'), confirmSecondFactor(), approval.click()]);
     assert.match(file.suggestedFilename(), /^tax-preparation-2025-.*\.zip$/);
     return entries(await readFile(await file.path()));
   } finally { await browser.close(); }
@@ -96,6 +104,17 @@ test('INTEGRATE-002 manual tax packet downloads exactly the approved client-year
     await h.json(download(current), { preview: old.preview }, prep, 400);
     const stepUp = await h.json(download(current), approved(old), prep, 403);
     assert.equal(stepUp.mfa, 'step-up');
+    await h.stepUp(prep);
+    const reviewed = await preview([excluded.id]);
+    const reviewDoor = `/document-packets/${excluded.id}/review`;
+    const returned = await h.json(reviewDoor, { revision: null, status: 'returned', note: 'Confirm the dates on this statement' }, prep);
+    const candidates = await h.json(route(current), undefined, prep);
+    assert.ok(!candidates.sources.some(file => file.fileId === excluded.id), 'A returned PDF is ineligible even when its request is accepted');
+    await preview([excluded.id], prep, 404);
+    await h.json(download(current), approved(reviewed), prep, 409);
+    await h.json(reviewDoor, { revision: returned.revision, status: 'accepted' }, prep);
+    await h.json(download(current), approved(reviewed), prep, 409);
+
     const staging = await h.json(requestDoor(request, 'packet-uploads'), { name: 'statement.pdf', mime: 'application/pdf', size: corrected.length,
       sha256: sha256(corrected), pageCount: 1, source: 'Client', author: 'Practitioner', previousFileId: first.id }, prep);
     await h.json(`/packet-uploads/${staging.id}/chunks`, { chunkId: 'original', offset: 0, sha256: sha256(corrected), contentBase64: corrected.toString('base64') }, prep);

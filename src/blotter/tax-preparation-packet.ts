@@ -18,7 +18,7 @@ type ReturnContext = {
 export type TaxPacketSource = {
   fileId: string; name: string; size: number; sha256: string; packetId: string; version: number; requestLabel: string;
 };
-type ApprovedSource = TaxPacketSource & { acceptedAt: string; acceptedBy: string };
+type ApprovedSource = TaxPacketSource & { acceptedAt: string; acceptedBy: string; reviewRevision: string | null };
 type PreviewProof = { sessionId: string; jobId: string; fileIds: string[]; fingerprint: string; expiresAt: number };
 
 const returnSql = `SELECT b_jobs.id jobId,c.id clientId,c.name clientName,c.entity_type entityType,c.revision clientRevision,
@@ -39,12 +39,13 @@ async function returnContext(db: D1Database, actor: Actor, jobId: string) {
 
 const sourceSql = (actor: Actor) => `SELECT f.file_key fileId,f.name,f.size,f.sha256,
   COALESCE(p.packet_id,f.file_key) packetId,COALESCE(p.version,1) version,
-  r.label requestLabel,r.updated_at acceptedAt,r.updated_by acceptedBy
+  r.label requestLabel,r.updated_at acceptedAt,r.updated_by acceptedBy,p.revision reviewRevision
   FROM b_document_sources f JOIN b_files b ON b.id=f.file_key
   JOIN b_requests r ON r.id=b.request_id AND r.job_id=f.job_id
   LEFT JOIN b_document_packets p ON p.file_id=f.file_key
   WHERE f.job_id=? AND f.client_id=? AND f.kind='file' AND f.mime='application/pdf' AND f.content_base64 IS NOT NULL
-  AND r.status='accepted' AND NOT EXISTS(SELECT 1 FROM b_document_packets n WHERE n.previous_file_id=f.file_key)
+  AND r.status='accepted' AND COALESCE(p.review_status,'unreviewed') IN ('unreviewed','accepted')
+  AND NOT EXISTS(SELECT 1 FROM b_document_packets n WHERE n.previous_file_id=f.file_key)
   AND ${documentAuthority(actor, 'f.file_key')}`;
 
 export async function taxPacketSources(db: D1Database, actor: Actor, jobId: string) {
@@ -65,7 +66,7 @@ async function prepare(db: D1Database, actor: Actor, context: ReturnContext, fil
   const byId = new Map(matching.results.map(file => [file.fileId, file]));
   const files = fileIds.map(fileId => {
     const file = byId.get(fileId);
-    insist(file, stale ? STALE : 'Choose current PDFs from accepted requests on this job', stale ? 409 : 404);
+    insist(file, stale ? STALE : 'Choose eligible PDFs from accepted requests on this job', stale ? 409 : 404);
     return file;
   });
   insist(files.reduce((size, file) => size + file.size, 0) <= PACKET_LIMITS.maxBytes, 'Select up to 20 MiB of PDFs per tax packet', 413);
@@ -75,7 +76,8 @@ async function prepare(db: D1Database, actor: Actor, context: ReturnContext, fil
     files: files.map(({ fileId, name, size, sha256, packetId, version, requestLabel }, index) =>
       ({ fileId, name, size, sha256, packetId, version, requestLabel, path: archivePath(name, index) })),
   };
-  const fingerprint = await digest(JSON.stringify([manifest, context.clientRevision, context.ruleKey, actor.accessRevision, files.map(f => [f.acceptedAt, f.acceptedBy])]));
+  const reviews = files.map(file => [file.acceptedAt, file.acceptedBy, file.reviewRevision]);
+  const fingerprint = await digest(JSON.stringify([manifest, context.clientRevision, context.ruleKey, actor.accessRevision, reviews]));
   return { manifest, fingerprint, files };
 }
 
@@ -125,8 +127,8 @@ export async function downloadTaxPacket(db: D1Database, actor: Actor, jobId: str
     context.periodStart, context.periodEnd, context.ruleKey, context.form, context.jurisdiction,
     actor.sessionId, actor.id, at, new Date(at - 5 * 60_000).toISOString(), proof.expiresAt, at);
   const checks = files.map(file => guard(db, `EXISTS(SELECT 1 FROM (${sourceSql(actor)}) f WHERE f.fileId=?
-    AND f.version=? AND f.sha256=? AND f.acceptedAt=? AND f.acceptedBy=?)`,
-    jobId, context.clientId, file.fileId, file.version, file.sha256, file.acceptedAt, file.acceptedBy));
+    AND f.version=? AND f.sha256=? AND f.acceptedAt=? AND f.acceptedBy=? AND f.reviewRevision IS ?)`,
+    jobId, context.clientId, file.fileId, file.version, file.sha256, file.acceptedAt, file.acceptedBy, file.reviewRevision));
   await atomic(db, actor, [current, ...checks.map(([check]) => check),
     audit(db, actor, 'deadline.tax_packet_downloaded', jobId, JSON.stringify({ fileCount: files.length, manifestSha256 })),
     ...files.map(file => staffDownloadAudit(db, actor, file.fileId, file.sha256, 'tax-packet')),
