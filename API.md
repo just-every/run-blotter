@@ -278,6 +278,11 @@ agent grants and the full engagement-agent journey remain unimplemented.
 ENGAGE-001's KBA-dependent completion and remaining lifecycle, CRM conversion
 and onboarding execution remain held; READY-001 stays partial.
 
+## Portal question triage (MAIL-003, partial)
+
+- `GET /api/blotter/inbox/questions` returns the signed-in staff member's `ready` and `snoozed` portal questions, the server time `at`, and eligible handoff recipients for each question. The list includes questions on active clients' open or in-review jobs where the member has full job access. A question returns to `ready` when its snooze expires.
+- `POST /api/blotter/jobs/:id/portal/questions/:question/triage` accepts `{action:"handoff",owner,note}`, `{action:"snooze",until}` or `{action:"done"}`. The question owner or a practice lead with working access can act. A handoff requires a note of up to 1,000 characters and puts the question in the eligible colleague's ready queue. Enter a future `until` as a firm-local `YYYY-MM-DDTHH:mm` (skipped and repeated local times are refused) or as a UTC ISO timestamp with milliseconds. Job history records the actor and action. Done clears the question from the queue and unresolved history. Staff can still send a reply from the job.
+
 ## Bulk client messages and marketing consent (MSG-002, partial)
 
 Person-session doors; the principal and reviewers preview and schedule, and the principal approves marketing. A batch's class (engagement or marketing), template version, segment, recipients and exclusions are fixed at preview (ct 20 Oct 21:21Z). Product policy, not legal certification.

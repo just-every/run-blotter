@@ -74,6 +74,14 @@ Evidence: `tests/blotter/mail-consent.test.mjs` — Separate personal mail choic
 
 Gap: Native personal mail-consent evidence only; mailboxes are not connected and mail suggestions remain unavailable. Missing licensed Microsoft 365 shared-mailbox account and tenant grant; licensed tenant and Google console redirects and test users remain prerequisites. Real Gmail and Google Workspace and Microsoft 365 and Exchange scoped OAuth connections, shared and delegated mailbox access and sync health; receiving, replying, triage, work assignment, internal comments and attachment filing; MAIL-002 privacy and sharing and MAIL-003 controls; message identity, timestamps, authors, duplicate events and sends, ambiguous-match quarantine, revocation and actionable sync failure; actual source-linked mail time suggestions with individual approval and withdrawal enforcement; connected-mailbox offboarding preview, grant revocation and successor thread transfer; MSG-001 template preview, unresolved-field refusal, attachments and stored rendering; CRM-003 source-linked history and unresolved ownership; and complete native-record and provider-copy BASE-001 and ERASURE-002 classification, clocks, holds, preview, erasure, receipts and restore activation evidence remain omitted. No mailbox account hold or integration prerequisite is released.
 
+## MAIL-003 — Triage controls snooze and scheduled send
+
+Status: **partial**.
+
+Evidence: `tests/blotter/question-triage.test.mjs` — The staff Inbox moves an existing portal question to an eligible colleague with an internal note, returns it at the recorded snooze instant and marks it done. The public doors assert job access and revocation, attribution in client history, offboarding successor eligibility, archive restore, handoff-note erasure and refusal of stale restores.
+
+Gap: Connected mailbox queues, work conversion and linking, scheduled send, no-reply reminders, forwarding addresses, and counts across staff and mailboxes remain open.
+
 ## READY-001 — Maintain engagement evidence and readiness
 
 Status: **partial**.

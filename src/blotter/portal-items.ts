@@ -3,7 +3,8 @@ import { contactRequestSql } from './organizers-requests';
 // shows the engagement's milestones, next action, outstanding requests and
 // review/completion progress, the job's portal messages and the to-dos staff
 // set for the client. A client question is owned by the job's preparer when it
-// is asked and alerts them; answering it closes only that question. Staff may
+// is asked and alerts them. Staff can hand it off, snooze it or mark it done;
+// answering closes only that question. Staff may
 // compose a message from a template (MSG-001): previewed for the chosen contact,
 // refused while a placeholder is unresolved, and sent with that version's files,
 // which the client downloads from the link. Completing
@@ -115,8 +116,10 @@ async function staffJob(db: D1Database, actor: Actor, jobId: string) {
 const triagePeople = `SELECT m.email,m.name,m.role FROM b_members m WHERE m.active=1
   AND NOT EXISTS(SELECT 1 FROM b_access_members am WHERE am.email=m.email AND am.read_only=1)
   UNION SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active'`;
-const recipientAccess = `(person.role IN ('owner','reviewer') OR b_jobs.preparer_email=person.email)
+const recipientAccess = (preparer = 'b_jobs.preparer_email') => `(person.role IN ('owner','reviewer') OR ${preparer}=person.email)
   AND ${clientGrantSql('b_jobs.client_id', 'person.email', "person.role='owner'")}`;
+export const questionAssigneeSql = (preparer?: string) =>
+  `EXISTS(SELECT 1 FROM (${triagePeople}) person WHERE person.email=? AND ${recipientAccess(preparer)})`;
 const activeTriageJob = "b_jobs.status<>'signed_off' AND c.lifecycle='active' AND c.merged_into IS NULL";
 
 /** A question remains in its owner's queue while snoozed, but leaves the ready list until its due instant. */
@@ -126,7 +129,7 @@ export async function questionQueue(db: D1Database, actor: Actor) {
   const questions = await rows(db, `SELECT p.id,p.job_id,p.body,p.created_at,p.snoozed_until,p.handoff_note,
       c.name client_name,b_jobs.title,b_jobs.period_label,
       (SELECT json_group_array(json_object('email',person.email,'name',person.name) ORDER BY person.name,person.email)
-        FROM (${triagePeople}) person WHERE person.email<>p.owner_email AND ${recipientAccess}) recipients
+        FROM (${triagePeople}) person WHERE person.email<>p.owner_email AND ${recipientAccess()}) recipients
     FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id JOIN b_clients c ON c.id=b_jobs.client_id
     WHERE p.owner_email=? AND p.kind='question' AND p.status='open' AND p.triage_done_at IS NULL
       AND ${activeTriageJob} AND ${visibleJobSql} ORDER BY p.created_at,p.id`, actor.email, ...visibleJobParams(actor));
@@ -184,7 +187,7 @@ export async function changeQuestionTriage(db: D1Database, actor: Actor, jobId: 
   insist(q.status === 'open' && !q.triage_done_at, 'This question is closed', 409);
   insist(actor.email === q.owner_email || actor.role !== 'preparer', 'Only the owner or a practice lead can triage this question', 403);
   const at = now(), handoff = action.kind === 'handoff' ? action : null;
-  const recipient = `EXISTS(SELECT 1 FROM (${triagePeople}) person WHERE person.email=? AND ${recipientAccess})`;
+  const recipient = questionAssigneeSql();
   if (handoff) {
     insist(handoff.owner !== q.owner_email, 'This person already owns the question', 409);
     insist(await stmt(db, `SELECT 1 FROM b_jobs WHERE id=? AND ${recipient}`, jobId, handoff.owner).first(),

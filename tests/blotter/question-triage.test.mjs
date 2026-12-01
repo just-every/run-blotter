@@ -66,6 +66,20 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     await h.json(triage(question.id), { action: 'done' }, staff[preparer], 403);
     await prep.context.close();
 
+    // A scoped reviewer loses the question immediately when the client grant is withdrawn.
+    const grant = (email, clientIds) => h.json('/access/people', { email, clientIds, readOnly: false }, h.owner);
+    await grant(preparer, [client.id]);
+    await grant(reviewer, []);
+    assert.deepEqual((await queue(reviewer)).ready, []);
+    await h.json(triage(question.id), { action: 'done' }, staff[reviewer], 404);
+    await h.json(triage(other.id), { action: 'handoff', owner: reviewer, note }, staff[preparer], 409);
+    await grant(reviewer, [client.id]);
+    assert.deepEqual(ids((await queue(reviewer)).ready), [question.id]);
+    const offboarding = { email: reviewer, workSuccessor: outsider, reviewSuccessor: 'owner@example.test' };
+    const plan = await h.json('/team/offboard/preview', offboarding, h.owner);
+    assert.match(plan.problems.join(), /cannot take client questions/);
+    assert.deepEqual((await h.json('/team/offboard/preview', { ...offboarding, workSuccessor: preparer }, h.owner)).problems, []);
+
     const review = await inbox(staff[reviewer]);
     await review.card.getByText(note).waitFor();
     await review.card.getByRole('button', { name: 'Snooze', exact: true }).click();

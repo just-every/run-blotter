@@ -11,9 +11,13 @@ import {pendingSignatures,transferSignatures} from './signatures';
 // successor (MSG-002); a moved marketing batch needs the principal's fresh approval.
 import { atomic, audit, digest, email, guard, human, id, insist, need, now, rows, stmt, type Actor, type Data } from './model';
 import { eligible } from './jobs';
+import { questionAssigneeSql } from './portal-items';
 import { weekStart } from './timesheets';
 
 const OPEN_JOB = "b_jobs.status<>'signed_off'";
+const OWNED_QUESTIONS = `FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id JOIN b_clients c ON c.id=b_jobs.client_id
+  WHERE p.owner_email=? AND p.kind='question' AND p.status='open' AND p.triage_done_at IS NULL
+    AND ${OPEN_JOB} AND c.lifecycle='active' AND c.merged_into IS NULL`;
 
 /** Everything a member owns that would be orphaned by their departure. */
 async function owned(db: D1Database, leaver: string) {
@@ -65,6 +69,9 @@ async function plan(db: D1Database, actor: Actor, body: Data) {
   // Only the principal and reviewers send bulk-message batches, so unsent batches go to the review successor.
   const reviews = [...o.jobs, ...o.rules].some(x => x.reviewer_email === leaver || x.manager_email === leaver || x.partner_email === leaver) || o.proposals.length > 0 || o.batches.length > 0 || o.clients.some(c => c.partner_email === leaver);
   if (reviews && !await eligible(db, review, ['reviewer'])) problems.push(`${review} is not an active reviewer or the principal`);
+  const inaccessible = await rows(db, `SELECT DISTINCT b_jobs.title ${OWNED_QUESTIONS}
+    AND NOT ${questionAssigneeSql('COALESCE(NULLIF(b_jobs.preparer_email,?),?)')} ORDER BY b_jobs.title`, leaver, work, leaver, work);
+  for (const j of inaccessible) problems.push(`${work} cannot take client questions on ${j.title}`);
   for (const line of [...jobs, ...rules]) for (const reason of line.reasons) problems.push(`${line.client} ${line.title ?? line.template}: ${reason}`);
   const result = { email: leaver, name: member.name, active: !!member.active, workSuccessor: work, reviewSuccessor: review, ...o, jobs, rules, problems };
   return { ...result, fingerprint: await digest(JSON.stringify(result)) };
@@ -106,7 +113,10 @@ export async function commitOffboarding(db: D1Database, actor: Actor, body: Data
     const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_recurrence_rules WHERE id=? AND revision=?)', r.id, r.revision);
     statements.push(check, stmt(db, 'UPDATE b_recurrence_rules SET preparer_email=?,reviewer_email=?,manager_email=?,revision=? WHERE id=?', r.to.preparer, r.to.reviewer, r.to.manager, id(), r.id), release);
   }
+  const [questionsAccessible, releaseQuestions] = guard(db, `NOT EXISTS(SELECT 1 ${OWNED_QUESTIONS}
+    AND NOT ${questionAssigneeSql()})`, leaver, p.workSuccessor);
   statements.push(
+    questionsAccessible, releaseQuestions,
     stmt(db, `UPDATE b_job_steps SET assignee_email=? WHERE assignee_email=? AND done_at IS NULL AND job_id IN (SELECT id FROM b_jobs WHERE ${OPEN_JOB})`, p.workSuccessor, leaver),
     stmt(db, "UPDATE b_notices SET assignee_email=? WHERE assignee_email=? AND status='open'", p.workSuccessor, leaver),
     stmt(db, "UPDATE b_threads SET owner_email=? WHERE owner_email=? AND status='open'", p.workSuccessor, leaver),
