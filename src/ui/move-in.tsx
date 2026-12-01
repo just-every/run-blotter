@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImportContacts, ImportEntityDecision, ImportMapping, type ImportColumns, type ImportDecisions } from './import-mapping';
 import { Blotter, api, taxId, Empty, type Row, type Run } from './common';
+import { KarbonWorkImport } from './karbon-work-import';
 
 export function MoveIn({ run, tick }: { run: Run; tick: number }) {
   const [csv, setCsv] = useState(''), [filename, setFilename] = useState('clients.csv'), [preview, setPreview] = useState<Row>();
@@ -34,6 +35,7 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
     if (revision.current === current) { setPreview(result); setReview(result); }
   }, 'Dry run complete; nothing was changed');
   return <div className="grid">
+    <KarbonWorkImport run={run} />
     <Blotter className="wide"><section className="panel">
       <h2>Client list CSV</h2>
       <p className="muted">Bring your client and contact list across from a spreadsheet or your previous practice tool. Map its columns, review entity matches and contact permissions, then commit the exact preview. See IMPORTING.md.</p>

@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## MIGRATE-001 — Karbon migration
+
+Status: **partial**.
+
+Evidence: `src/ui/karbon-work-import.tsx`; `src/blotter/imports/karbon-work.ts`; `tests/blotter/karbon-work.test.mjs` (MIGRATE-001 / BASE-001 Worker journey)
+
+Gap: The one-off work CSV slice previews and reconciles active jobs, preserves work keys and guards replay. Broader API extraction, original artifacts, history and payments, schedule creation, and reconciled cutover with rollback remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

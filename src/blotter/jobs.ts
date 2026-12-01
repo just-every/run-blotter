@@ -41,6 +41,16 @@ export async function eligible(db: D1Database, address: string, roles: string[])
   return !!await stmt(db, `SELECT 1 FROM b_members WHERE email=? AND active=1 AND role IN (SELECT value FROM json_each(?))
     UNION ALL SELECT 1 FROM oa_operators WHERE email=? AND role='owner' AND status='active'`, address, JSON.stringify(roles), address).first();
 }
+
+/** Insert the job itself. Its caller chooses whether native template content is instantiated. */
+export function insertJob(db: D1Database, actor: Actor, template: Data, values: Data) {
+  return stmt(db, `INSERT INTO b_jobs(id,client_id,template_id,title,period_start,period_label,due_date,due_note,preparer_email,reviewer_email,manager_email,status,fee_cents,rolled_from,revision,created_by,created_channel,created_at,work_type_id,open_stage,partner_email,currency,sub_status_id,budget_minutes)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?,?,?,?)`,
+    values.id, values.clientId, template.id, values.title ?? template.name, values.periodStart, periodLabel(values.periodStart, template.recurrence),
+    values.dueDate, values.dueNote, values.preparer, values.reviewer, values.manager ?? null, values.feeCents ?? template.fee_cents, values.rolledFrom ?? null,
+    id(), actor.email, actor.channel, now(), values.workTypeId ?? 'wt-' + template.id, values.stage ?? 'planned', values.partner ?? null, template.currency,
+    values.subStatusId ?? null, values.budgetMinutes ?? null);
+}
 async function assignee(db: D1Database, address: unknown, label: string, roles: string[]) {
   const value = text(address, label, 254).toLowerCase();
   insist(await eligible(db, value, roles), `${label} must be an active practice member who can do that work`);
@@ -53,10 +63,7 @@ export async function createStatements(db: D1Database, actor: Actor, sourceTempl
   const [active, activeDone] = guard(db, "EXISTS(SELECT 1 FROM b_clients WHERE id=? AND lifecycle='active' AND merged_into IS NULL)", values.clientId);
   const statements = [active, activeDone,
     // A job carries the work type chosen for it, else its template's own (WORK-007), and starts Planned.
-    stmt(db, `INSERT INTO b_jobs(id,client_id,template_id,title,period_start,period_label,due_date,due_note,preparer_email,reviewer_email,manager_email,status,fee_cents,rolled_from,revision,created_by,created_channel,created_at,work_type_id,open_stage,partner_email,currency)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?,?,?,'planned',?,?)`,
-      jobId, values.clientId, template.id, template.name, values.periodStart, periodLabel(values.periodStart, template.recurrence),
-      values.dueDate, values.dueNote, values.preparer, values.reviewer, values.manager ?? null, template.fee_cents, values.rolledFrom ?? null, id(), actor.email, actor.channel, now(), values.workTypeId ?? 'wt-' + template.id, values.partner ?? null, template.currency),
+    insertJob(db, actor, template, values),
     stmt(db, `UPDATE b_jobs SET starter_content=(SELECT CASE WHEN starter_content IS NULL THEN NULL ELSE
       json_set(starter_content,'$.messages',json((SELECT json_group_array(json_object(
         'key',json_extract(r.value,'$.key'),'id',m.id,'version',m.version,'name',m.name,'subject',v.subject,'body',v.body))
@@ -143,7 +150,7 @@ export async function rollForward(env: Bindings, actor: Actor, jobId: string, bo
 
 export async function jobDetail(db: D1Database, actor: Actor, jobId: string) {
   const j = await readableJob(db, actor, jobId);
-  const [client, steps, requests, files, reminders, time, links, deliverables, money, answers] = await Promise.all([
+  const [client, steps, requests, files, reminders, time, links, deliverables, money, answers, karbonSourceId] = await Promise.all([
     stmt(db, 'SELECT * FROM b_clients WHERE id=?', j.client_id).first<Data>(),
     flowSteps(db, j),
     rows(db, 'SELECT * FROM b_requests WHERE job_id=? ORDER BY ordinal', j.id),
@@ -154,12 +161,14 @@ export async function jobDetail(db: D1Database, actor: Actor, jobId: string) {
     deliverablesFor(db, j.id),
     jobExpenses(db, j),
     jobAnswers(db, j.id),
+    actor.channel === 'person' && actor.role === 'owner' && !actor.integration
+      ? stmt(db, 'SELECT source_id FROM b_karbon_work_sources WHERE job_id=?', j.id).first<string>('source_id') : null,
   ]);
   if (client?.ssn_last4) client.ssn_last4 = '•••••' + client.ssn_last4;
   const next = await stmt(db, 'SELECT id FROM b_jobs WHERE rolled_from=?', j.id).first<Data>();
   // Full readers see the client link's progress, messages and to-dos (PORTAL-003); a named-task reader does not.
   const portal = j.access === 'full' ? await staffPortal(db, j) : null;
-  return { warnings: await creditHoldWarnings(db, actor, j.client_id), deadline: await deadlineFor(db, j.id), contacts: await clientContacts(db,actor,j.client_id), job: j, starter: j.starter_content ? JSON.parse(j.starter_content) : null, portal, statusHistory: await statusHistory(db, actor, j.id), client, budget: await budget(db, j), timer: await myTimer(db, actor) ?? null, steps, requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id) })), reminders, time, links, deliverables, ...money, answers, nextJobId: next?.id ?? null };
+  return { warnings: await creditHoldWarnings(db, actor, j.client_id), deadline: await deadlineFor(db, j.id), contacts: await clientContacts(db,actor,j.client_id), job: j, ...(karbonSourceId ? { karbonSourceId } : {}), starter: j.starter_content ? JSON.parse(j.starter_content) : null, portal, statusHistory: await statusHistory(db, actor, j.id), client, budget: await budget(db, j), timer: await myTimer(db, actor) ?? null, steps, requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id) })), reminders, time, links, deliverables, ...money, answers, nextJobId: next?.id ?? null };
 }
 
 const openJob = (j: Data, revision: unknown) => {

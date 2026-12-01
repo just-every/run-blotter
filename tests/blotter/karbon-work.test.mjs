@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { harness } from './harness.mjs';
+
+test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, preserving native roles, provenance and replay across restore and erasure', async () => {
+  const h = await harness();
+  let restored;
+  try {
+    for (const [email, name, role] of [
+      ['prep@example.test', 'Blair Preparer', 'preparer'],
+      ['reviewer@example.test', 'Rory Reviewer', 'reviewer'],
+    ]) {
+      await h.json('/team', { email, name, role }, h.owner);
+      await h.json('/team/invite', { email }, h.owner);
+    }
+    const preparer = await h.login('prep@example.test');
+    const reviewer = await h.login('reviewer@example.test');
+    const client = await h.json('/clients', { name: 'Cedar Lane LLC' }, h.owner);
+    const template = await h.json('/templates', { name: 'Individual return', recurrence: 'annual', steps: 'Prepare', requests: 'Collect W-2', feeCents: 10000 }, h.owner);
+    const type = await h.json('/work-types', { name: '1040', templateId: template.id, roles: ['partner'] }, h.owner);
+    const sub = await h.json('/sub-statuses', { name: 'On client documents', stage: 'waiting', workTypeIds: [type.id] }, h.owner);
+    const rule = { name: 'Existing due rule', clientIds: [client.id], trigger: { kind: 'due', at: '2027-01-01T00:00:00Z' }, action: { kind: 'request', label: 'Automatic request' }, budget: 2 };
+    const rulePreview = await h.json('/automation/preview', rule, h.owner);
+    const saved = await h.json('/automation', { ...rule, fingerprint: rulePreview.fingerprint }, h.owner);
+    await h.json(`/automation/${saved.id}/activate`, {}, h.owner);
+
+    const csv = [
+      'Work Item Key,Work Title,Client Name,Work Type,Status,Sub-status,Assignee,Reviewer,Partner,Start Date,Due Date,Planned Week',
+      'karbon-test-work-A,"Tax, 2027",Cedar Lane LLC,1040,Waiting,On client documents,Blair Preparer,reviewer@example.test,owner@example.test,1/1/2027,4/15/2028,',
+      'karbon-test-work-B,Tax 2028,Cedar Lane LLC,1040,Needs specialist,,Blair Preparer,reviewer@example.test,owner@example.test,2028-01-01,2029-04-15,',
+    ].join('\r\n');
+    const input = { csv };
+    const preview = () => h.json('/import/karbon-preview', input, h.owner);
+    const commit = (fingerprint, cookie = h.owner, expected = 200) => h.json('/import/karbon-commit', { ...input, fingerprint }, cookie, expected);
+    const state = () => h.json('/state', undefined, h.owner);
+    const history = () => h.json(`/clients/${client.id}/history?kind=assignments`, undefined, h.owner);
+    const before = await state(), historyBefore = await history(), mailBefore = h.mails.length;
+    const reviewed = await preview();
+    assert.deepEqual(reviewed.counts, { input: 2, ready: 1, imported: 0, alreadyImported: 0, held: 1 });
+    assert.deepEqual(reviewed.ignoredColumns, ['Planned Week']);
+    assert.deepEqual(reviewed.rows[0].mapping, {
+      client: 'Cedar Lane LLC', workType: '1040', template: 'Individual return', stage: 'waiting', stageLabel: 'Waiting',
+      subStatus: 'On client documents', preparer: 'prep@example.test', reviewer: 'reviewer@example.test', manager: null,
+      partner: 'owner@example.test', periodStart: '2027-01-01', dueDate: '2028-04-15',
+    });
+    assert.match(reviewed.rows[1].reasons.join(' '), /Unknown status.*Needs specialist/);
+    assert.deepEqual((await state()).jobs, before.jobs);
+    assert.deepEqual(await history(), historyBefore);
+    assert.equal(h.mails.length, mailBefore);
+    await h.json('/import/karbon-preview', input, reviewer, 403);
+    await h.json('/import/karbon-preview', input, '', 401);
+    await commit(reviewed.fingerprint, preparer, 403);
+    await commit('stale', h.owner, 409);
+    await h.json('/import/karbon-commit', { csv: csv.replace('Tax 2028', 'Changed after preview'), fingerprint: reviewed.fingerprint }, h.owner, 409);
+    assert.deepEqual((await state()).jobs, before.jobs);
+
+    const commits = await Promise.all([commit(reviewed.fingerprint), commit(reviewed.fingerprint)]);
+    const result = commits.find(entry => entry.counts.imported === 1);
+    const replay = commits.find(entry => entry.counts.alreadyImported === 1);
+    assert.deepEqual(result.counts, { input: 2, ready: 0, imported: 1, alreadyImported: 0, held: 1 });
+    assert.deepEqual(replay.counts, { input: 2, ready: 0, imported: 0, alreadyImported: 1, held: 1 });
+    assert.deepEqual(result.rows[1].reasons, reviewed.rows[1].reasons);
+    const jobId = result.rows[0].jobId;
+    assert.equal(replay.rows[0].jobId, jobId);
+    assert.equal((await preview()).rows[0].jobId, jobId);
+    assert.equal((await state()).jobs.length, before.jobs.length + 1);
+
+    const detail = await h.json(`/jobs/${jobId}`, undefined, h.owner);
+    assert.equal(detail.karbonSourceId, 'karbon-test-work-A');
+    assert.equal((await h.json(`/jobs/${jobId}`, undefined, preparer)).karbonSourceId, undefined);
+    assert.equal(detail.job.title, 'Tax, 2027');
+    assert.equal(detail.job.work_type_id, type.id);
+    assert.equal(detail.job.open_stage, 'waiting');
+    assert.equal(detail.job.sub_status_id, sub.id);
+    assert.equal(detail.job.partner_email, 'owner@example.test');
+    assert.equal(detail.job.fee_cents, 0);
+    assert.deepEqual(detail.requests, []);
+    assert.deepEqual(detail.statusHistory.map(event => [event.to_stage, event.to_sub_status_id, event.by]), [['waiting', sub.id, 'owner@example.test']]);
+    assert.deepEqual((await history()).history.filter(e => e.action === 'job.karbon_imported').map(e => [e.object_id, e.actor]), [[jobId, 'owner@example.test']]);
+    assert.equal(h.mails.length, mailBefore);
+    await h.scheduled('2027-01-02T12:00:00Z');
+    assert.equal((await h.json('/automation', undefined, h.owner)).attempts.some(a => a.job_id === jobId), false);
+
+    const archived = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    restored = await harness();
+    await restored.json('/restore', { archive: archived, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.equal((await restored.json(`/jobs/${jobId}`, undefined, restored.owner)).karbonSourceId, 'karbon-test-work-A');
+    assert.equal((await restored.json('/import/karbon-commit', { ...input, fingerprint: reviewed.fingerprint }, restored.owner)).rows[0].jobId, jobId);
+
+    const submitted = await h.json(`/jobs/${jobId}/submit`, { revision: detail.job.revision }, preparer);
+    const reviewedJob = await h.json(`/jobs/${jobId}/review`, { revision: submitted.job.revision, decision: 'signoff', note: 'Review complete' }, reviewer);
+    await h.json(`/jobs/${jobId}/review`, { revision: reviewedJob.job.revision, decision: 'signoff', note: 'Partner approved' }, h.owner);
+    const clientDetail = await h.json(`/clients/${client.id}/detail`, undefined, h.owner);
+    await h.json(`/clients/${client.id}/lifecycle`, { lifecycle: 'archived', revision: clientDetail.revision }, h.owner);
+    const erasure = await h.json(`/clients/${client.id}/erasure/preview`, undefined, h.owner);
+    assert.deepEqual(erasure.blockers, []);
+    assert.ok(erasure.erase.some(step => step.table === 'b_karbon_work_sources' && step.count === 1));
+    await h.json(`/clients/${client.id}/erasure`, { planHash: erasure.planHash, confirm: client.name, reason: 'Approved deletion' }, h.owner);
+    const erased = await preview();
+    assert.equal(erased.counts.held, 2);
+    assert.match(erased.rows[0].reasons.join(' '), /earlier import.*erased/);
+    assert.equal(erased.rows[0].jobId, null);
+    const after = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    assert.ok(!after.includes('karbon-test-work-A'));
+    const stale = await harness();
+    try { await stale.json('/restore', { archive: archived, journal: after, confirm: 'RESTORE' }, stale.owner, 409); }
+    finally { await stale.close(); }
+  } finally {
+    await restored?.close();
+    await h.close();
+  }
+});

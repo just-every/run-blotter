@@ -10,6 +10,7 @@ import { importColumns, MAPPED_VERSION } from './imports/mapped-source';
 import { prepareMapped } from './imports/mapped-matching';
 import { MARKETING_ATTESTATION } from './imports/marketing';
 import { mappedTargets } from './imports/mapped-target';
+import { karbonWorkImport } from './imports/karbon-work';
 
 function authority(actor: Actor) {
   need(actor, 'owner'); human(actor);
@@ -42,6 +43,7 @@ export async function importAction(db: D1Database, actor: Actor, op: string, bod
 async function action(db: D1Database, actor: Actor, op: string, body: Data) {
   authority(actor);
   insist(body && typeof body === 'object' && !Array.isArray(body), 'Supply an import JSON object');
+  if (op === 'karbon-preview' || op === 'karbon-commit') return karbonWorkImport(db, actor, op === 'karbon-preview' ? 'preview' : 'commit', body);
   if (op === 'columns') return importColumns(body.csv, await fieldDefs(db));
   if (op === 'preview' || op === 'commit') {
     const mapped = body.mapping !== undefined, ctx = context(db,actor,mapped ? MAPPED_VERSION : MAPPING_VERSION);

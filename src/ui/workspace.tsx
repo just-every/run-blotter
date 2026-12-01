@@ -29,7 +29,7 @@ function eyebrow(tab: Tab, state: Row) {
     'Clients & templates': [`${state.clients.length} ${state.clients.length === 1 ? 'client' : 'clients'}`, `${state.templates.length} ${state.templates.length === 1 ? 'template' : 'templates'}`],
     'Time & billing': ['time, expenses and exports'],
     'Preparations': [`${pending} waiting for you`],
-    'Move in': ['bring your client list'],
+    'Move in': ['client lists and Karbon work'],
     'Team & safety': [state.actor.role === 'owner' ? 'people, rates, keys and archive' : 'your rate and sign-in'],
   };
   return [tab, ...parts[tab], day(new Date().toISOString())].join(' · ');
