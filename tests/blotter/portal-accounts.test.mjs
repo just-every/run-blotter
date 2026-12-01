@@ -32,6 +32,7 @@ function code(secret, currentStep = false) {
 
 test('PORTAL-003 signed-in document requests follow upload, staff return and contact authority', async () => {
   const h = await harness();
+  let restored;
   try {
     const client = await h.json('/clients', { name: 'Maple Studio', contacts: [person('Taylor', 'taylor@example.test'), person('Jo', 'jo@example.test')] }, h.owner);
     const [taylor, jo] = ['taylor@example.test', 'jo@example.test'].map(email => client.contacts.find(c => c.email === email));
@@ -79,12 +80,14 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
     await h.json(requestPath(foreignJob.request), meta, allowed, 404);
 
     const note = 'Please send the full November statement.';
+    let fileId;
     await portalDocumentsJourney(h, { allowed, other, november, october, september, bytes, name: meta.name, note, returnRequest: async () => {
       assert.deepEqual(await list(allowed), [[october.request.id, october.job.id]], 'The upload clears only the selected request');
       const [received] = (await h.json('/jobs/' + november.job.id, undefined, h.owner)).requests;
       assert.deepEqual([received.id, received.status, received.files.map(f => [f.name, f.uploaded_by])],
         [november.request.id, 'received', [[meta.name, 'portal contact ' + taylor.id]]]);
-      assert.deepEqual(Buffer.from(await (await h.request('/api/blotter/files/' + received.files[0].id, undefined, h.owner)).arrayBuffer()), bytes);
+      fileId = received.files[0].id;
+      assert.deepEqual(Buffer.from(await (await h.request('/api/blotter/files/' + fileId, undefined, h.owner)).arrayBuffer()), bytes);
       await h.json(`/requests/${november.request.id}/decide`, { decision: 'return', note }, h.owner);
     } });
     assert.deepEqual(await list(allowed), [[november.request.id, november.job.id], [october.request.id, october.job.id]]);
@@ -121,7 +124,25 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
     assert.deepEqual(await list(other), [[september.request.id, september.job.id]]);
     const [returned] = (await h.json('/jobs/' + november.job.id, undefined, h.owner)).requests;
     assert.deepEqual([returned.status, returned.files.length], ['requested', 1], 'Denied uploads leave the returned request outstanding');
-  } finally { await h.close(); }
+
+    const backup = async installation => (await installation.request('/api/blotter/backup', undefined, installation.owner)).text();
+    const archiveRows = archive => archive.trim().split('\n').map(JSON.parse)
+      .filter(record => record.kind === 'part').flatMap(record => record.items).filter(item => item.kind === 'row');
+    const evidence = records => records.filter(({ table, row }) =>
+      (table === 'b_files' && row.id === fileId) ||
+      (['b_document_packets', 'b_document_chunks'].includes(table) && row.file_id === fileId) ||
+      (table === 'b_audit' && row.object_id === fileId))
+      .map(({ table, row }) => ({ table, row }));
+    const archive = await backup(h);
+    const originals = archiveRows(archive), savedEvidence = evidence(originals);
+    assert.equal(originals.some(({ table }) => ['b_document_uploads', 'b_document_upload_chunks', 'b_portal_sessions', 'b_portal_links'].includes(table)), false);
+    assert.deepEqual(savedEvidence.filter(({ row }) => row.action === 'file.uploaded').map(({ row }) => row.actor), ['portal contact ' + taylor.id]);
+    restored = await harness();
+    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge }, restored.owner);
+    assert.deepEqual(evidence(archiveRows(await backup(restored))), savedEvidence, 'The restore preserves the original, every chunk, its metadata and audit rows');
+    assert.deepEqual(Buffer.from(await (await restored.request('/api/blotter/files/' + fileId, undefined, restored.owner)).arrayBuffer()), bytes);
+    await restored.json(path, undefined, allowed, 401);
+  } finally { await restored?.close(); await h.close(); }
 });
 
 test('PORTAL-002 / BASE-001 / ERASURE-002: invited contacts sign in with a second factor to only their entities, recover a lost factor, lose a revoked entity mid-session, and archives carry accounts without factors or sessions', async () => {

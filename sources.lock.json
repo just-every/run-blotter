@@ -228,7 +228,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "d9bfd84daa05f2542b1f286796895423abd1554d4b494a278719c91d5f5fa730",
+      "sha256": "4b1c863a4462a05d165f3adbf32821c519e2280b24f986dbefa428e698be654b",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -693,6 +693,10 @@
     },
     "migrations/core/0123_calendar_consent.sql": {
       "sha256": "96d9742edc502e403766a6c18a3dd441638fbf2384899930d79cd9fe979a8734",
+      "executable": false
+    },
+    "migrations/core/0124_portal_account_uploads.sql": {
+      "sha256": "d42c194bd3c5997a4ac9cf88674db69aab35efa3913f4ca32da42d626f816661",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -6052,7 +6056,7 @@
       "executable": false
     },
     "tests/blotter/portal-accounts.test.mjs": {
-      "sha256": "b744be3ef29b167575e91492f772a4d2fb336050befdf735e9f694107f0f3867",
+      "sha256": "b5c093fd59b0f864d32419c555c097d6ce0bbdffdc0ae900c01fbed6be19b185",
       "executable": false
     },
     "tests/blotter/portal-billing-fixture.mjs": {
