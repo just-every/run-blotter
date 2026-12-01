@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "020d88a12b3fcc27ca6c1d4b7b0c33df9032d094adb5ce2cd998ececfaf56f4f",
+      "sha256": "f0283221ce62d75e4e98121202abfb3281804c99551a7583777383ef16c1924f",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "d202e9657798e1c2b4778cac08b24af8182c903828b01b24b38d8523dfa3ec94",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "47cbeb770d13b31691c535bcd831f26609f708353978a9fb0287cdecb1e068b9",
+      "sha256": "b1c090ffc7bd196852467a2ce72e888c9d1ea4cc084933540b8a85ba4aded2fd",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2172,11 +2172,11 @@
       "executable": false
     },
     "src/blotter/engagement-proposal-pdf.ts": {
-      "sha256": "91f002581a35926e641cae0ca1a8ee36c3dcc2567795f1c041113390a8a83080",
+      "sha256": "e4423d215cc9ad68a5ecaec33091d67eaab902a31599a876e83ee3a1afe5a765",
       "executable": false
     },
     "src/blotter/engagement-proposals.ts": {
-      "sha256": "426c0681dabbbe7ff76d9237cde1c58e6fda00d411a1900bd15ad7970acf3fc5",
+      "sha256": "e208357cf605d224dfeed21a07b685ddcc5d632085de2494abd1b3f3d7f35e92",
       "executable": false
     },
     "src/blotter/engagements.ts": {
@@ -2384,7 +2384,7 @@
       "executable": false
     },
     "src/blotter/invoices-sources.ts": {
-      "sha256": "e25eadd2c313e8e6d7c6061afe1c066d4fedc4e218c4b93ff40c79e985d61ec2",
+      "sha256": "186f6a40052fab41f85f95b46fa617a8db4f4963a48c6df0687185d49fef8d91",
       "executable": false
     },
     "src/blotter/invoices-writeoffs.ts": {
@@ -2676,7 +2676,7 @@
       "executable": false
     },
     "src/blotter/signatures-portal.ts": {
-      "sha256": "f220b720946db12f91611ee67879bf602ab26f072583abbff95d91b0e4117d9f",
+      "sha256": "19d601e41ad255e798fd2ad7d5fc713b6d17ed89e090e9669c2ce251ee6d774a",
       "executable": false
     },
     "src/blotter/signatures-retention.ts": {
@@ -5484,7 +5484,7 @@
       "executable": false
     },
     "src/ui/engagement-proposals.tsx": {
-      "sha256": "f97e9f72a7cba9ddf3446889b3baa41dbfa4fa4cf11d5a0c1da3c5cd9dac03c1",
+      "sha256": "de59a1a419179633367af1cdec31a8c8a8d0c277ae3e96a598b9e27ade0c7bff",
       "executable": false
     },
     "src/ui/enterprise.tsx": {
@@ -5864,11 +5864,11 @@
       "executable": false
     },
     "tests/blotter/engagement-proposals-ui.mjs": {
-      "sha256": "8888f0929ba60361a2951624c8060ec334a55e5aa36cc8218fe9356a3c16fe58",
+      "sha256": "6f16f15ff338b8703a6606cea3bd3c96c432ed5f98000a32084d46cde6158007",
       "executable": false
     },
     "tests/blotter/engagement-proposals.test.mjs": {
-      "sha256": "7d2579d6df9d44bb33a5e49b99e7a4c90153a90ff92d20a07e6666d2223f3010",
+      "sha256": "13f40db7930301b49fb37dad00a1f9be32bf09229c259c04b397934fc836df8f",
       "executable": false
     },
     "tests/blotter/enterprise-live.mjs": {

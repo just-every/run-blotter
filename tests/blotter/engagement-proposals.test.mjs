@@ -4,7 +4,7 @@ import {createHash,createHmac} from 'node:crypto';
 import {harness} from './harness.mjs';
 import {pdfText} from './pdf-text.mjs';
 import {stripeEdge} from './stripe-edge.mjs';
-import {engagementJourney} from './engagement-proposals-ui.mjs';
+import {engagementJourney,sendScopeAmendmentFromClientPage} from './engagement-proposals-ui.mjs';
 const address=n=>'synthetic-blotter-'+n+String.fromCharCode(64)+'example.test';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const token=i=>new URL(i.portalUrl).pathname.split('/').at(-1);
@@ -21,9 +21,12 @@ async function fixture(h){
  const terms={title:'Annual services agreement',scope:'Prepare the corporate return.\r\n\r\nProvide monthly bookkeeping reports.\nForm 8879 is signed separately.',exclusions:'No audit or legal advice. Form 2848 services are excluded.',currency:'USD',feeCents:125000,retainerTerms:'USD 25000 cents held as a deposit only after separate invoice approval.',renewalRules:'No automatic renewal. Both contacts review a new version.',amendmentRules:'An unfinished version is superseded only by explicit practitioner amendment.',contactIds:client.contacts.slice(0,2).map(c=>c.id)};
  return {client,template,job,prep,outside,staff,terms,principal:state.actor.email};
 }
-async function seedIndependentApprovals(h,f){
+async function enableNativeInvoicing(h){
  await h.json('/firm/settings',{name:'Cedar Practice',ein:'123456789',entity:'LLC',address:'10 Main Street',city:'Boston',state:'MA',zip:'02108',fiscalYearEnd:'12-31',services:['Bookkeeping'],currency:'USD',timeZone:'UTC',notificationStart:'00:00',notificationEnd:'00:00',calendars:[]},h.owner);
  await h.json('/invoices/authority',{authority:'blotter',reason:'Principal selected invoice authority'},h.owner);
+}
+async function seedIndependentApprovals(h,f){
+ await enableNativeInvoicing(h);
  const contactId=f.client.contacts[0].id,source=await h.json('/invoice-entitlements',{jobId:f.job.id,kind:'fixed',reference:'synthetic-blotter-existing-fee',description:'Previously approved separate fee',amountCents:10000,authorization:'Separate signed scope'},h.owner);
  const input={title:'Previously approved invoice',issueDate:'2026-10-01',jobId:f.job.id,sourceKeys:[source.sourceKey],contactId,dueDate:'2027-04-15',terms:'Separate billing approval',taxCents:0,taxTreatment:'No sales tax under supplied treatment',taxAuthorization:'Principal reviewed client instruction'};
  const preview=await h.json('/invoices/preview',input,h.owner),draft=await h.json('/invoices',{...input,previewHash:preview.previewHash},h.owner);
@@ -116,6 +119,80 @@ test('Ordinary proposals freeze terms, supersede partial signatures atomically, 
   await h.json('/team',{email:f.staff,name:'Pat Harper',role:'preparer',active:false},h.owner);await h.json(`/engagement-proposals/${done.id}`,undefined,f.prep,401);
 
 
+ }finally{await copy?.close();await h.close();}
+});
+
+test('ENGAGE-001 signed scope amendment keeps the original letter and releases one invoice source only after both signatures',async()=>{
+ const h=await harness();let copy;
+ try{
+  const f=await fixture(h);await enableNativeInvoicing(h);
+  const sent=await send(h,f,await draft(h,f));
+  for(const invitation of sent.invitations){const bearer=token(invitation);await sign(h,bearer,sent.id,await open(h,bearer,sent.id));}
+  const original=await h.json(`/engagement-proposals/${sent.id}`,undefined,h.owner),originalPdf=await file(h,original.id,'signed',f.prep);
+  const desk=()=>h.json('/invoices',undefined,h.owner);
+  assert.deepEqual((await desk()).sources,[],'The signed original proposal does not create an invoice source');
+
+  const terms={...f.terms,title:'Payroll setup amendment',scope:'Set up employee payroll for October.',additionalFeeCents:37500,revision:original.revision};
+  const amendPath=`/engagement-proposals/${original.id}/amend`;
+  const otherClient=await h.json('/clients',{name:'Harbor Foundry',contacts:[{name:'Sam Ellis',email:address(30),roles:['primary','billing'],authorized:true,signer:true,portal:true,requestConsent:true,emailConsent:true,consentNote:'Explicit synthetic contact authority'}]},h.owner);
+  const otherJob=await h.json('/jobs',{clientId:otherClient.id,templateId:f.template.id,periodStart:'2026-01-01',dueDate:'2027-04-15',dueNote:'Client agreed date',preparerEmail:f.staff,reviewerEmail:f.principal},h.owner);
+  await h.json(amendPath,terms,f.prep,403);
+  await h.json(amendPath,{...terms,additionalFeeCents:0},h.owner,400);
+  await h.json(amendPath,{...terms,contactIds:[f.client.contacts[0].id,f.client.contacts[0].id]},h.owner,400);
+  await h.json(amendPath,{...terms,contactIds:[f.client.contacts[0].id,otherClient.contacts[0].id]},h.owner,409);
+  const amendment=await sendScopeAmendmentFromClientPage(h,f,original,terms);
+  await h.json(amendPath,terms,h.owner,409);
+  assert.equal(amendment.status,'pending');assert.equal(amendment.form_kind,'engagement scope amendment');
+  const amendmentPdf=await pdfText(await file(h,amendment.id,'original',f.prep));
+  for(const value of ['Engagement scope amendment','Additional fee in USD','375.00 USD',terms.scope,original.signed_sha256])assert.ok(amendmentPdf.includes(value),value);
+
+  const key=`engagement-amendment:${amendment.id}`,invoice={title:'Payroll setup',issueDate:'2026-10-15',jobId:f.job.id,sourceKeys:[key],
+   contactId:f.client.contacts[0].id,dueDate:'2026-11-15',terms:'Due in 30 days',taxCents:0,taxTreatment:'No sales tax',taxAuthorization:'Principal reviewed'};
+  assert.ok(!(await desk()).sources.some(s=>s.source_key===key));
+  const [one,two]=amendment.invitations.map(token);
+  await sign(h,one,amendment.id,await open(h,one,amendment.id));
+  const partial=await h.json(`/engagement-proposals/${amendment.id}`,undefined,f.prep);
+  assert.deepEqual(partial.signers.map(s=>s.status),['signed','pending']);
+  assert.ok(!(await desk()).entitlements.some(s=>s.source_key===key));
+  await h.json('/invoices/preview',invoice,h.owner,409);
+
+  const last=await open(h,two,amendment.id),signPath=`/api/blotter/portal/${two}/signatures/${amendment.id}/sign`;
+  const signing=await Promise.all([h.request(signPath,signBody(last)),h.request(signPath,signBody(last))]);
+  assert.deepEqual(signing.map(r=>r.status).sort(),[200,409]);
+  const completed=await h.json(`/engagement-proposals/${amendment.id}`,undefined,f.prep);
+  assert.equal(completed.status,'completed');assert.equal(completed.events.filter(e=>e.action==='completed').length,1);
+  const completedDesk=await desk(),sources=completedDesk.sources.filter(s=>s.source_key===key);
+  assert.equal(sources.length,1);assert.equal(sources[0].amount_cents,terms.additionalFeeCents);
+  assert.equal(sources[0].authorization,`/api/blotter/signatures/${amendment.id}/files/signed`);
+  assert.equal(completedDesk.invoices.length,0,'Signing does not issue or draft an invoice');
+  assert.equal(completedDesk.entitlements.find(s=>s.source_key===key).client_id,f.client.id);
+  const history=await h.json(`/clients/${f.client.id}/history`,undefined,f.prep);
+  assert.ok(history.history.some(e=>e.action==='signature.completed'&&e.source===sources[0].authorization));
+  assert.ok((await h.json('/notifications',undefined,h.owner)).some(n=>n.kind==='signature'&&n.delivery.startsWith('not enabled')));
+
+  const preview=await h.json('/invoices/preview',invoice,h.owner);
+  assert.equal(preview.snapshot.subtotalCents,terms.additionalFeeCents);
+  await h.json('/invoices/preview',{...invoice,jobId:otherJob.id,contactId:otherClient.contacts[0].id},h.owner,409);
+  const prepare={...invoice,previewHash:preview.previewHash};
+  const reservations=await Promise.all([h.request('/api/blotter/invoices',prepare,h.owner),h.request('/api/blotter/invoices',prepare,h.owner)]);
+  assert.deepEqual(reservations.map(r=>r.status).sort(),[200,409]);
+  const invoiceDraft=await reservations.find(r=>r.status===200).json();
+  await h.json(`/invoices/${invoiceDraft.id}/issue`,{revision:invoiceDraft.revision,snapshotHash:invoiceDraft.snapshotHash,reviewNote:'Reviewed signed amendment'},h.owner);
+  await h.json('/invoices/preview',invoice,h.owner,409);
+  assert.equal((await desk()).entitlements.filter(s=>s.source_key===key).length,1);
+
+  const retained=await h.json(`/engagement-proposals/${original.id}`,undefined,f.prep);
+  assert.equal(retained.status,'completed');assert.equal(retained.proposal.superseded_by,null);
+  assert.deepEqual(await file(h,original.id,'signed',f.prep),originalPdf);
+  const portalPrior=await h.request(`/api/blotter/portal/${two}/signatures/${original.id}/files/signed`);
+  assert.equal(portalPrior.status,200);assert.deepEqual(Buffer.from(await portalPrior.arrayBuffer()),originalPdf);
+  const archive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
+  copy=await harness();
+  await copy.json('/restore',{archive,confirm:'RESTORE',acknowledge:'erasure history unverified: supply your latest erasure journal'},copy.owner);
+  assert.deepEqual(await file(copy,original.id,'signed'),originalPdf);
+  const restored=await copy.json('/invoices',undefined,copy.owner);
+  assert.equal(restored.entitlements.filter(s=>s.source_key===key).length,1);
+  assert.ok(!restored.sources.some(s=>s.source_key===key),'A consumed fee stays reserved after restore');
  }finally{await copy?.close();await h.close();}
 });
 
