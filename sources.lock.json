@@ -176,7 +176,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "c0497c3084312ef81ce7983f0fa78b86ee9eef14d5864f8f923047393c7de45b",
+      "sha256": "8f045013cedca5e050db969f78f22f889228358de97030fd2b59711d3d66851c",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -192,7 +192,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "3579bfc207f5604516a7ba0194c15085f9a504b653e299f7f921ccc7f17258be",
+      "sha256": "dc5b9d76f3ad8ed2ec61602744d3d716f1be81b52dd69f665ccd69dee0af9715",
       "executable": false
     },
     "docs/jobs.md": {
@@ -212,7 +212,7 @@
       "executable": false
     },
     "docs/upgrading-an-adapted-copy.md": {
-      "sha256": "306c18cdf6219f8f83a1081fb56528b0bb4bf1413df515627c5efe6418eae93d",
+      "sha256": "0fce1f8c7360d17902b459963d3b77090416cff0da3b232213eae5841ffabcc3",
       "executable": false
     },
     "edition.json": {
@@ -224,7 +224,7 @@
       "executable": false
     },
     "examples/saltmarsh-outdoor/README.md": {
-      "sha256": "a489613329bb97437ec4ce88f33f31cad234ff65672a8a27979a1269269567dc",
+      "sha256": "e1f696a4668e4eac078d0c708a02d10213ba1cd2a4291e5fbb139a75f853310a",
       "executable": false
     },
     "fixtures/client-list.csv": {
@@ -984,7 +984,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "94bba81009180f006f7452cfecc2f441389d94f0e956947aefe4eb9426e87798",
+      "sha256": "f75e99575558e15f217087064948ed23cb0f72aacf6046c01d07ec156da84204",
       "executable": false
     },
     "RELEASE.json": {
@@ -1000,7 +1000,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "03a24280daf628a65e9e0b9e22e4a1882dbc7afbab03a9e5d454181254870fb4",
+      "sha256": "261696f66926cc5aa460ce1370b1c58ae0486234168a52e095efbe46a6990560",
       "executable": false
     },
     "scripts/build-deployment-spec.mjs": {
