@@ -5828,7 +5828,7 @@
       "executable": false
     },
     "tests/blotter/bulk-notices-ui.mjs": {
-      "sha256": "d6108a694082c0973bbf97c28714f7a0bd7c5b0698a4d3d5c0fa18ba2c1aab5d",
+      "sha256": "d9b534b58a127aad1cb11d01a9721b094ea32acefabe8309147ee00b0db5c925",
       "executable": false
     },
     "tests/blotter/bulk-organizers.test.mjs": {

@@ -30,6 +30,7 @@ export async function composePortalNotices(h, templateId, workTypeId, sendAt) {
     await panel.getByLabel('Engagement reason').fill('Month-end status for current clients');
     const preview = page.waitForResponse(res => res.url().endsWith('/bulk-messages/preview') && res.ok());
     await panel.getByRole('button', { name: 'Preview portal notices' }).click();
+    const batch = await (await preview).json();
     await expect(panel.getByText('3 recipients · 1 excluded', { exact: true })).toBeVisible();
     await expect(panel.getByText('Monthly close for Alder Books', { exact: true })).toBeVisible();
     await expect(panel.getByText('no active, accepted portal grant', { exact: false })).toBeVisible();
@@ -38,7 +39,7 @@ export async function composePortalNotices(h, templateId, workTypeId, sendAt) {
     await panel.getByLabel('Delivery time (your local time)').fill(sendAt.slice(0, 16));
     await panel.getByRole('button', { name: 'Schedule portal notices' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Portal notices scheduled' })).toBeVisible();
-    return (await preview).json();
+    return batch;
   } finally {
     await browser.close();
   }
