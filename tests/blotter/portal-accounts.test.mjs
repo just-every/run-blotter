@@ -1,12 +1,12 @@
 // The signed-in client portal through the built Worker. Only the mail edge is faked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import { harness } from './harness.mjs';
 import { readBilling } from './portal-billing-fixture.mjs';
 import { portalBillingJourney } from './portal-billing-ui.mjs';
-import { portalAccountJourney, spanishAccountEnrollment, spanishAccountVerification } from './portal-accounts-ui.mjs';
+import { portalAccountJourney, portalDocumentsJourney, spanishAccountEnrollment, spanishAccountVerification } from './portal-accounts-ui.mjs';
 
 const acknowledge = 'erasure history unverified: supply your latest erasure journal';
 const person = (name, email, extra = {}) => ({ name, email, roles: ['primary'], authorized: true, portal: true, requestConsent: true, emailConsent: true, ...extra });
@@ -29,6 +29,79 @@ function code(secret, currentStep = false) {
   const mac = createHmac('sha1', Buffer.from(bytes)).update(counter).digest(), offset = mac[19] & 15;
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
+
+test('PORTAL-003 signed-in document requests follow upload, staff return and contact authority', async () => {
+  const h = await harness();
+  try {
+    const client = await h.json('/clients', { name: 'Maple Studio', contacts: [person('Taylor', 'taylor@example.test'), person('Jo', 'jo@example.test')] }, h.owner);
+    const [taylor, jo] = ['taylor@example.test', 'jo@example.test'].map(email => client.contacts.find(c => c.email === email));
+    const template = await h.json('/templates', { name: 'Monthly close', recurrence: 'monthly', steps: 'Review', requests: 'Bank statement' }, h.owner);
+    const jobFor = async (periodStart, contact) => {
+      const job = await h.json('/jobs', { clientId: client.id, templateId: template.id, periodStart, dueDate: '2034-12-15', dueNote: 'Agreed', preparerEmail: 'owner@example.test', reviewerEmail: 'owner@example.test' }, h.owner);
+      const [request] = (await h.json('/jobs/' + job.id, undefined, h.owner)).requests;
+      await h.json(`/jobs/${job.id}/reminders`, { contactId: contact.id }, h.owner);
+      return { job, request };
+    };
+    const october = await jobFor('2034-10-01', taylor), november = await jobFor('2034-11-01', taylor), september = await jobFor('2034-09-01', jo);
+    const path = `/client/entities/${client.id}`, requestPath = r => `${path}/requests/${r.id}/packet-uploads`;
+    const bytes = Buffer.from('Synthetic November statement');
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const meta = { name: 'november.txt', mime: 'text/plain', size: bytes.length, sha256: digest, pageCount: 1 };
+    const chunk = { offset: 0, chunkId: 'chunk-0', contentBase64: bytes.toString('base64'), sha256: digest };
+    const beginSession = async contact => {
+      await h.json(`/clients/${client.id}/contacts/${contact.id}/portal-invite`, {}, h.owner);
+      const invite = h.mails.findLast(m => m.to.includes(contact.email) && m.text.includes('/client?invite='));
+      const token = invite.text.match(/\/client\?invite=(pi_[0-9a-f]{64})/)[1];
+      const response = await h.request('/api/blotter/client/accept', { token });
+      assert.equal(response.status, 200);
+      return response.headers.get('set-cookie').split(';')[0];
+    };
+    const verify = async cookie => {
+      const factor = await h.json('/client/factor/start', {}, cookie);
+      await h.json('/client/factor/confirm', { code: code(factor.secret) }, cookie);
+    };
+    const allowed = await beginSession(taylor);
+    await h.json(path, undefined, allowed, 403);
+    await h.json(requestPath(november.request), meta, allowed, 403);
+    await verify(allowed);
+    const other = await beginSession(jo);
+    await verify(other);
+    const list = async cookie => (await h.json(path, undefined, cookie)).documentRequests.map(r => [r.id, r.jobId]);
+    assert.deepEqual(await list(allowed), [[november.request.id, november.job.id], [october.request.id, october.job.id]]);
+    assert.deepEqual(await list(other), [[september.request.id, september.job.id]], 'An account on the same entity sees only work shared with its contact');
+    await h.json(requestPath(november.request), undefined, other, 404);
+    await h.json(requestPath(november.request), meta, other, 404);
+    await h.json(requestPath(november.request), meta, allowed, 403, { origin: 'https://outside.example.test' });
+    await h.json(requestPath(november.request).replace(path, '/client/entities/another-entity'), meta, allowed, 404);
+
+    const note = 'Please send the full November statement.';
+    await portalDocumentsJourney(h, { allowed, other, november, october, september, bytes, name: meta.name, note, returnRequest: async () => {
+      assert.deepEqual(await list(allowed), [[october.request.id, october.job.id]], 'The upload clears only the selected request');
+      const [received] = (await h.json('/jobs/' + november.job.id, undefined, h.owner)).requests;
+      assert.deepEqual([received.id, received.status, received.files.map(f => [f.name, f.uploaded_by])],
+        [november.request.id, 'received', [[meta.name, 'portal contact ' + taylor.id]]]);
+      assert.deepEqual(Buffer.from(await (await h.request('/api/blotter/files/' + received.files[0].id, undefined, h.owner)).arrayBuffer()), bytes);
+      await h.json(`/requests/${november.request.id}/decide`, { decision: 'return', note }, h.owner);
+    } });
+    assert.deepEqual(await list(allowed), [[november.request.id, november.job.id], [october.request.id, october.job.id]]);
+
+    const pending = await h.json(requestPath(november.request), meta, allowed);
+    const packet = `${path}/packet-uploads/${pending.id}`;
+    await h.json(packet + '/chunks', chunk, allowed);
+    await h.json(packet, undefined, other, 404);
+    await h.json(packet + '/complete', {}, other, 404);
+    const { grants } = await h.json(`/clients/${client.id}/portal-access`, undefined, h.owner);
+    const { accountId } = grants.find(g => g.contactId === taylor.id);
+    await h.json(`/portal-accounts/${accountId}/reset`, { reason: 'Client lost their authenticator' }, h.owner);
+    await h.json(path, undefined, allowed, 401);
+    await h.json(requestPath(november.request), meta, allowed, 401);
+    await h.json(packet, undefined, allowed, 401);
+    await h.json(packet + '/complete', {}, allowed, 401);
+    assert.deepEqual(await list(other), [[september.request.id, september.job.id]]);
+    const [returned] = (await h.json('/jobs/' + november.job.id, undefined, h.owner)).requests;
+    assert.deepEqual([returned.status, returned.files.length], ['requested', 1], 'Denied uploads leave the returned request outstanding');
+  } finally { await h.close(); }
+});
 
 test('PORTAL-002 / BASE-001 / ERASURE-002: invited contacts sign in with a second factor to only their entities, recover a lost factor, lose a revoked entity mid-session, and archives carry accounts without factors or sessions', async () => {
   const h = await harness({ bindings: { MAIL_API_KEY: 'synthetic-blotter-17' } }); let restored;

@@ -7,6 +7,7 @@ import type { Actor, Data } from './model';
 import { invitePortal, portalAccess, readPortalPolicy, resetPortalFactor, revokePortal, setPortalPolicy } from './portal-accounts';
 import { brandingLogo, portalBranding, setPortalBranding } from './portal-branding';
 import { clientBilling, clientBillPdf, clientEntity, clientFile, clientSignedPdf, savePreferences } from './portal-home';
+import { appendPortalPacket, cancelPortalPacket, completePortalPacket, portalPacketList, portalPacketStatus, startPortalPacket } from './portal-packet-uploads';
 import { acceptInvitation, clientMe, clientSession, confirmFactor, confirmSignIn, requestSignIn, sameSite, signOut, startFactor, verifyFactor, type Client } from './portal-session';
 
 type C = Context<{ Bindings: Bindings }>;
@@ -41,6 +42,14 @@ export function portalAccountRoutes(api: Hono<{ Bindings: Bindings }>, { as, bod
   api.post(`${P}/client/factor/confirm`, client(async (x, c) => confirmFactor(c.env, x, await body(c)), true));
   api.post(`${P}/client/verify`, client(async (x, c) => verifyFactor(c.env, x, await body(c)), true));
   api.get(`${P}/client/entities/:id`, client((x, c) => clientEntity(db(c), x, param(c))));
+  const entity = `${P}/client/entities/:id`;
+  const packetAccess = (x: Client, c: C) => ({ client: x, clientId: param(c) });
+  api.get(`${entity}/requests/:request/packet-uploads`, client((x, c) => portalPacketList(db(c), packetAccess(x, c), param(c, 'request'))));
+  api.post(`${entity}/requests/:request/packet-uploads`, client(async (x, c) => startPortalPacket(db(c), packetAccess(x, c), param(c, 'request'), await body(c))));
+  api.get(`${entity}/packet-uploads/:upload`, client((x, c) => portalPacketStatus(db(c), packetAccess(x, c), param(c, 'upload'))));
+  api.post(`${entity}/packet-uploads/:upload/chunks`, client(async (x, c) => appendPortalPacket(db(c), packetAccess(x, c), param(c, 'upload'), await body(c))));
+  api.post(`${entity}/packet-uploads/:upload/complete`, client((x, c) => completePortalPacket(db(c), packetAccess(x, c), param(c, 'upload'))));
+  api.post(`${entity}/packet-uploads/:upload/cancel`, client((x, c) => cancelPortalPacket(db(c), packetAccess(x, c), param(c, 'upload'))));
   api.get(`${P}/client/entities/:id/billing`, client((x, c) => clientBilling(db(c), x, param(c))));
   api.get(`${P}/client/entities/:id/files/:ref`, client((x, c) => clientFile(db(c), x, param(c), param(c, 'ref'))));
   api.get(`${P}/client/entities/:id/signatures/:request/pdf`, client((x, c) => clientSignedPdf(db(c), x, param(c), param(c, 'request'))));
