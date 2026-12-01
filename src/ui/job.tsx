@@ -38,6 +38,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
         <div><h2>{client.name} · {job.title}</h2><p className="muted">{job.period_label} · due {day(job.due_date)} ({job.due_note})</p></div>
         <Status value={job.status} />
       </div>
+      {detail.karbonSourceId && <p className="muted">Karbon work ID {detail.karbonSourceId}</p>}
       <p className="muted">Preparer {who(people, job.preparer_email)} · reviewer {who(people, job.reviewer_email)} · manager {who(people, job.manager_email || job.reviewer_email)}{job.partner_email && <> · partner {who(people, job.partner_email)}</>}{job.fee_cents > 0 && <> · fixed fee {money(job.fee_cents, job.currency)}</>}{job.budget_minutes && <> · time budget {job.budget_minutes} min</>}</p>
       {detail.warnings?.map((w: Row) => <p key={w.kind} className="notice" role="status">{w.message}</p>)}
       <StarterJobSummary content={detail.starter} />

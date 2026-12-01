@@ -81,3 +81,44 @@ Review the separate Imported marketing consent list. The principal must check th
 Grants belong to their contact relationship; withdrawals apply to that address across the firm. Neither grants nor withdrawals change ordinary email consent or portal access. A provenance-only match cannot add marketing grants: record the contact's evidence through the existing native consent door instead. Source withdrawals may apply to an exactly matched native contact without changing its permissions.
 
 Consent and attributed client history share the import's atomic owner-guarded commit. Replay and resume add no duplicate consent. Undo retains append-only consent and the contact/entity it depends on, with a retained disposition in the journal. Practice archives retain consent and originals, exclude unsubscribe tokens, and hold marketing until the principal confirms the log—even when an import is resumed after restoring an empty log. Client-wide erasure, hashed suppression on erasure and full incumbent migration remain unfinished carriers for this consent mapping.
+
+## Karbon work
+
+In Karbon, export the Work view for the one-off work you want to move. Save
+the work worksheet as a UTF-8 CSV and include a stable Karbon work item key
+for each row. In Blotter, open **Move in → Karbon work import** and upload
+the CSV. A file can contain up to 100 work rows and 250 KB. For a larger
+export, split the rows into files with the same header.
+
+| CSV column | Blotter mapping |
+| --- | --- |
+| Work Item Key | Stable, case-sensitive Karbon source ID. |
+| Work Title | Title of the new job. |
+| Client Name | Exact name of an existing active client, ignoring case. |
+| Work Type | Exact name of an existing work type with a default template, ignoring case. |
+| Status | An open Blotter stage or a unique permitted sub-status. Use an optional Sub-status column to supply the stage and sub-status separately. |
+| Assignee | Active team member's email or exact display name. |
+| Reviewer, Manager, Partner | Optional active staff emails or exact display names. The reviewer defaults to the principal. Supply the manager or partner when the work type requires one. |
+| Start Date or Period Start, and Due Date | Use YYYY-MM-DD or US M/D/YYYY. Start Date is used as the job period start when Period Start is absent. |
+
+Choose **Preview Karbon work** to see the mapped records, counts, ignored
+columns, populated fields omitted from each row and the reasons for held rows.
+When both an email and a name are supplied for a staff role, Blotter uses
+the email. When Period Start and Start Date are both supplied, it uses Period
+Start. Keep the export for fields that Blotter leaves out. A held row can be re-previewed after
+fixing the export or setting up the missing record in Blotter. The import
+holds duplicate source IDs, conflicting client/template/period combinations,
+identified recurring work, and statuses that need native review or protected
+e-file evidence. When the export does not identify recurring work, filter
+it to one-off jobs in Karbon before saving the CSV.
+
+**Import mapped jobs** writes the ready rows together. New jobs carry the
+reviewed open stage and assignments, with the Blotter work type's default time
+budget if configured. They start with zero fixed fees and no copied template
+checklist, requests, or payment instructions. A Karbon job can join an
+automation only when it appears in the saved rule preview and the principal
+activates that version. Open a job from the report to
+see its Karbon key as principal. The same file can be replayed safely and the
+report links to the existing jobs. Keep your export for correcting held
+rows and later reconciliation. Blotter retains the imported work key and
+audit entry and carries them in a native archive.

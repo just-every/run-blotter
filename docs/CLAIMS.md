@@ -126,9 +126,9 @@ Gap:
 
 Status: **partial**.
 
-Evidence: `src/blotter/imports/karbon.ts`; `src/blotter/imports/karbon-erasure.ts`; `tests/blotter/karbon-import.test.mjs` (workbook review, installation isolation, stable keys, exact original download and restore, undo, attributed client history and source-linked erasure); `docs/move-in.md`
+Evidence: `src/blotter/imports/karbon.ts`; `src/blotter/imports/karbon-erasure.ts`; `tests/blotter/karbon-import.test.mjs` (workbook review, installation isolation, stable keys, exact original download and restore, undo, attributed client history and source-linked erasure); `docs/move-in.md`; `src/ui/karbon-work-import.tsx`; `src/blotter/imports/karbon-work.ts`; `tests/blotter/karbon-work.test.mjs` (MIGRATE-001 / BASE-001 Worker journey)
 
-Gap: The principal can review and import client and contact cards from Karbon's Organizations and People workbook sheets. The preview identifies omissions. Group membership, person references only in unmapped data, broader extraction, work/history mapping and reconciled cutover remain open. Workbook coverage uses a synthetic fixture and Karbon's export documentation.
+Gap: The Karbon Contacts workbook imports reviewed entities and contact cards. The one-off Karbon Work CSV imports reviewed active work and preserves work keys and replay guards. Groups, broader extraction and work artifacts, historical records and payments, recurring schedules and reconciled cutover with rollback remain open. Contact coverage uses a synthetic workbook and Karbon’s export documentation.
 
 ## MIGRATE-002 — TaxDome migration
 

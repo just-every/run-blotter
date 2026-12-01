@@ -147,6 +147,7 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     { cls: 'billing', table: 'b_expenses', action: 'redact', label: 'Unbilled expense descriptions and receipts (amounts stay)', where: `id IN ${s.EXPENSE}`,
       set: `description='${MARK}',receipt_name=NULL,receipt_mime=NULL,receipt_size=NULL,receipt_base64=NULL` },
     { cls: 'structure', table: 'b_timers', action: 'delete', label: 'Running timers', where: `job_id IN ${s.JE}` },
+    { cls: 'structure', table: 'b_karbon_work_sources', action: 'redact', label: 'Karbon work source IDs (a replay digest stays)', where: `job_id IN ${s.JE} AND source_id IS NOT NULL`, set: 'source_id=NULL,row_digest=NULL,review_digest=NULL' },
     { cls: 'structure', table: 'b_time_suggestions', action: 'delete', label: 'Time suggestions', where: `job_id IN ${s.JE}` },
     { cls: 'structure', table: 'b_plan_items', action: 'delete', label: 'Daily plan items', where: `job_id IN ${s.JE}` },
     { cls: 'notification', table: 'b_notifications', action: 'redact', label: 'Staff notification text (alerts, not evidence; held jobs too)', where: `job_id IN ${s.JALL}`, set: `summary='${MARK}'` },

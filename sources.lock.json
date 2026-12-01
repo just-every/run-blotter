@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "d067a8846a1b25970b87fc681d3cea56dd159b0a05784d8eb517b880269200f6",
+      "sha256": "7883b75b33e1bdae91d2c5c8c16295af8b4c80a7d63c775ea2eb0f89f7cca58c",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "ae2d8740f93b30f77bcaf8f2bf3abc4760797281dbd36009825dbf87f585a18d",
+      "sha256": "ccd6ce1bc82c3623aca4cfa0409c4af4aefe6a61df900e04189f0a7efcd85ce2",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "0d462cc22e6a73bdf18580af86723d1f94dd4d20c5b913e8f84bcdc2a4e8b0e6",
+      "sha256": "c0dfe1c60eb0548ad9b21b9c62b07f13e97680b6fa3bea8898155e5e97f5e8a1",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -200,7 +200,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "6c23bda24c238b78301f30c232982f01652423108572d7bd253d18e12c34157e",
+      "sha256": "1797dc1b5157dbbed19bff84d89c99fdac6259b923d3a75e25ec937d2bbcf7d7",
       "executable": false
     },
     "docs/README.md": {
@@ -228,7 +228,7 @@
       "executable": false
     },
     "IMPORTING.md": {
-      "sha256": "63b86aa5ec2f49a7c784dbd32fa6a5c31ebae34b95632c35c9175308a6625302",
+      "sha256": "b4325fd07e8bb69d7fd6607fa4c3136100adbb7e21d709f30f35163b569f3489",
       "executable": false
     },
     "LICENSE": {
@@ -236,7 +236,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "d9bfd84daa05f2542b1f286796895423abd1554d4b494a278719c91d5f5fa730",
+      "sha256": "485e77df055b776e9416b2c152e926b2641918d7f9aee0fa20b5d71ebb7f64d4",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -701,6 +701,10 @@
     },
     "migrations/core/0123_calendar_consent.sql": {
       "sha256": "96d9742edc502e403766a6c18a3dd441638fbf2384899930d79cd9fe979a8734",
+      "executable": false
+    },
+    "migrations/core/0124_karbon_work_sources.sql": {
+      "sha256": "740fbc0fc7c6e8578efe46a9c3432268161002158133d0101f7854a21414c2c6",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -2016,11 +2020,11 @@
       "executable": false
     },
     "src/blotter/automation-runner.ts": {
-      "sha256": "3daf7660823b2a793de3b621266d74daed53827f614991818b25fe2dbbb656dc",
+      "sha256": "13fd138865c107caab463106210e7616a4af2a9776930cee1ed433b8dfbd1b77",
       "executable": false
     },
     "src/blotter/automation.ts": {
-      "sha256": "d0958676a65ae6d1a5b5bbc67928e6fc75ddef62147f1ef346859efda27bf2f1",
+      "sha256": "18872aa67b11b317a1275f87654d3ac3a13d61169118e7f4ec06d8d5687f2a68",
       "executable": false
     },
     "src/blotter/billing-read.ts": {
@@ -2228,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
-      "sha256": "941deaab3888c13735cc4e904ebedba4856ec6c2bc957a94b8820d42c388acce",
+      "sha256": "c1456db932a237e35d27aa51b7792b9a78d882f681971923eaaa7d9c668d8088",
       "executable": false
     },
     "src/blotter/erasure-restore.ts": {
@@ -2236,7 +2240,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "bed981afd02ce9782d75ef17e572b5f9fa63656789155206efef05ecd0c1548a",
+      "sha256": "8b19ee462b8e4bf4c1790c542b622c970382d842ad838fc6a7d0aac3fea1e9cd",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2288,11 +2292,11 @@
       "executable": false
     },
     "src/blotter/history.ts": {
-      "sha256": "9e975de72e33a20848204a607d0ca266dfad4a24b46a303830c3e16705668f88",
+      "sha256": "de9a462cc1bc4fb61cec5c80f47bef52ea24dcd2949e43ed350e6cc19fb4e8ec",
       "executable": false
     },
     "src/blotter/imports.ts": {
-      "sha256": "79f75d2abfbbf4b02e77b3097a2b43df6b19bdbc45431c3634d3b9bf282417eb",
+      "sha256": "05987dd32d2886b4fd7c152dda2553d7c2287f1bf8ad396744418fb7ca76b12b",
       "executable": false
     },
     "src/blotter/imports/client-list.ts": {
@@ -2305,6 +2309,10 @@
     },
     "src/blotter/imports/karbon-erasure.ts": {
       "sha256": "c0b6584fa43d0da94ea41250035879fa44d5e30087f16a613ad37318ca1be038",
+      "executable": false
+    },
+    "src/blotter/imports/karbon-work.ts": {
+      "sha256": "07b91d2e381efd5685417133ee559813ea267516d623c23f2bc07f676bea0fad",
       "executable": false
     },
     "src/blotter/imports/karbon.ts": {
@@ -2420,7 +2428,7 @@
       "executable": false
     },
     "src/blotter/jobs.ts": {
-      "sha256": "2fefaae65858b935f01067af90c61319bb42fa3ceb0d4ad1220316cbe63fc079",
+      "sha256": "84cb35794e733135a945a1ae272a5ddd131b5e41d2887ec87d86fdce7cbfceb2",
       "executable": false
     },
     "src/blotter/learning-evidence.ts": {
@@ -5576,11 +5584,15 @@
       "executable": false
     },
     "src/ui/job.tsx": {
-      "sha256": "639a024c1748cf516c4e1c99827bc4e16b4edfcdd58dc11a14524f0af322a9ce",
+      "sha256": "df8ff8ee58be38aaae9b312c80f8a33285b45c191ffe5fcb72b0646df3f95d09",
       "executable": false
     },
     "src/ui/jobs.tsx": {
       "sha256": "0fb4eb3a02ea049dea26e08c98ba68a899281c33e907bf98a0096df791092748",
+      "executable": false
+    },
+    "src/ui/karbon-work-import.tsx": {
+      "sha256": "9bd82f59870334ddc6dbd764a213f169df77da5d537baed0af006ca2bfa175e7",
       "executable": false
     },
     "src/ui/messages.tsx": {
@@ -5588,7 +5600,7 @@
       "executable": false
     },
     "src/ui/move-in.tsx": {
-      "sha256": "852bfa2043a189450c7cb90fbcc81263373583bcc0bd2a95f1b309318102363d",
+      "sha256": "97a6aae9150f5938e59bc864ac492044c1f983ba0e793c32601baa5a0591a3ad",
       "executable": false
     },
     "src/ui/notices.tsx": {
@@ -5760,7 +5772,7 @@
       "executable": false
     },
     "src/ui/workspace.tsx": {
-      "sha256": "f7c0653759a7cebca925754d5a91aab66a9d8e9c186927780214f246953aa23b",
+      "sha256": "0ed2d75acfb17b65d224faa650d8383ea18e4035e4786fd8b86802823a202b10",
       "executable": false
     },
     "STRIPE.md": {
@@ -5985,6 +5997,10 @@
     },
     "tests/blotter/karbon-import.test.mjs": {
       "sha256": "5d8a53c63b40656e2c534a34c47a3b5e3e0c68f158caec3942d8d43f8ff6bf50",
+      "executable": false
+    },
+    "tests/blotter/karbon-work.test.mjs": {
+      "sha256": "fa11e4e01f443b9639ae945b2ec143ad85a9b0a6458421bbd41a547b5e44bcdd",
       "executable": false
     },
     "tests/blotter/language-ui.mjs": {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ImportContacts, ImportEntityDecision, ImportMapping, type ImportColumns, type ImportDecisions } from './import-mapping';
 import { readClientListFile } from './import-file';
 import { Blotter, api, taxId, Empty, type Row, type Run } from './common';
+import { KarbonWorkImport } from './karbon-work-import';
 
 function workbookBase64(file: File): Promise<string> {
   if (file.size > 1_000_000) throw new Error('Choose a Karbon .xlsx workbook of at most 1 MB');
@@ -78,6 +79,7 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }, 'Original workbook downloaded');
   return <div className="grid">
+    <KarbonWorkImport run={run} />
     <Blotter className="wide"><section className="panel">
       <h2>Client and contact import</h2>
       <label>Import format<select value={format} onChange={event => {

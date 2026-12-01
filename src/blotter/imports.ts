@@ -11,6 +11,7 @@ import { KARBON_FORMAT } from './imports/karbon';
 import { prepareMapped } from './imports/mapped-matching';
 import { MARKETING_ATTESTATION } from './imports/marketing';
 import { mappedTargets } from './imports/mapped-target';
+import { karbonWorkImport } from './imports/karbon-work';
 
 const ERASED_SOURCE = 'This file contains an erased import record. Remove it from the source before importing again.';
 
@@ -46,6 +47,7 @@ export async function importAction(db: D1Database, actor: Actor, op: string, bod
 async function action(db: D1Database, actor: Actor, op: string, body: Data) {
   authority(actor);
   insist(body && typeof body === 'object' && !Array.isArray(body), 'Supply an import JSON object');
+  if (op === 'karbon-preview' || op === 'karbon-commit') return karbonWorkImport(db, actor, op === 'karbon-preview' ? 'preview' : 'commit', body);
   if (op === 'columns') return importColumns(body.csv, await fieldDefs(db));
   if (op === 'preview' || op === 'commit') {
     insist(body.format === undefined || body.format === KARBON_FORMAT, 'Choose a supported import format');
