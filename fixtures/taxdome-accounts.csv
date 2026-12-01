@@ -1,0 +1,18 @@
+﻿id,Account Name,State,Account Type,Bills,Credits,Team Member #1,Tag #1,Tag #2,Created At,Updated At,Linked contact #1,Linked contact #2,Linked note #1
+CW1,"Café Wattle, LLC",online,company,"USD1,250",,Casey Reed,Bookkeeping,"Monthly, payroll",01/08/2025,10/02/2026,"Ellis ""Eli"" Ng",Mārama Ng,"Prefers a call, then a written summary."
+SN1,Sofía Navarro,online,individual,,,Casey Reed,1040,,02/14/2025,09/21/2026,Sofía Navarro,,
+HT1,Hillcrest Family Trust,online,other,USD600,,Casey Reed,Annual,,03/10/2025,,Louisa Chen,,
+ML1,McLeod Lake Studio,online,company,,,Ari Day,,,,,Rowan McLeod,,
+WT1,Wattle Transport Ltd,online,company,USD320,,Ari Day,Payroll,,04/04/2025,10/11/2026,"Ellis ""Eli"" Ng",,
+PP1,Piper & Park,online,company,,USD14,Ari Day,Bookkeeping,,06/19/2025,10/06/2026,Jamie Piper,Marin Park,
+EH1,Élodie Hart,online,individual,,,,1040,,07/03/2025,08/08/2026,Élodie Hart,,
+BT1,Blue Tern Fisheries,online,company,USD80,,,Bookkeeping,bookkeeping,08/10/2025,08/26/2026,Tess Yi,,
+VS1,Vega Sound,online,company,,,,Quarterly,,09/15/2025,,Alex Vega,,
+VS2,Vega Sound,online,company,,,,Payroll,,09/16/2025,,Morgan Vega,,
+DJ1,Diné Junction Arts,online,company,,,,,,10/25/2025,,,,
+AG1,"Atlas ""North"" Group, LLC",online,company,"USD2,200",,Casey Reed,Advisory,,11/07/2025,09/17/2026,,Nico Gale,"Reviewed at the initial meeting.
+Follow up at year end."
+IR1,Inés Rivera,online,individual,,,,1040,,12/15/2025,10/14/2026,Inés Rivera,,
+0007,Harbor Street Kitchen,online,,USD180,,,Hospitality,,01/20/2026,,Sam Rao,,
+JM1,Jade & Maple,online,company,,,,Enrolled,,04/23/2026,,Saoirse Bell,,
+SN1,Sofía Navarro,online,individual,,,Casey Reed,1040,,02/14/2025,09/21/2026,Sofía Navarro,,

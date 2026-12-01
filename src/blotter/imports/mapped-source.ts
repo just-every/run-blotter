@@ -29,7 +29,7 @@ export function mappedSource(raw: unknown, filename: unknown, defs: FieldDef[], 
   insist(choices && typeof choices==='object' && !Array.isArray(choices), 'Choose a field mapping');
   const selected = Object.entries(choices as Data).filter(([,v])=>v!=='');
   // A caller that explicitly maps client_name still gets the native CSV path.
-  const { csv, parsed, taxDome, columns: { headers, fields } } = readColumns(raw, defs, !selected.some(([key]) => key === 'client_name'));
+  const { csv, parsed, taxDome, columns: { headers, fields, sourceFormat } } = readColumns(raw, defs, !selected.some(([key]) => key === 'client_name'));
   insist(selected.every(([k,v])=>fields.includes(k) && typeof v==='string' && headers.includes(v)), 'Mapping must use known fields and CSV headers');
   insist(new Set(selected.map(([,v])=>v)).size===selected.length, 'Map each source column only once');
   const columns = Object.fromEntries(selected) as Record<string,string>;
@@ -68,7 +68,7 @@ export function mappedSource(raw: unknown, filename: unknown, defs: FieldDef[], 
     for (const contact of account?.contacts ?? [v]) addContact(contact, group, line);
   }
   for(const g of groups.values())if(g.contacts.length>30)fail(g.line,'At most thirty contacts per entity');
-  return {csv,name,columns,diagnostics,groups:[...groups.values()],ignoredColumns};
+  return {csv,name,columns,diagnostics,groups:[...groups.values()],ignoredColumns,sourceFormat};
 
   function addContact(v: Record<string, string>, group: Data, line: number) {
     if(v.contact_name||v.contact_email){

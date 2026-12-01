@@ -510,8 +510,8 @@ BILL-005 includes held-key sandbox proof from 26 October 2026; earlier judgement
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 3 | 0 | 0 | 3 |
-| Target and push further | 60 | 37 | 21 | 118 |
-| All | 63 | 37 | 21 | 121 |
+| Target and push further | 60 | 38 | 20 | 118 |
+| All | 63 | 38 | 20 | 121 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -589,7 +589,7 @@ BILL-005 includes held-key sandbox proof from 26 October 2026; earlier judgement
 | `AUTOMATE-001` | Durable firm automation | target | done | `src/blotter/automation.ts`; `src/blotter/automation-runner.ts`; `src/blotter/model.ts`; `src/blotter/archive-policy.mjs`; `src/ui/automation.tsx`; `migrations/core/0070_automation.sql`; `tests/blotter/automation.test.mjs`; `tests/blotter/automation-ui.mjs` (named AUTOMATE-001 / WORK-006 / WORK-007 / BASE-001 journeys) |  |
 | `IMPORT-001` | Reviewed client list import | target | done | `src/blotter/imports.ts`; `src/blotter/imports/mapped-source.ts`; `src/blotter/imports/mapped-matching.ts`; `src/blotter/imports/mapped-target.ts`; `src/ui/move-in.tsx`; `migrations/core/0051_mapped_imports.sql`; `tests/blotter/import-mapping.test.mjs`; `tests/blotter/flows.test.mjs`; `IMPORTING.md` |  |
 | `MIGRATE-001` | Karbon migration | target | missing |  | No Karbon-specific extractor, full-work/history mapping or reconciled cutover exists; the generic client CSV is not a complete migration. |
-| `MIGRATE-002` | TaxDome migration | target | missing |  | No TaxDome-specific extractor, full-work/history mapping or reconciled cutover exists; the generic client CSV is not a complete migration. |
+| `MIGRATE-002` | TaxDome migration | target | partial | `src/blotter/imports/taxdome-accounts.ts`; `tests/blotter/taxdome-accounts.test.mjs`; `docs/move-in.md` prove import of accounts, tags and linked contact names from the Accounts CSV or download ZIP through reviewed preview, replay and undo. | Separate contact details, workflow and billing history, API extraction and reconciled cutover remain open. |
 | `MIGRATE-003` | Canopy migration | target | missing |  | No Canopy-specific extractor, full-work/history mapping or reconciled cutover exists; the generic client CSV is not a complete migration. |
 | `MIGRATE-004` | Financial Cents migration | target | missing |  | No Financial Cents-specific extractor, full-work/history mapping or reconciled cutover exists; the generic client CSV is not a complete migration. |
 | `MIGRATE-005` | Double migration | target | missing |  | No Double-specific extractor, full-work/history mapping or reconciled cutover exists; the generic client CSV is not a complete migration. |

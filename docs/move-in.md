@@ -2,7 +2,13 @@
 
 Bring your client list from a spreadsheet or another practice tool, with a preview before anything is imported.
 
-Only the principal can import. Blotter accepts its documented CSV shape; rename your previous tool's columns to match it before importing. It does not read a vendor-specific export directly.
+Only the principal can import. You can map a client CSV or load a recognized export directly.
+
+## TaxDome Accounts
+
+In TaxDome, go to **Clients → Accounts** and choose the export icon. Download the ZIP from TaxDome’s email and open it in **Move in → Client list file**. You can also choose the CSV from inside the ZIP. Blotter detects the export and maps account IDs, names, types, tags and linked contact names. Preview, review duplicate choices and commit as usual. The journal keeps the original CSV name and SHA-256. [TaxDome export instructions](https://help.taxdome.com/article/278-how-do-i-back-up-all-my-account-data#export-accounts)
+
+Account IDs distinguish accounts with the same name. Company accounts become businesses. Blank and `other` types become businesses with a preview warning. Linked names become contact records with no access or consent. Account state, timestamps, billing figures, assignments and other unmapped columns stay in the protected original CSV. Contact details such as email addresses and phone numbers are in TaxDome’s separate Contacts export.
 
 ## Prepare your CSV
 

@@ -9,6 +9,7 @@ export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], mar
   const parsed=mappedSource(body.csv,body.filename,defs,body.mapping), choices=body.decisions??{};
   insist(choices && typeof choices==='object'&&!Array.isArray(choices),'Choose duplicate decisions');
   insist(Object.keys(choices).every(k=>parsed.groups.some(g=>g.sourceId===k)),'A duplicate decision references a client absent from the CSV');
+  const reviewedChoices = { ...choices };
   const native=await rows(db,'SELECT id,name,abn,entity_type FROM b_clients WHERE merged_into IS NULL'),values=new Map<string,Data>(),clients:Data[]=[];
   for(const g of parsed.groups){
     const contacts=g.contacts.map((c:Data)=>({...c,id:'csv-contact:'+bindingId(g.sourceId)+':'+bindingId(c.sourceId)}));
@@ -16,9 +17,13 @@ export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], mar
     const previous=prior?JSON.parse(prior.value):null;
     const candidates:Data[]=native.filter(n=>(!previous || n.id!==importTargetId(g.sourceId)) && (n.name.toLowerCase()===g.name.toLowerCase()||g.abn&&n.abn===g.abn)).map(n=>({...n,reasons:[...(n.name.toLowerCase()===g.name.toLowerCase()?['same name']:[]),...(g.abn&&n.abn===g.abn?['same tax id']:[])]}));
     // A prior reviewed association remains stable on re-import; it is never inferred from email.
-    const decision=(Object.hasOwn(choices,g.sourceId)?choices[g.sourceId]:undefined)??(previous?{action:previous.mode, ...(previous.mode==='match'?{clientId:previous.clientId}:{})}:null);
+    const submitted = Object.hasOwn(choices, g.sourceId) ? choices[g.sourceId] : undefined;
+    const reviewed = parsed.sourceFormat ? submitted ?? previous?.reviewedDecision : undefined;
+    if (reviewed) reviewedChoices[g.sourceId] = reviewed;
+    const decision=(submitted??reviewed)??(previous?{action:previous.mode, ...(previous.mode==='match'?{clientId:previous.clientId}:{})}:null);
     if(decision)insist(['create','match'].includes(decision.action)&&Object.keys(decision).every(k=>['action','clientId'].includes(k)),'Choose create or match for a duplicate');
-    if(candidates.length&&!decision)parsed.diagnostics.push({severity:'error',code:'DUPLICATE_DECISION',message:`${g.name}: choose keep separate or match an existing entity`});
+    const requiresDecision = candidates.length > 0 && !decision;
+    if(requiresDecision)parsed.diagnostics.push({severity:'error',code:'DUPLICATE_DECISION',message:`${g.name}: choose keep separate or match an existing entity`});
     let matchRevision='';
     const marketing = (g.marketing ?? []).filter((e:Data) => e.kind !== 'not_granted').map((e:Data) => ({ ...e, contactId: contacts.find((c:Data) => c.sourceId === e.sourceId)?.id }));
     // ERASURE-002: an address that withdrew consent before a client erasure takes only a later opt-in.
@@ -45,10 +50,11 @@ export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], mar
     const first=contacts.filter((c:Data)=>c.active&&c.authorized&&JSON.parse(c.roles).includes('primary')).sort((a:Data,b:Data)=>a.id.localeCompare(b.id))[0];
     const client={name:g.name,abn:g.abn,contact_name:first?.name??'',contact_email:first?.email??'',source:'client-list',fields:g.fields,tags:g.tags,entity_type:g.entity_type};
     const consent = marketing.length ? {marketing, marketingActor} : {};
-    values.set(g.sourceId,previous && previous.mode===mode && previous.clientId===clientId ? {...previous,client,contacts,...consent} : {mode,clientId,client,contacts,...consent,...(mode==='match'?{matchRevision}:{})});
-    clients.push({...g,contactEmail:first?.email??'',candidates,decision:decision??{action:'create'},matches:await survivorOf(db,clientId)??null});
+    const sourceReview = reviewed ? { reviewedDecision: reviewed } : {};
+    values.set(g.sourceId,previous && previous.mode===mode && previous.clientId===clientId ? {...previous,client,contacts,...consent,...sourceReview} : {mode,clientId,client,contacts,...consent,...sourceReview,...(mode==='match'?{matchRevision}:{})});
+    clients.push({...g,contactEmail:first?.email??'',candidates,requiresDecision,decision:decision??{action:'create'},matches:await survivorOf(db,clientId)??null});
   }
-  const bundle=mappedBundle(parsed,values,choices);
+  const bundle=mappedBundle(parsed,values,reviewedChoices);
   const marketingReview=clients.flatMap(g=>(g.marketing??[]).map((m:Data)=>({...m,client:g.name,contact:g.contacts.find((c:Data)=>c.sourceId===m.sourceId)?.name})));
   return {...bundle,clients,marketing:marketingReview,summary:{clients:clients.length,rows:parsed.groups.reduce((n,g)=>n+g.raw.length,0),ignoredColumns:parsed.ignoredColumns,errors:parsed.diagnostics.filter(d=>d.severity==='error').map(d=>d.message),warnings:parsed.diagnostics.filter(d=>d.severity==='warning').map(d=>d.message)}};
 }

@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## MIGRATE-002 — TaxDome migration
+
+Status: **partial**.
+
+Evidence: `src/blotter/imports/taxdome-accounts.ts`; `tests/blotter/taxdome-accounts.test.mjs`; `docs/move-in.md` prove import of accounts, tags and linked contact names from the Accounts CSV or download ZIP through reviewed preview, replay and undo.
+
+Gap: Separate contact details, workflow and billing history, API extraction and reconciled cutover remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "020d88a12b3fcc27ca6c1d4b7b0c33df9032d094adb5ce2cd998ececfaf56f4f",
+      "sha256": "5aedfb5fbf590c1b4b9ff167a12e7fc8b45223fe2a862d4e089acc93e6192506",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "3a563d56caf597f70392ad0fd25a27fb085d5da098839a219f7b9bc5268cb93e",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "47cbeb770d13b31691c535bcd831f26609f708353978a9fb0287cdecb1e068b9",
+      "sha256": "6f4aa767924a0a5ea88a2957c3201461ab6dd51ed1d1c6b922ebac616b532e95",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -200,7 +200,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "27cd2131885ed059b9850d874997c15bc0679ad84d0d1d12a52c79bf1ddbe39c",
+      "sha256": "6098c876fae72611b04d892e77a7682f1f0c534508b63e89a1a613528e4e7b68",
       "executable": false
     },
     "docs/README.md": {
@@ -219,8 +219,12 @@
       "sha256": "b23003371bddd17e17c4f5c998dd584bbc61738716cec13facc72af7e0fd37d8",
       "executable": false
     },
+    "fixtures/taxdome-accounts.csv": {
+      "sha256": "95e42b871e5f3b686af93172b7210b32582d03f12b98b2ba18c0ac19d98bb04a",
+      "executable": false
+    },
     "IMPORTING.md": {
-      "sha256": "1ce2b8c59eab199502527985fd3c5b1700c836cb42963fbee6bcf2bad0d42b50",
+      "sha256": "d4d715fc7e1334719aae7e0d8b46281ef67efb9852a9a289edf2d27fff8d581e",
       "executable": false
     },
     "LICENSE": {
@@ -708,7 +712,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "09269025f45abbe42d179f379ed42fc6fc5c83ae8567d3661f5fbeadb35585af",
+      "sha256": "bccea00d91a9743fde0ff07b4134d25f11265c8304fce8248edad5fa6815862b",
       "executable": false
     },
     "packaging.json": {
@@ -720,7 +724,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "04cb3bde9f74ad098c44b4b944a9f8a705bed8fac76f92a87d17d5aab5720119",
+      "sha256": "728a6758b5fcd36e2ce42bfeb34174258f95157bfc675cd690d752a5da0b3845",
       "executable": false
     },
     "public/app/base.css": {
@@ -1008,7 +1012,7 @@
       "executable": false
     },
     "scripts/contract-docs.mjs": {
-      "sha256": "2fe0ba666e39942d2feb904c9da4cb670a160fceb256a489ab1d0fbe667d5a8d",
+      "sha256": "1967388c3dff1af6635ef23748dbcc913e22f2006ef63ac2c0b45b944c34ff9a",
       "executable": false
     },
     "scripts/delivery/base/artifact.mjs": {
@@ -2296,11 +2300,11 @@
       "executable": false
     },
     "src/blotter/imports/mapped-matching.ts": {
-      "sha256": "10c69c4655b37899beac196315ff91ba4915ffd947ae805205ec121730e78d31",
+      "sha256": "db833c8bf4190494a7a595f418006e736369d0d79bd48e8b7a677ed364e73262",
       "executable": false
     },
     "src/blotter/imports/mapped-source.ts": {
-      "sha256": "f6a462e6e4a9c2ea858521ea29f2e88eb6c23caff2a5bae0a2e333f5eb8dc84a",
+      "sha256": "423ee9f5f19be18ff250852efbb5f12a855ca5c2f4dc533488fd99644b11dde6",
       "executable": false
     },
     "src/blotter/imports/mapped-target.ts": {
@@ -2313,6 +2317,10 @@
     },
     "src/blotter/imports/target.ts": {
       "sha256": "d01e16876c5d4bc263c3439a860793ac29c10373b839068457435aaac2c118a9",
+      "executable": false
+    },
+    "src/blotter/imports/taxdome-accounts.ts": {
+      "sha256": "eb52fd2700eb67aa20ef7a5ac7e096a331b5895dc87b919510c494f5ffbbb47e",
       "executable": false
     },
     "src/blotter/inbox.ts": {
@@ -5519,8 +5527,12 @@
       "sha256": "d6b6a3d3db5d0699750adb3bb38b734bd9755c91fd6029de69c49f05355d76b3",
       "executable": false
     },
+    "src/ui/import-file.ts": {
+      "sha256": "f2bcc295b24fce7962e521628e20630524a82ec8c5f3a35173012c76dfabc26e",
+      "executable": false
+    },
     "src/ui/import-mapping.tsx": {
-      "sha256": "bf232936a5a9cfc90fcd2315ae560de38c67207d1baa0b0e17be3d56eab83af4",
+      "sha256": "d0ea60ee67d4640ea36e305ffc012523faff264e4d2a7538d5075344a5432825",
       "executable": false
     },
     "src/ui/inbox-card.tsx": {
@@ -5560,7 +5572,7 @@
       "executable": false
     },
     "src/ui/move-in.tsx": {
-      "sha256": "a06aa9145dae95e01b37a67f02e13e8b7f646c1d009f378659de1ff1f267f644",
+      "sha256": "31e9d739c6dacbc1efd990192bf6cca0db67c91b457beb819bcbac1f7f1f90f4",
       "executable": false
     },
     "src/ui/notices.tsx": {
@@ -6161,6 +6173,10 @@
     },
     "tests/blotter/stripe-edge.mjs": {
       "sha256": "6af89dc6574c87032854ba4856cc104176c72a5aabf39516318aa282c115ff90",
+      "executable": false
+    },
+    "tests/blotter/taxdome-accounts.test.mjs": {
+      "sha256": "c3b783bed7c8ff8e5c6c834b1b1129f8cd3ea7bb564f3a90ad90473bb5d7af61",
       "executable": false
     },
     "tests/blotter/us.test.mjs": {

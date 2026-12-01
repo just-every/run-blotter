@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImportContacts, ImportEntityDecision, ImportMapping, type ImportColumns, type ImportDecisions } from './import-mapping';
+import { readClientListFile } from './import-file';
 import { Blotter, api, taxId, Empty, type Row, type Run } from './common';
 
 export function MoveIn({ run, tick }: { run: Run; tick: number }) {
@@ -27,7 +28,18 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
   const changeCsv = (value: string) => {
     invalidate(); setReview(undefined); setDecisions({}); if (value !== csv) setMapping({}); setCsv(value);
   };
-  const unresolved = review?.clients.some((client: Row) => client.candidates?.length && !decisions[client.sourceId]);
+  const changeFile = (file: File) => {
+    invalidate();
+    const current = revision.current;
+    run(async () => {
+      const contents = await readClientListFile(file);
+      if (revision.current === current) {
+        setFilename(contents.filename);
+        changeCsv(contents.csv);
+      }
+    });
+  };
+  const unresolved = review?.clients.some((client: Row) => client.requiresDecision && !decisions[client.sourceId]);
   const dryRun = () => run(async () => {
     const current = revision.current;
     const result = await api('/import/preview', { csv, filename, mapping, decisions });
@@ -37,7 +49,7 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
     <Blotter className="wide"><section className="panel">
       <h2>Client list CSV</h2>
       <p className="muted">Bring your client and contact list across from a spreadsheet or your previous practice tool. Map its columns, review entity matches and contact permissions, then commit the exact preview. See IMPORTING.md.</p>
-      <label>Client list file<input type="file" accept=".csv,text/csv" onChange={e => { const file = e.target.files?.[0]; if (file) { invalidate(); const current = revision.current; run(async () => { const value = await file.text(); if (revision.current === current) { setFilename(file.name); changeCsv(value); } }); } }} /></label>
+      <label>Client list file<input type="file" accept=".csv,.zip,text/csv,application/zip" onChange={e => { const file = e.target.files?.[0]; if (file) changeFile(file); }} /></label>
       <label>CSV contents<textarea rows={7} value={csv} onChange={e => changeCsv(e.target.value)} /></label>
       {columnError && <p className="error" role="alert">{columnError}</p>}
       {csv && !columns && !columnError && <p role="status">Reading CSV columns…</p>}
@@ -56,7 +68,7 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
         <ul className="list">{review.clients.map((c: Row) => <li key={c.sourceId}>
           <strong>{c.name}</strong> <small className="muted">{taxId(c.abn)} {c.contactEmail}</small>
           {!!c.contacts?.length && <ImportContacts contacts={c.contacts} />}
-          <ImportEntityDecision client={c} decision={decisions[c.sourceId]} change={decision => {
+          <ImportEntityDecision client={c} decision={decisions[c.sourceId] ?? (c.requiresDecision ? undefined : c.decision)} change={decision => {
             invalidate(); setDecisions(previous => ({ ...previous, [c.sourceId]: decision }));
           }} />
         </li>)}</ul>
