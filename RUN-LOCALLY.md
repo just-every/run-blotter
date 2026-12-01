@@ -96,16 +96,19 @@ port changes, its data is kept, no reset is needed, and setup prints the old
 and new port. A refusal for a busy port names the process or checkout that
 holds it and gives that exact command with a free port.
 
-Heavy work (install, setup, build, verify) waits in a machine-wide gate in
-`~/.rer/jobs` when 3 jobs are running or available memory is at or below
-2 GiB. Available memory is what the OS can
-reclaim (macOS: free, inactive, speculative and purgeable pages from
-`vm_stat`; Linux: `MemAvailable`), not the small "free" counter. A waiting
-message gives the queue position, the jobs ahead with their checkout paths and
-the available memory against the floor. Change the floor with
-`RER_JOBS_MIN_FREE_MEMORY_BYTES` (bytes; 0 turns it off). `rer dev` and `rer preview`
-never wait behind other checkouts' jobs; they start unless available memory is
-below their own floor, described next.
+Heavy work (install, setup, build, verify and archive transfers) shares the
+machine-wide queue in `~/.rer/jobs`. The default slot count is one to three,
+depending on CPU and memory. A full verification can occupy the only slot on
+a small runner and delay setup or restore in another checkout. The waiting
+message shows the effective slot count, position and jobs ahead. The
+`slots` setting in `~/.rer/jobs/config.json` takes precedence over the
+`RER_JOBS_SLOTS` environment request.
+
+The queue also waits when available memory is at or below 2 GiB. This is the
+memory the OS can reclaim. Change the floor with
+`RER_JOBS_MIN_FREE_MEMORY_BYTES` (bytes, with 0 turning it off). The server
+startup in `rer dev` and `rer preview` has its own memory floor. A first
+launch may need queued install or setup work before it starts serving.
 
 Missing non-interactive setup answers exit 3 and name the manifest fields.
 Read `rer-setup.json` and pass a private, mode-0600 JSON object keyed by those
