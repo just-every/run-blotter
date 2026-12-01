@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "7551813b4f5c5372c62ef2723dfda9b2c9ca384ed465b15315e6e0e2bfc1484d",
+      "sha256": "b283971fcd95c7c723d417aec4f5e2fcc31b9af03b0c0467e15f3830fa9c9ced",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "add5e9a83e14fd13b223dd11855ef9ea504f35a2cb3c73dc438d30a93c36156c",
+      "sha256": "7feae5678b77d00aeae98748c285ef1dfe791b8018faa4c4067e38926ebb4d61",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "cd2970e7e52cbaf2813f4c906320cd61aef1fd978b465cb845686eba51f5c09b",
+      "sha256": "43dd86623c52db9a3b9bcfafaf85f0b17f376b5bc0a47c0787add3d367392d5f",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -1012,7 +1012,7 @@
       "executable": false
     },
     "scripts/contract-docs.mjs": {
-      "sha256": "e2a329287d83d6a1c07b5eb9df15fc00dbc92e24da53c84d18e16245edcb5b50",
+      "sha256": "52d5128e788349d3c7161026ebb6c33a72275c4a674982da96ca95e21d7bed40",
       "executable": false
     },
     "scripts/delivery/base/artifact.mjs": {
@@ -5408,7 +5408,7 @@
       "executable": false
     },
     "src/ui/automation.tsx": {
-      "sha256": "0c4a4c3ff9fb4967de9ae33c8b9600842a52a030d5ee7705f3124f84edb3a41e",
+      "sha256": "c17b44ebda241d2639c5ca9e482b0909b5d9fba866a3d429113dd8c6ea2491f4",
       "executable": false
     },
     "src/ui/billing.tsx": {
@@ -5808,11 +5808,11 @@
       "executable": false
     },
     "tests/blotter/automation-ui.mjs": {
-      "sha256": "bba02e9a9166d513857282c5dfebc24b9f35a9e96249e2fbb0d3e05bb4ad3aee",
+      "sha256": "a7d056c2038c98a9be880d141596eb469b95dad23858f7e2f87598aa61fe030e",
       "executable": false
     },
     "tests/blotter/automation.test.mjs": {
-      "sha256": "e71a414582f0a8a4df3cb00678d9c2149d1e0731e87bc7ab20dc45f5a8106e9a",
+      "sha256": "848fd3f6550bbe2c63f1a816854217184e57a884b4caad90e75a81ca6557a875",
       "executable": false
     },
     "tests/blotter/billing-analysis.test.mjs": {

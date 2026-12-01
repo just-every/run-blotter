@@ -16,7 +16,8 @@ let claims='# Generated contract claims\n\nThese clauses use the native contract
 for(const id of migrated) {
  const clause=parsed.clauses.find(clause=>clause.id===id),row=table.find(row=>row[1]===id);
  if(!clause||!row)throw Error(`Missing clause ${id}`);
- const acceptanceText=clause.text.split('**Acceptance evidence:**')[1]?.split('**Inherited BASE-001:**')[0].trim();
+ const primaryEvidence=clause.text.split('**Acceptance evidence:**')[1];
+ const acceptanceText=id === 'FOLLOWUP-001' ? primaryEvidence?.trim() : primaryEvidence?.split('**Inherited BASE-001:**')[0].trim();
  if(!acceptanceText)throw Error(`Missing acceptance evidence for ${id}`);
  // End at the next numbered clause; do not touch any legacy clause's prose.
  const start=new RegExp(`^\\d+\\. \\*\\*${id} — .*`,'m').exec(acceptance);
@@ -24,15 +25,16 @@ for(const id of migrated) {
  const rest=acceptance.slice(start.index+start[0].length),next=/^\d+\. \*\*/m.exec(rest);
  const end=next?start.index+start[0].length+next.index:acceptance.length;
  const number=start[0].match(/^\d+/)[0];
- const generated=`${number}. **${id} — ${clause.title}.** Status: **${clause.status}**. ${acceptanceText} New capabilities, record kinds and doors supply BASE-001 activation evidence before shipping.\n   Current evidence: ${row[5]}\n   Remaining: ${row[6]}\n\n`;
+ const baseGate=id === 'FOLLOWUP-001' ? '' : ' New capabilities, record kinds and doors supply BASE-001 activation evidence before shipping.';
+ const generated=`${number}. **${id} — ${clause.title}.** Status: **${clause.status}**. ${acceptanceText}${baseGate}\n   Current evidence: ${row[5]}\n   Remaining: ${row[6]}\n\n`;
  let projected=generated;
- if(['MOBILE-001','ENGAGE-001','RESOLVE-001','PAY-002','SMS-001','SIGN-001','MAIL-001','READY-001','AI-003','RESCUE-001','AI-001','INTEGRATE-005','TIME-001','FOLLOWUP-001'].includes(id)) {
+ if(['MOBILE-001','ENGAGE-001','RESOLVE-001','PAY-002','SMS-001','SIGN-001','MAIL-001','READY-001','AI-003','RESCUE-001','AI-001','INTEGRATE-005','TIME-001'].includes(id)) {
   // Keep the inherited obligations and existing browser proof while mirroring
   // the reviewed subset's current status, evidence and remaining work.
   projected=acceptance.slice(start.index,end)
    .replace(/Status: \*\*\w+\*\*/, `Status: **${clause.status}**`)
    .replace(/^   Generated status evidence:.*\n/gm,'')
-   .replace(['TIME-001','FOLLOWUP-001'].includes(id) ? /^   Current evidence:.*\n/gm : /$^/,'')
+   .replace(id === 'TIME-001' ? /^   Current evidence:.*\n/gm : /$^/,'')
    .replace(/^   Remaining:.*\n/gm,'').trimEnd()
    +`\n   Generated status evidence: ${row[5]}\n   Remaining:${row[6] ? ' ' + row[6] : ''}\n\n`;
  }

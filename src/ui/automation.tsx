@@ -74,7 +74,7 @@ export function Automation({ state, run, open }: { state: Row; run: Run; open: (
     {!data || !model || !templates ? <p>Opening automation…</p> : <>
       {!data.rules.length && <Empty>No automation rules yet.</Empty>}
       {data.rules.map((r: Row) => <article className="record" key={r.id}>
-        <div className="split"><strong>{r.name}</strong><Status value={r.status === 'active' && r.followup_status ? r.followup_status : r.status} /></div>
+        <div className="split"><strong>{r.name}</strong><Status value={r.status !== 'revoked' && r.followup_status ? r.followup_status : r.status} /></div>
         <small className="muted">Version {r.version} · {r.definition.action.kind === 'document_followup' ? `${r.used} of ${r.budget} reminder attempts used` : `lifetime budget ${r.budget} attempts · ${r.used} used`}{r.approved_by && ` · approved by ${who(state.people, r.approved_by)} ${when(r.approved_at)}`}</small>
         <Definition definition={r.definition} model={model} templates={templates} state={state} />
         {r.recipient_email && <p>Portal contact {r.recipient_name} · {r.recipient_email}</p>}
