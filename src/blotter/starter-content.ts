@@ -1,5 +1,5 @@
 import type { Question } from './flow';
-import { starterOrganizer } from './starter-organizers';
+import { form433FOrganizer, starterOrganizer } from './starter-organizers';
 import type { OrganizerDefinition } from './organizers-definition';
 /** Original US practice starting checklists, maintained as library releases.
  * Firms review scope, applicability, estimates and dates before adoption. These
@@ -65,6 +65,18 @@ const individualTasks = [
 const individualRequests = ['Prior-year return and relevant carryover workpapers', 'Current-year income statements and supporting records', 'Deduction, credit and estimated-payment records within the agreed scope'];
 
 export const STARTER_LIBRARY: StarterTemplate[] = [
+  {
+    id: 'form-433-f', name: form433FOrganizer.name, recurrence: 'annual',
+    versions: [{
+      version: form433FOrganizer.version,
+      description: 'Start manually for a resolution engagement. Review and tailor the Form 433-F questions before assigning them to authorized client contacts.',
+      tasks: [
+        task('Review the frozen financial question set', 'reviewer', -7, -5, 20, 'Check that the questions fit the engagement, record the resolution case review, and identify the authorized contacts.'),
+        task('Review submitted financial information and supporting records', 'reviewer', -2, 0, 40, 'Compare current submitted answers with the supporting originals and record findings for practitioner review.'),
+      ],
+      requests: [], questions: [], organizer: form433FOrganizer, messages: [], budgetMinutes: 60,
+    }],
+  },
   {
     id: 'monthly-close', name: 'Monthly bookkeeping close', recurrence: 'monthly',
     versions: [
