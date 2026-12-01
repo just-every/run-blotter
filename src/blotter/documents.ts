@@ -26,7 +26,7 @@ export function decodeFile(body: Data) {
   return { name, mime, encoded, bytes };
 }
 
-async function fileStatements(db: D1Database, request: Data, file: ReturnType<typeof decodeFile>, by: string, channel: 'portal' | 'person') {
+export async function fileStatements(db: D1Database, request: Data, file: ReturnType<typeof decodeFile>, by: string, channel: 'portal' | 'person') {
   const fileId = id();
   return {
     fileId,

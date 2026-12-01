@@ -207,13 +207,21 @@ export async function overrideDeadline(db: D1Database, actor: Actor, jobId: stri
     stmt(db, 'UPDATE b_jobs SET due_date=?,due_note=?,revision=? WHERE id=?', due, `Override: ${reason}`.slice(0, 300), id(), jobId), audit(db, actor, 'deadline.overridden', jobId, `${due}: ${reason}`)]);
   return deadlineFor(db, jobId);
 }
+export async function filingFile(db: D1Database, actor: Actor, jobId: string, fileId: unknown) {
+  const key = text(fileId, 'Acknowledgment file');
+  await requireDocument(db, actor, key);
+  const file = await stmt(db, 'SELECT id,name,sha256 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL', key, jobId).first<Data>();
+  insist(file, 'Attach the acknowledgment file to this job first', 404);
+  return file;
+}
+
 /** The agency's acknowledgment, with its file on this job, is the only filing evidence. */
 export async function prepareFiling(db: D1Database, actor: Actor, jobId: string, body: Data, reuse = false) {
   human(actor);
   const { j, d } = await deadlineJob(db, actor, jobId);
-  await requireDocument(db, actor, text(body.fileId, 'Acknowledgment file'));
-  const file = await stmt(db, 'SELECT id,name,sha256 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL', body.fileId, jobId).first<Data>();
-  insist(file, 'Attach the acknowledgment file to this job first', 404);
+  if (!reuse) insist(!await stmt(db, 'SELECT 1 FROM b_filing_rejections WHERE job_id=?', jobId).first(),
+    'Record the acceptance in the practitioner filing source to keep the acknowledgments together', 409);
+  const file = await filingFile(db, actor, jobId, body.fileId);
   const submission = text(body.submissionId, 'Submission ID', 60), accepted = date(body.acceptedOn, 'Accepted on');
   insist(!d.filing_recorded_at || (reuse && d.filing_file_id === file.id && d.filing_submission_id === submission && d.filing_accepted_on === accepted), 'Filing evidence is already recorded', 409);
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_files WHERE id=? AND job_id=? AND erased_at IS NULL AND sha256=?)

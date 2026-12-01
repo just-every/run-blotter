@@ -18,7 +18,7 @@ import { costState, exportCosts, savePrice, setService, saveBudget, estimateCost
 import { signatureRoutes } from './signature-routes';
 import { invoiceRoutes } from './invoice-routes';
 import { portalAccountRoutes } from './portal-account-routes';
-import { filingStatus, recordFallback } from './filing-status';
+import { attachAcknowledgment, filingStatus, recordFallback } from './filing-status';
 import { accessGate, redactAccess } from './access-gate';
 import { permissions, saveDelegations, saveTeamAccess, savePersonAccess, saveSensitiveAccess, stepUp } from './permissions';
 import { recurrenceImports, previewRecurrenceImport, commitRecurrenceImport } from './recurrence-imports';
@@ -437,6 +437,7 @@ api.get(`${P}/jobs/:id/efile-authorization`, as((a, c) => efileAuthorization(db(
 api.post(`${P}/jobs/:id/efile-authorization`, as(async (a, c) => recordEfileAuthorization(db(c), a, param(c), await body(c))));
 api.get(`${P}/jobs/:id/efile-authorization/original`, as((a, c) => downloadEfileOriginal(db(c), a, param(c))));
 api.post(`${P}/jobs/:id/filing-status`, as(async (a, c) => recordFallback(db(c), a, param(c), await body(c))));
+api.post(`${P}/jobs/:id/filing-status/attachment`, as(async (a, c) => attachAcknowledgment(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/deadline/filing`, as(async (a, c) => recordFiling(db(c), a, param(c), await body(c))));
 api.get(`${P}/clients/:id/authorizations`, as((a, c) => clientAuthorizations(db(c), a, param(c))));
 api.post(`${P}/clients/:id/authorizations`, as(async (a, c) => createAuthorization(db(c), a, param(c), await body(c))));
