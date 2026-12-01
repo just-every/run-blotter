@@ -26,10 +26,10 @@ export const stageOf = (j: Data) => j.status === 'review' ? 'in_review' : j.stat
 export function historyRow(db: D1Database, jobId: string, from: { stage: string | null; sub: string | null }, to: { stage: string; sub: string | null }, by: string, at = now()) {
   return stmt(db, 'INSERT INTO b_job_status_history(id,job_id,from_stage,from_sub_status_id,to_stage,to_sub_status_id,by,at) VALUES(?,?,?,?,?,?,?,?)', id(), jobId, from.stage, from.sub, to.stage, to.sub, by, at);
 }
-/** The history row for a status change made by an UPDATE that may not apply: written only when the job reached `toStatus` at `at`. */
-export function historyWhen(db: D1Database, j: Data, to: string, by: string, at: string, column: 'submitted_at' | 'signed_off_at') {
+/** The history row for a status change made by an UPDATE that may not apply: written only when the job has the revision assigned by that UPDATE. */
+export function historyWhen(db: D1Database, j: Data, to: string, by: string, at: string, revision: string) {
   return stmt(db, `INSERT INTO b_job_status_history(id,job_id,from_stage,from_sub_status_id,to_stage,to_sub_status_id,by,at)
-    SELECT ?,?,?,?,?,NULL,?,? WHERE EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND ${column}=?)`, id(), j.id, stageOf(j), j.sub_status_id ?? null, to, by, at, j.id, at);
+    SELECT ?,?,?,?,?,NULL,?,? WHERE EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?)`, id(), j.id, stageOf(j), j.sub_status_id ?? null, to, by, at, j.id, revision);
 }
 
 const color = (value: unknown) => { const c = (optional(value, 'Color', 7) || '#64748b').toLowerCase(); insist(/^#[0-9a-f]{6}$/.test(c), 'Color: use #rrggbb'); return c; };

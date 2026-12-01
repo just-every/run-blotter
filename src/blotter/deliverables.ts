@@ -7,6 +7,7 @@ import { contactCanRead, contactDownload, initialContactAccessStatements, inheri
 import { tr, type Key, type Language } from '../i18n/catalog';
 import { recipientFor, contactGuard } from './client-recipients';
 import { runtimeBindings, type Bindings } from '../auth.server';
+import { jobReviewEvent } from './agent-door/review-events';
 import { reviewRequested } from './notifications';
 import { decodeFile, issueLink, sendMail, portalJob } from './documents';
 import { historyWhen } from './statuses';
@@ -113,14 +114,16 @@ export async function portalDecide(env: Bindings, token: string, versionId: stri
   const comment = approve ? optional(body.comment, 'Comment', 2000) : text(body.comment, 'What should change', 2000);
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_portal_links WHERE id=? AND revoked_at IS NULL AND expires_at>?)
     AND EXISTS(SELECT 1 FROM b_deliverable_versions WHERE id=? AND status='sent') AND EXISTS(SELECT 1 FROM b_document_access a JOIN b_document_grants g ON g.file_key=a.file_key WHERE a.file_key=? AND a.visibility='contacts' AND a.sha256=? AND g.contact_id=?) AND ${newest}`, link.id, at, v.id, 'deliverable:'+v.id, v.sha256, contact.id, v.deliverable_id, v.version);
+  const revision = id();
   const submit = approve && v.submit_on_approval === 1 ? [
     stmt(db, `UPDATE b_jobs SET status='review',sub_status_id=NULL,submitted_by=?,submitted_at=?,revision=? WHERE id=? AND status='open'
       AND NOT EXISTS(SELECT 1 FROM b_job_steps WHERE job_id=? AND done_at IS NULL) AND NOT EXISTS(SELECT 1 FROM b_requests WHERE job_id=? AND status<>'accepted')`,
-      v.sent_by, at, id(), j.id, j.id, j.id),
-    stmt(db, "UPDATE b_deliverable_versions SET moved_job=1 WHERE id=? AND EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND status='review' AND submitted_at=?)", v.id, j.id, at),
-    historyWhen(db, j, 'in_review', `client approval (${name})`, at, 'submitted_at'),
+      v.sent_by, at, revision, j.id, j.id, j.id),
+    stmt(db, "UPDATE b_deliverable_versions SET moved_job=1 WHERE id=? AND EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?)", v.id, j.id, revision),
+    historyWhen(db, j, 'in_review', `client approval (${name})`, at, revision),
     stmt(db, `INSERT INTO b_audit(id,actor,action,object_id,detail,at) SELECT ?,?,'job.submitted',?,?,? WHERE EXISTS(SELECT 1 FROM b_deliverable_versions WHERE id=? AND moved_job=1)`,
       id(), `client approval (${name})`, j.id, `on approval of v${v.version} for ${v.sent_by}`, at, v.id),
+    jobReviewEvent(db, { id: contact.id, name: contact.name }, j.id, 'job.submitted', at, revision),
   ] : [];
   try {
     const [authorized, authorizedDone] = contactGuard(db,j.client_id,link.contact_id);

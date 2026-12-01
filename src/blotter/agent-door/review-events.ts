@@ -1,16 +1,24 @@
-import type { AgentEvent, ResourceDefinition } from '../../modules/agent-door/index.ts';
+import type { AgentEvent, EventActor, ResourceDefinition } from '../../modules/agent-door/index.ts';
 import { id, stmt, visibleJobParams, visibleJobSql, type Actor } from '../model.ts';
 
 const jobUri = 'blotter://jobs/';
 type ReviewAction = 'job.submitted' | 'job.returned' | 'job.reviewed' | 'job.signed_off';
 
 /** Insert alongside the guarded native transition. Review notes belong only to the job. */
-export function jobReviewEvent(db: D1Database, actor: Actor, jobId: string, type: ReviewAction, at: string) {
+export function jobReviewEvent(db: D1Database, actor: Pick<Actor, 'id' | 'name' | 'automation'>,
+  jobId: string, type: ReviewAction, at: string, revision: string) {
+  const person = { id: actor.id, name: actor.name };
+  let eventActor: EventActor = { kind: 'person', person };
+  if (actor.automation) {
+    const agent = { id: actor.automation.ruleId, name: 'Blotter automation' };
+    eventActor = { kind: 'agent', agent, for: person, label: `${agent.name} for ${person.name}` };
+  }
   const event: AgentEvent = {
     id: id(), type, uri: jobUri + jobId, at,
-    actor: { kind: 'person', person: { id: actor.id, name: actor.name } },
+    actor: eventActor,
   };
-  return stmt(db, 'INSERT INTO agent_door_events(id,uri,event) VALUES(?,?,?)', event.id, event.uri, JSON.stringify(event));
+  return stmt(db, `INSERT INTO agent_door_events(id,uri,event)
+    SELECT ?,?,? FROM b_jobs WHERE id=? AND revision=?`, event.id, event.uri, JSON.stringify(event), jobId, revision);
 }
 
 /** The door resolves the current sponsor before each call and checks this resource for every event. */

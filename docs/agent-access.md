@@ -92,13 +92,13 @@ as `after` on your next call. For a `blotter://jobs/{id}` URI, expect these even
 
 | Event | Job transition |
 | --- | --- |
-| `job.submitted` | The preparer requested review, including after a return. |
+| `job.submitted` | The job entered review through a staff submission, a client deliverable approval or an approved automation rule, including after a return. |
 | `job.returned` | The reviewer or partner returned the job for more work. |
 | `job.reviewed` | The reviewer signed off and the job awaits its partner. |
 | `job.signed_off` | The job received final sign-off. |
 
 Blotter records these transitions from the time this version is installed.
-Each review event carries its stable ID, type, job URI, acting person and time.
+Each review event carries its stable ID, type, job URI, actor and time. Client approvals identify the contact bound to the link. Automated submissions identify the rule and its approving principal.
 Review notes stay in the native job history. The same cursor replays retained
 events in commit order, subject to the sponsor’s current job and client access.
 Use the event ID to deduplicate retries.
