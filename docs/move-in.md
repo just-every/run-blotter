@@ -2,7 +2,15 @@
 
 Bring your client list from a spreadsheet or another practice tool, with a preview before anything is imported.
 
-Only the principal can import. Blotter accepts its documented CSV shape; rename your previous tool's columns to match it before importing. It does not read a vendor-specific export directly.
+Only the principal can import. For a general CSV, choose its source columns in **Map CSV columns**. For Karbon, use the contact details workbook.
+
+## Move in from Karbon
+
+In Karbon, open **Contacts → Export** and download the contact details `.xlsx` workbook. In Blotter, open **Move in**, select **Karbon contact details (.xlsx)** and choose the downloaded file. Run **Preview (dry run)**, review the warnings and any duplicate decisions, then choose **Import these clients**. [Karbon export help](https://help.karbonhq.com/s/articles/1524449-export-download-and-edit-contact-data)
+
+Blotter imports businesses from **Organizations** and individuals from **People**, including their names, email and phone cards. Repeated Client Keys group cards under one client. The preview identifies omitted columns and sheets, including group memberships and birth dates, and flags skipped restricted clients and phone numbers that need a country code. Work and recurring schedules have separate exports. The limit is 2,000 contact rows and 1 MB.
+
+Open **View journal** to download the original workbook or review undo. Approved client erasure withdraws the workbook from linked imports while preserving other clients' imported records.
 
 ## Prepare your CSV
 

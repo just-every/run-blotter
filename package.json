@@ -36,11 +36,13 @@
   "dependencies": {
     "@tanstack/react-router": "1.170.41",
     "@tanstack/react-start": "1.168.60",
+    "fflate": "0.8.3",
     "hono": "4.13.7",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.4.299",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "read-excel-file": "9.3.20"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.54.5",
