@@ -116,9 +116,13 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     await decide(restrictedQuestion.id, { decision: 'approve', contactId: contact.id }, prep);
     const restrictedRound = (await h.json(freshLink, undefined)).transactionQuestions.find(row => row.line_ref === '19');
     assert.ok(restrictedRound, 'The approved question is visible before the source is restricted');
+    for (const email of [preparerEmail, reviewerEmail, 'partner@example.test']) {
+      await h.json('/access/people', { email, clientIds: [client.id], readOnly: false }, h.owner);
+    }
     await h.json(`/access/documents/${restricted.id}`, { classification: 'Sensitive', reason: 'The statement has restricted information', emails: [reviewerEmail] }, h.owner);
     assert.deepEqual((await h.json(freshLink, undefined)).transactionQuestions.map(row => row.id), [asked.id]);
     await h.json(replyPath(freshLink, restrictedRound.id), firstReply, '', 404);
+    assert.ok(!(await read(prep)).questions.some(row => row.id === restrictedQuestion.id));
 
     await h.json(`/requests/${request}/decide`, { decision: 'accept' }, prep);
     await h.json(`${root}/steps`, { ordinal: 1, done: true }, prep);
@@ -132,6 +136,7 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
     await decide(q.id, resolve(asked.id), reviewer, 409);
     const withdraw = { decision: 'withdraw', roundId: restrictedRound.id, note: 'The source statement was restricted before a response' };
     await decide(restrictedQuestion.id, withdraw, prep, 404);
+    await decide(q.id, { ...withdraw, roundId: asked.id }, prep, 403);
     await decide(restrictedQuestion.id, withdraw, reviewer);
     assert.equal((await read()).questions.find(row => row.id === restrictedQuestion.id).declined_by, reviewerEmail);
 
