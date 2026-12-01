@@ -10,6 +10,7 @@ import { active, firmToday } from './client-retention';
 import { lit, retained, rowsOf, selectors, steps, suppressionDigest, unheld, type Context, type Held, type Step } from './erasure-scope';
 import { identityOf } from './retained-records';
 import { clocks } from './retention-clock';
+import { taxDomeErasure, TAXDOME_ERASURE_LABEL } from './imports/taxdome-erasure';
 import { digest, insist, now, rows, stmt, type Actor, type Data } from './model';
 import { karbonErasure } from './imports/karbon-erasure';
 import { KARBON_VERSION } from './imports/mapped-source';
@@ -100,6 +101,10 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   if (client.lifecycle !== 'archived') blockers.push('Archive the client before requesting erasure');
   blockers.push(...await openWork(db, clientId));
   if (client.merged_into) blockers.push('This client was merged into another. Erase the surviving client: erasure covers it and every record merged into it.');
+  const importCustody = !blockers.length && !held.client && !held.classes.includes('structure')
+    ? await taxDomeErasure(db, actor, clientId)
+    : undefined;
+  if (importCustody && held.classes.includes('contact')) blockers.push('Release the contact hold before erasing the client. The TaxDome original contains both account and contact data.');
   // Which marks preserve what, so the preview can say held with the hold.
   const holders = (cls: string) => marks.filter(m => m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file').map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
   const classes = (Object.keys(CLIENT_CLASSES) as ClientClass[]).map(cls => {
@@ -114,12 +119,13 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   // The sealed remainder is needed when a retained or held record still names the client.
   const remainder = !held.client && (keep.some(k => k.count > 0) || heldTotal > 0);
   const body = { client: { ref: clientId.slice(0, 8), revision: client.revision }, counts: counts.map(({ table, action, count, preserved }) => ({ table, action, count, preserved })), classes, carried: carry, retained: retainedAll.map(({ key, count }) => ({ key, count })),
-    marks: marks.map(m => m.id), records: records.map(r => [r.id, r.expiry]), copies: copies.map(c => c.id), observed: observed.map(o => [o.source, o.owner, o.count]), digests: withdrawn.length, blockers,
+    marks: marks.map(m => m.id), records: records.map(r => [r.id, r.expiry]), copies: copies.map(c => c.id), observed: observed.map(o => [o.source, o.owner, o.count]), digests: withdrawn.length, importCustody: importCustody && { records: importCustody.records, jobs: importCustody.jobs }, blockers,
     ...karbonSteps.length ? { karbon: karbon?.snapshot, karbonSteps } : {} };
   const planHash = await digest(JSON.stringify(body));
   const eligible = blockers.length === 0;
-  return { x, client, list, audited, counts, carry, withdrawn, retained: retainedAll, marks, copies, observed, records, blockers, totals, planHash, remainder, held, classes, heldTotal, custody, redactImports, karbonSteps, fingerprint: await fingerprint(db),
-    preview: { client: { id: clientId, ref: clientId.slice(0, 8), name: client.name, lifecycle: client.lifecycle }, eligible, blockers, erase: counts.filter(c => c.count > 0).map(({ table, action, label, cls, count }) => ({ table, action, label, class: cls, count })),
+  const importStep = importCustody && eligible ? [{ table: 'ik_jobs', action: 'redact', label: TAXDOME_ERASURE_LABEL, class: 'structure', count: importCustody.records }] : [];
+  return { x, client, list, audited, counts, carry, withdrawn, retained: retainedAll, marks, copies, observed, records, blockers, totals, planHash, remainder, held, classes, heldTotal, custody, redactImports, karbonSteps, importCustody, fingerprint: await fingerprint(db),
+    preview: { client: { id: clientId, ref: clientId.slice(0, 8), name: client.name, lifecycle: client.lifecycle }, eligible, blockers, erase: [...counts.filter(c => c.count > 0).map(({ table, action, label, cls, count }) => ({ table, action, label, class: cls, count })), ...importStep],
       classes, totals, withdrawalsCarried: carry, retained: retainedAll, records: records.map(r => ({ ...r, class: r.cls })), holds: marks, held: counts.filter(c => c.preserved > 0).map(c => ({ table: c.table, label: c.label, class: c.cls, count: c.preserved })),
       suppressionDigests: withdrawn.length, sealedRemainder: remainder,
       externalCopies: [...copies.map(c => ({ ...c, source: 'principal-recorded', status: c.closed_at ? 'closed' : 'open', action: c.closed_at ? 'confirmed deleted by the principal' : `Not erased by Blotter; ${c.holder} must delete it` })),

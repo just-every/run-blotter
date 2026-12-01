@@ -5,7 +5,7 @@ spreadsheet or a previous practice tool. It runs on Base's import-kit: a dry run
 first, an exact reviewed commit, a durable journal, resume for large files, and
 undo. Generic CSV imports keep their original file in the journal.
 
-For a generic client-list CSV, map source columns to the fields below in Move in without rewriting the file. The authenticated API also retains the original v1 fixed-column door for existing imports.
+For a generic client-list CSV, map source columns to the fields below in Move in without rewriting the file. The authenticated API also retains the original v1 fixed-column door for existing imports. See the [Move in guide](docs/move-in.md) for TaxDome Accounts CSV and ZIP imports.
 
 ## Import from Karbon
 

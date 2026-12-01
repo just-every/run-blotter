@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ImportContacts, ImportEntityDecision, ImportMapping, type ImportColumns, type ImportDecisions } from './import-mapping';
+import { readClientListFile } from './import-file';
 import { Blotter, api, taxId, Empty, type Row, type Run } from './common';
 
 function workbookBase64(file: File): Promise<string> {
@@ -45,13 +46,22 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
     changeCsv(''); setWorkbook('');
     const current = revision.current;
     run(async () => {
-      const value = await (isKarbon ? workbookBase64(file) : file.text());
-      if (revision.current !== current) return;
-      setFilename(file.name);
-      if (isKarbon) setWorkbook(value); else changeCsv(value);
+      if (isKarbon) {
+        const value = await workbookBase64(file);
+        if (revision.current === current) {
+          setFilename(file.name);
+          setWorkbook(value);
+        }
+      } else {
+        const contents = await readClientListFile(file);
+        if (revision.current === current) {
+          setFilename(contents.filename);
+          changeCsv(contents.csv);
+        }
+      }
     });
   };
-  const unresolved = review?.clients.some((client: Row) => client.candidates?.length && !decisions[client.sourceId]);
+  const unresolved = review?.clients.some((client: Row) => client.requiresDecision && !decisions[client.sourceId]);
   const dryRun = () => run(async () => {
     const current = revision.current;
     const result = await api('/import/preview', request);
@@ -73,29 +83,31 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
       <label>Import format<select value={format} onChange={event => {
         changeCsv(''); setWorkbook(''); setFilename('clients.csv'); setFormat(event.target.value);
       }}>
-        <option value="csv">Client list CSV</option>
+        <option value="csv">Client list CSV or TaxDome Accounts ZIP</option>
         <option value="karbon-contacts">Karbon contact details (.xlsx)</option>
       </select></label>
       {isKarbon && <p className="muted">In Karbon, open Contacts and use Export to download the contact details workbook. Upload that file here.</p>}
-      <label>{isKarbon ? 'Karbon workbook' : 'Client list file'}<input key={format} type="file" accept={isKarbon ? '.xlsx' : '.csv,text/csv'} onChange={e => { const file = e.target.files?.[0]; if (file) chooseFile(file); }} /></label>
-      {!isKarbon && <label>CSV contents<textarea rows={7} value={csv} onChange={e => changeCsv(e.target.value)} /></label>}
+      <label>{isKarbon ? 'Karbon workbook' : 'Client list file'}<input key={format} type="file" accept={isKarbon ? '.xlsx' : '.csv,.zip,text/csv,application/zip'} onChange={e => { const file = e.target.files?.[0]; if (file) chooseFile(file); }} /></label>
+      {!isKarbon && <label>CSV contents<textarea rows={7} value={csv} onChange={e => { setFilename('clients.csv'); changeCsv(e.target.value); }} /></label>}
       {!isKarbon && columnError && <p className="error" role="alert">{columnError}</p>}
       {!isKarbon && csv && !columns && !columnError && <p role="status">Reading CSV columns…</p>}
-      {!isKarbon && columns && mappedCsv === csv && <ImportMapping columns={columns} mapping={mapping} change={(field, source) => {
+      {!isKarbon && columns?.sourceFormat === 'taxdome-accounts' && <p role="status">TaxDome Accounts export detected. Account names, types, tags and linked contact names are mapped automatically. New accounts start active.</p>}
+      {!isKarbon && !!columns?.fields.length && mappedCsv === csv && <ImportMapping columns={columns} mapping={mapping} change={(field, source) => {
         invalidate(); setReview(undefined); setDecisions({}); setMapping(previous => ({ ...previous, [field]: source }));
       }} />}
       <button disabled={isKarbon ? !workbook : !csv || !columns || mappedCsv !== csv} onClick={dryRun}>Preview (dry run)</button>
       {review && <div className="review">
         <h3>Dry run</h3>
         {!preview && <p role="status">Import decisions changed. Preview again before committing.</p>}
-        <p>{review.summary.rows ?? review.summary.clients} {(review.summary.rows ?? review.summary.clients) === 1 ? 'row' : 'rows'} · {review.clients.length} entities</p>
+        <p>{filename} · {review.summary.rows ?? review.summary.clients} {(review.summary.rows ?? review.summary.clients) === 1 ? 'row' : 'rows'} · {review.clients.length} entities</p>
         {review.summary.errors.map((m: string) => <p key={m} className="error">{m}</p>)}
         {review.summary.warnings.map((m: string) => <p key={m} className="muted">{m}</p>)}
         {unresolved && <p className="error">Review each possible duplicate and explicitly choose whether to keep it separate or match an existing entity.</p>}
         <ul className="list">{review.clients.map((c: Row) => <li key={c.sourceId}>
           <strong>{c.name}</strong> <small className="muted">{taxId(c.abn)} {c.contactEmail}</small>
+          {columns?.sourceFormat === 'taxdome-accounts' && <ImportAccountFields client={c} />}
           {!!c.contacts?.length && <ImportContacts contacts={c.contacts} />}
-          <ImportEntityDecision client={c} decision={decisions[c.sourceId]} change={decision => {
+          <ImportEntityDecision client={c} decision={decisions[c.sourceId] ?? (c.requiresDecision ? undefined : c.decision)} change={decision => {
             invalidate(); setDecisions(previous => ({ ...previous, [c.sourceId]: decision }));
           }} />
         </li>)}</ul>
@@ -122,8 +134,19 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
       {journal && <details open><summary>Journal and undo report</summary>
         {journal.job.mappingVersion === 'karbon-contacts-v1' && journal.originals.filter((item: Row) => item.original.status === 'retained').map((item: Row) =>
           <button key={item.sha256} className="quiet" onClick={() => downloadOriginal(journal.job.id, item.sha256)}>Download original workbook</button>)}
-        <pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256, status: o.original?.status })) }, null, 2)}</pre>
+        <pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256, status: o.original?.status, reason: o.original?.reason })) }, null, 2)}</pre>
       </details>}
     </section>
   </div>;
+}
+
+function ImportAccountFields({ client }: { client: Row }) {
+  const tags: string[] = JSON.parse(client.tags);
+  const fields = Object.entries(JSON.parse(client.fields));
+  return <dl>
+    <dt>Account ID</dt><dd>{client.sourceId.slice('taxdome:account:'.length)}</dd>
+    <dt>Entity type</dt><dd>{client.entity_type}</dd>
+    {!!tags.length && <><dt>Tags</dt><dd><ul>{tags.map(tag => <li key={tag}>{tag}</li>)}</ul></dd></>}
+    {fields.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}
+  </dl>;
 }

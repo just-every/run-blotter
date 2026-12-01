@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "7e0d4a9c49d90a240c3e1b833c1ae28004d8b41fd013dce7d592566472b8bcec",
+      "sha256": "b4edff2185b68346859d8af78a35f0a53430680e506b6f9013951039d891d439",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "e8014901bd53c4e35e8fa00a136e216dc504f96cec847f22a71de3293cca37d5",
+      "sha256": "99d23f5f7ef4ecc4a18615f7845fbe3c6d9965cfb37724bd63eb9d52f0ca4c54",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "b0167028737342d16242f155bf825a8b85ca43277921336844b03796ba5490d2",
+      "sha256": "9b332fab017a077352897dd99e7196ce90bdba52464973ccbe39c559dab327ae",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -200,7 +200,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "0ce2e7e871017376725c4172bd5a79f4dd8f9f37826c0e002c2cd48d6c523b06",
+      "sha256": "6c23bda24c238b78301f30c232982f01652423108572d7bd253d18e12c34157e",
       "executable": false
     },
     "docs/README.md": {
@@ -223,8 +223,12 @@
       "sha256": "9748df177b3d43c321021ae7580929edd1ee1b2640c0446cedd0eb58b6e85573",
       "executable": false
     },
+    "fixtures/taxdome-accounts.csv": {
+      "sha256": "95e42b871e5f3b686af93172b7210b32582d03f12b98b2ba18c0ac19d98bb04a",
+      "executable": false
+    },
     "IMPORTING.md": {
-      "sha256": "2ebd76a7ed1af6e2e61e7db69079ee8f55d33e50d014aa4365e0a4d3c6d7f6a3",
+      "sha256": "63b86aa5ec2f49a7c784dbd32fa6a5c31ebae34b95632c35c9175308a6625302",
       "executable": false
     },
     "LICENSE": {
@@ -1012,7 +1016,7 @@
       "executable": false
     },
     "scripts/contract-docs.mjs": {
-      "sha256": "885a8151fb8a12659646923b2aa6b0948c8e9c97f459b97299728259cfbf7e19",
+      "sha256": "01bf73d2e436745948a3583b06be3b737ee658dcdc047002831095607c2f79dd",
       "executable": false
     },
     "scripts/delivery/base/artifact.mjs": {
@@ -2056,7 +2060,7 @@
       "executable": false
     },
     "src/blotter/client-erasure.ts": {
-      "sha256": "2e8cdbd48606c17da4ca07e27362136e90a3d2c2a8fdd62629df12b45e093ce5",
+      "sha256": "d8d7333bbaa44dcc5d4784b696d50f3de4f8f060bb78dcfec837cf5823af245a",
       "executable": false
     },
     "src/blotter/client-lifecycle.ts": {
@@ -2220,7 +2224,7 @@
       "executable": false
     },
     "src/blotter/erasure-plan.ts": {
-      "sha256": "4275a271a17aefe9f8a48aed3deb775997cfd6ed845a583e6fb3802da03f1f0a",
+      "sha256": "3c464027a85fb9d229064e4b3f46b623839cbd397232f6bbd35e2cec9ce87286",
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
@@ -2232,7 +2236,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "682aee459c58f903ed37ed844ffbee82023cf892f831f91d8c27ea58b6fe6e12",
+      "sha256": "bed981afd02ce9782d75ef17e572b5f9fa63656789155206efef05ecd0c1548a",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2308,15 +2312,15 @@
       "executable": false
     },
     "src/blotter/imports/mapped-matching.ts": {
-      "sha256": "51bff7b73d9010270909e754a3b62e194f5b23b79788a2e55acd9ec70521456f",
+      "sha256": "f04209b45e564dcf2f783e37cd473b803f4e68cc80e6d5ee1341419e682e61b9",
       "executable": false
     },
     "src/blotter/imports/mapped-source.ts": {
-      "sha256": "08d722b00c30fa05f818481108c35e8603a1a095b86aa5f93c0495d0d9846cab",
+      "sha256": "483f60ba236469c21aa8d1026bb4e9bbce1174e2968d44b8f0a98a75845c4735",
       "executable": false
     },
     "src/blotter/imports/mapped-target.ts": {
-      "sha256": "07f68e6bd48d74d5e336c105bbdd72ee214c032d7e1dd58ef61ab253ae47b40e",
+      "sha256": "bb84ede43ecf980c59bb15732d214076cf5a7224a4bb84b4864f447bdd6b7553",
       "executable": false
     },
     "src/blotter/imports/marketing.ts": {
@@ -2325,6 +2329,14 @@
     },
     "src/blotter/imports/target.ts": {
       "sha256": "d01e16876c5d4bc263c3439a860793ac29c10373b839068457435aaac2c118a9",
+      "executable": false
+    },
+    "src/blotter/imports/taxdome-accounts.ts": {
+      "sha256": "532d44e1774b75f555b2ae586ef3692dae7d8a9ae1c1c8f5209f9e12d490f7a9",
+      "executable": false
+    },
+    "src/blotter/imports/taxdome-erasure.ts": {
+      "sha256": "6b3311b80fa282c80da8d19b6450217eccdb1e17cd9d7f4f3db342821f07d326",
       "executable": false
     },
     "src/blotter/inbox.ts": {
@@ -5531,8 +5543,12 @@
       "sha256": "d6b6a3d3db5d0699750adb3bb38b734bd9755c91fd6029de69c49f05355d76b3",
       "executable": false
     },
+    "src/ui/import-file.ts": {
+      "sha256": "ce319b34ade351671036b37c5c904ffe1e22f4fdf759b4b771e661dd7af1c39e",
+      "executable": false
+    },
     "src/ui/import-mapping.tsx": {
-      "sha256": "bf232936a5a9cfc90fcd2315ae560de38c67207d1baa0b0e17be3d56eab83af4",
+      "sha256": "d0ea60ee67d4640ea36e305ffc012523faff264e4d2a7538d5075344a5432825",
       "executable": false
     },
     "src/ui/inbox-card.tsx": {
@@ -5572,7 +5588,7 @@
       "executable": false
     },
     "src/ui/move-in.tsx": {
-      "sha256": "cd334a4ca3798dee5bceee3625963afeeee55ed40c09724f7967932e0c447e50",
+      "sha256": "852bfa2043a189450c7cb90fbcc81263373583bcc0bd2a95f1b309318102363d",
       "executable": false
     },
     "src/ui/notices.tsx": {
@@ -6177,6 +6193,10 @@
     },
     "tests/blotter/stripe-edge.mjs": {
       "sha256": "6af89dc6574c87032854ba4856cc104176c72a5aabf39516318aa282c115ff90",
+      "executable": false
+    },
+    "tests/blotter/taxdome-accounts.test.mjs": {
+      "sha256": "8218581ea68999503e6170d97cf41cb8d15c3608c70ab8f2054aa238336ba365",
       "executable": false
     },
     "tests/blotter/us.test.mjs": {

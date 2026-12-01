@@ -130,6 +130,14 @@ Evidence: `src/blotter/imports/karbon.ts`; `src/blotter/imports/karbon-erasure.t
 
 Gap: The principal can review and import client and contact cards from Karbon's Organizations and People workbook sheets. The preview identifies omissions. Group membership, person references only in unmapped data, broader extraction, work/history mapping and reconciled cutover remain open. Workbook coverage uses a synthetic fixture and Karbon's export documentation.
 
+## MIGRATE-002 — TaxDome migration
+
+Status: **partial**.
+
+Evidence: `src/blotter/imports/taxdome-accounts.ts`; `src/blotter/imports/taxdome-erasure.ts`; `tests/blotter/taxdome-accounts.test.mjs`; `docs/move-in.md` cover Accounts CSV and ZIP preview, tagged accounts, linked contact names, reviewed replay and undo, principal-only custody, original withdrawal on erasure and the stale-restore fence.
+
+Gap: Separate contact details, workflow and billing history, API extraction and reconciled cutover remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.
