@@ -13,8 +13,9 @@ async function context(db: D1Database, actor: Actor, jobId: string, retained = f
   need(actor, 'owner', 'reviewer', 'preparer');
   insist(actor.channel === 'person' && !actor.automation && actor.sessionId, 'A native staff session is required', 403);
   const j = await job(db, actor, jobId);
-  insist(await stmt(db, 'SELECT 1 FROM b_clients WHERE id=? AND (erased_at IS NULL OR ?=1) AND merged_into IS NULL',
-    j.client_id, Number(retained && actor.role === 'owner')).first(), 'Client unavailable', 404);
+  insist(await stmt(db, `SELECT 1 FROM b_clients c WHERE c.id=? AND c.merged_into IS NULL
+    AND (c.erased_at IS NULL OR (?=1 AND EXISTS(SELECT 1 FROM b_efile_pdf_retention p WHERE p.job_id=? AND p.client_id=c.id)))`,
+    j.client_id, Number(retained && actor.role === 'owner'), j.id).first(), 'Client unavailable', 404);
   const d = await stmt(db, `SELECT d.period_end FROM b_job_deadlines d JOIN b_deadline_rules r ON r.key=d.rule_key
     WHERE d.job_id=? AND json_extract(r.definition,'$.form')='1040' AND json_extract(r.definition,'$.jurisdiction')='US'`, jobId).first<Data>();
   return { j, taxYear: d ? Number(d.period_end.slice(0, 4)) : null };

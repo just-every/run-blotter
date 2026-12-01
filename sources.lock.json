@@ -2176,7 +2176,7 @@
       "executable": false
     },
     "src/blotter/efile-authorizations.ts": {
-      "sha256": "0d0a1ea1cfb904c93a70ea919a1e56ff72e24fdf063897564ff3f31d2899d3c8",
+      "sha256": "c97afb813b4a0a035f7b1dfeaeb0cd745aadc70a20fbb5a3d8323ad880bf612a",
       "executable": false
     },
     "src/blotter/engagement-proposal-pdf.ts": {
