@@ -23,7 +23,7 @@ import { documentAuthority } from './permissions';
 import { clientStatus } from './statuses';
 import { engagementOnly, localize, render, templateFiles, translationWarning, usable, valuesFor } from './messages';
 import { recipientFor } from './client-recipients';
-import { atomic, audit, date, guard, human, id, insist, now, optional, readableJob, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, guard, human, id, insist, now, optional, readableJob, readableJobParams, readableJobSql, rows, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
 const CLIENT = 'client (portal link)';
 const MAX_OPEN_QUESTIONS = 20;
@@ -31,9 +31,9 @@ const short = (body: string) => body.length > 120 ? body.slice(0, 119) + '…' :
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const livePortalLink = "l.revoked_at IS NULL AND l.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
-export async function currentJobPortalContacts(db: D1Database, jobId: string) {
-  const links = await rows(db, `SELECT l.contact_id FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id
-    WHERE l.job_id=? AND j.status<>'signed_off' AND ${livePortalLink}`, jobId);
+export async function currentJobPortalContacts(db: D1Database, actor: Actor, jobId: string) {
+  const links = await rows(db, `SELECT l.contact_id FROM b_portal_links l JOIN b_jobs ON b_jobs.id=l.job_id
+    WHERE l.job_id=? AND b_jobs.status<>'signed_off' AND ${visibleJobSql} AND ${livePortalLink}`, jobId, ...visibleJobParams(actor));
   return new Set(links.map(link => link.contact_id));
 }
 

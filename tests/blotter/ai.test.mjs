@@ -94,6 +94,9 @@ test('AI-001: a separate portal send delivers the exact reviewed reply once to i
   const colleagueJob=await h.json(`/jobs/${s.j.id}`,undefined,colleague);
   assert.equal(colleagueJob.job.access,'task');
   assert.equal(colleagueJob.portal,null);
+  const colleagueReview=await h.json(`/ai/drafts/${draft.id}/reply-review`,undefined,colleague);
+  assert.equal(colleagueReview.delivery,null);
+  assert.ok(colleagueReview.recipients.every(c=>!c.hasPortalLink));
   const searchPath='/search?type=portal%20message&q=Keep%20the%20original%20for%20your%20records';
   assert.ok((await h.json(searchPath,undefined,s.prep)).results.some(r=>r.id===delivered.id));
   assert.ok(!(await h.json(searchPath,undefined,colleague)).results.some(r=>r.id===delivered.id));

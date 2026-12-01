@@ -796,7 +796,7 @@ door. The Capacity screen exposes this read only to the principal.
 
 ## Saved AI reply review
 
-`GET /api/blotter/ai/drafts/:id/reply-review` returns current consented contacts with `hasPortalLink` for this job, eligible original attachments, the saved source fingerprint, the recorded review and its delivery receipt if sent. The caller needs a current human staff session, its required second factor and the saved draft's client and source access.
+`GET /api/blotter/ai/drafts/:id/reply-review` returns current consented contacts, eligible original attachments, the saved source fingerprint and the recorded review. Full job access also exposes current `hasPortalLink` status and the delivery receipt. The caller needs a current human staff session, its required second factor and the saved draft's client and source access.
 
 `POST /api/blotter/ai/drafts/:id/reply-review` records one human acceptance or rejection of an already saved reply. Supply `decision`, edited `value` (at most 1,200 characters), `textSha256` of the trimmed wording, `sourceFingerprint`, explicit `recipients` containing contact `id` and `revision`, and `attachments` containing original `id`, `sha256` and `accessRevision`. Acceptance requires at least one selected contact; an empty attachment list explicitly means no attachments. Rejection requires both lists empty. The old proposal-decision door refuses reply decisions so text-only acceptance cannot bypass this review. Older saved requests without a source fingerprint require a fresh preparation.
 

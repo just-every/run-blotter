@@ -29,15 +29,16 @@ async function recorded(db: D1Database, draftId: string): Promise<Data | null> {
   return review ? { ...review, recipients: JSON.parse(review.recipients), attachments: JSON.parse(review.attachments), historical: !!review.restored } : null;
 }
 
-const deliveryFor = (db: D1Database, reviewId: string) =>
-  stmt(db, 'SELECT id,created_at sentAt FROM b_portal_items WHERE ai_reply_review_id=?', reviewId).first<Data>();
+const deliveryFor = (db: D1Database, actor: Actor, reviewId: string) =>
+  stmt(db, `SELECT p.id,p.created_at sentAt FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id
+    WHERE p.ai_reply_review_id=? AND ${visibleJobSql}`, reviewId, ...visibleJobParams(actor)).first<Data>();
 
 /** Eligible choices disclose existing access; this door creates no contact or document grant. */
 export async function replyReviewState(db: D1Database, actor: Actor, draftId: string) {
   const draft = await readAiDraft(db, actor, draftId);
   insist(draft.output.reply, 'Choose a saved reply draft');
   const recipients: Data[] = [], attachments: Data[] = [];
-  const linkedContacts = await currentJobPortalContacts(db, draft.job_id);
+  const linkedContacts = await currentJobPortalContacts(db, actor, draft.job_id);
   for (const c of await rows(db, 'SELECT id FROM b_client_contacts WHERE client_id=? ORDER BY name,id', draft.client_id)) {
     try {
       const contact = await recipientFor(db, draft.client_id, 'request', c.id);
@@ -56,7 +57,7 @@ export async function replyReviewState(db: D1Database, actor: Actor, draftId: st
   await atomic(db, actor, [session, done]);
   const review = await recorded(db, draftId);
   return { sourceFingerprint: draft.source_fingerprint, recipients, attachments, review,
-    delivery: review ? await deliveryFor(db, review.id) : null };
+    delivery: review ? await deliveryFor(db, actor, review.id) : null };
 }
 
 function selected(value: unknown, label: string, limit: number): Data[] {
@@ -165,7 +166,7 @@ export async function sendAiReply(db: D1Database, actor: Actor, draftId: string,
     await atomic(db, actor, [...sessionGuard(db, actor)]);
     return { delivery, replayed: true };
   };
-  const previous = await deliveryFor(db, review.id);
+  const previous = await deliveryFor(db, actor, review.id);
   if (previous) return replay(previous);
 
   const contact = review.recipients[0];
@@ -179,7 +180,7 @@ export async function sendAiReply(db: D1Database, actor: Actor, draftId: string,
     await atomic(db, actor, [...checks.map(c => c[0]), ...statements, ...checks.map(c => c[1])]);
   } catch (error) {
     if (error instanceof Fault && error.status === 409) {
-      const winner = await deliveryFor(db, review.id);
+      const winner = await deliveryFor(db, actor, review.id);
       if (winner) return replay(winner);
     }
     throw error;

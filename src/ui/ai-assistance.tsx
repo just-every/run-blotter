@@ -163,7 +163,7 @@ function AiReplyReview({ draftId, value, writable, portalSender, busy, act, lega
               setAttachments([]);
               setConfirmed(false);
             }} />
-            {c.name} · {c.email}{!c.hasPortalLink && ' · Needs a job portal link before sending'}
+            {c.name} · {c.email}{portalSender && !c.hasPortalLink && ' · Needs a job portal link before sending'}
           </label>)}
         </fieldset>
         <fieldset><legend>Original attachments</legend>
