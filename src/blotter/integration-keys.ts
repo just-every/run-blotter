@@ -36,13 +36,13 @@ export async function revokeIntegrationKey(db:D1Database,actor:Actor,keyId:strin
  return {id:keyId,status:'revoked'};
 }
 
-/** Moving jobs to a survivor must not give existing keys access to their originals. */
-export function revokeMergedDocumentGrants(db:D1Database,actor:Actor,survivorId:string) {
+/** Moving jobs across a merge boundary requires a fresh principal review on both clients. */
+export function revokeMovedDocumentGrants(db:D1Database,actor:Actor,survivorId:string,mergedId:string) {
  return [stmt(db,`INSERT INTO b_audit(id,actor,action,object_id,detail,at)
-   SELECT lower(hex(randomblob(16))),?,'integration.document_grant_revoked',s.key_id,json_object('clientId',s.client_id,'reason','Client merge moved jobs'),?
+   SELECT lower(hex(randomblob(16))),?,'integration.document_grant_revoked',s.key_id,json_object('clientId',s.client_id,'reason','Client merge changed job custody'),?
    FROM b_integration_clients s JOIN b_integration_keys k ON k.id=s.key_id
-   WHERE s.client_id=? AND s.download_originals=1 AND k.status='active'`,actor.email,now(),survivorId),
-  stmt(db,'UPDATE b_integration_clients SET download_originals=0 WHERE client_id=? AND download_originals=1',survivorId)];
+   WHERE s.client_id IN (?,?) AND s.download_originals=1 AND k.status='active'`,actor.email,now(),survivorId,mergedId),
+  stmt(db,'UPDATE b_integration_clients SET download_originals=0 WHERE client_id IN (?,?) AND download_originals=1',survivorId,mergedId)];
 }
 
 export async function suspendIntegrationKey(db:D1Database,keyId:string) {

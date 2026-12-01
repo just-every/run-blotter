@@ -199,6 +199,7 @@ test('API-002 / BASE-001 scoped document downloads return originals, audit the k
   const key = await mint(h, [clients[0]], ['documents:download', 'clients:create']);
   const metadata = await mint(h, [clients[0]], ['documents:metadata']);
   const downloadable = await mint(h, [clients[0], clients[1]], ['documents:download']);
+  const movedClientKey = await mint(h, [clients[1], clients[2]], ['documents:download']);
   const original = Buffer.from([0, 255, 13, 10, 128, 65, 1]);
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
   const requestFor = async (job) => (await h.json('/jobs/' + job.id, undefined, h.owner)).requests[0].id;
@@ -206,6 +207,7 @@ test('API-002 / BASE-001 scoped document downloads return originals, audit the k
    name: 'Statement.bin', mime: 'application/octet-stream', contentBase64: original.toString('base64'),
   }, h.owner);
   const file = await upload(jobs[0]);
+  const remaining = await upload(jobs[0]);
   const otherGranted = await upload(jobs[1]);
   const outside = await upload(jobs[2]);
   const restricted = await upload(jobs[0]);
@@ -247,7 +249,7 @@ test('API-002 / BASE-001 scoped document downloads return originals, audit the k
   for (const [ref, bytes] of [[file.id, original], [completed.fileId, packet]]) {
    const row = events.find(event => event.object_id === ref);
    assert.equal(row.actor, `owner@example.test (integration: ${key.id})`);
-   assert.deepEqual(JSON.parse(row.detail), {channel:'integration', keyId:key.id, clientId:clients[0].id, sha256:hash(bytes)});
+   assert.deepEqual(JSON.parse(row.detail), {channel:'integration', keyId:key.id, clientId:clients[0].id, jobId:jobs[0].id, sha256:hash(bytes)});
   }
   const day = events[0].at.slice(0, 10);
   const csv = await h.request(`/api/blotter/security/access-log.csv?from=${day}&to=${day}`, undefined, h.owner);
@@ -257,26 +259,61 @@ test('API-002 / BASE-001 scoped document downloads return originals, audit the k
   assert.ok(preview.externalCopies.some(copy => copy.source === 'integration-downloads' && copy.count === 2 && copy.holder.includes('owner@example.test')));
 
   const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+  const scopeRows = async (app) => (await app.json('/integration-keys', undefined, app.owner)).clients;
+  const originalScopes = await scopeRows(h);
+  assert.deepEqual(originalScopes.filter(row => row.key_id === key.id).map(row => [row.client_id, row.download_originals]).sort(),
+   [[clients[0].id, 1], [created.clientId, 0]].sort());
+  assert.ok(!archive.includes(downloadable.key));
   restored = await harness();
-  await restored.json('/restore', {archive, confirm:'RESTORE', acknowledge:'erasure history unverified: supply your latest erasure journal'}, restored.owner);
   assert.equal((await download(restored, file.id, downloadable)).status, 401);
-  const restoredFile = await restored.request(`/api/blotter/documents/${completed.fileId}/file`, undefined, restored.owner);
-  assert.equal(restoredFile.status, 200);
-  assert.deepEqual(Buffer.from(await restoredFile.arrayBuffer()), packet);
+  await restored.json('/restore', {archive, confirm:'RESTORE', acknowledge:'erasure history unverified: supply your latest erasure journal'}, restored.owner);
+  assert.deepEqual(await scopeRows(restored), originalScopes);
+  assert.equal((await download(restored, file.id, downloadable)).status, 401);
   const restoredEvents = (await restored.json('/team', undefined, restored.owner)).audit;
-  assert.ok(events.every(event => restoredEvents.some(row => row.id === event.id && row.actor === event.actor)));
+  for (const event of events) assert.deepEqual(restoredEvents.find(row => row.id === event.id), event);
+  for (const [ref, bytes] of [[file.id, original], [completed.fileId, packet]]) {
+   const restoredFile = await restored.request(`/api/blotter/documents/${ref}/file`, undefined, restored.owner);
+   assert.equal(restoredFile.status, 200);
+   assert.deepEqual(Buffer.from(await restoredFile.arrayBuffer()), bytes);
+  }
+  await restored.close();
+  restored = undefined;
+
+  const beforeInternal = await download(h, completed.fileId, downloadable);
+  assert.equal(beforeInternal.status, 200);
+  await beforeInternal.arrayBuffer();
+  const packetAccess = `/documents/${completed.fileId}/access`;
+  const {revision} = await h.json(packetAccess, undefined, h.owner);
+  await h.json(packetAccess, {revision, visibility:'internal', contactIds:[]}, h.owner);
+  await deny(completed.fileId, downloadable, 404);
 
   await h.json(`/files/${file.id}/erase`, {confirm:'Statement.bin', reason:'Remove original at client request'}, h.owner);
   await deny(file.id, downloadable, 404);
-  await h.json('/restore', {archive, confirm:'RESTORE'}, h.owner, 409);
+  const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+  restored = await harness();
+  const stale = await restored.json('/restore', {archive, journal, confirm:'RESTORE'}, restored.owner, 409);
+  assert.match(stale.error, /erasure_epoch/);
 
-  await h.json('/clients/merge', {survivor:clients[0].id, merged:clients[2].id, keep:{name:'survivor'}}, h.owner);
+  const merge = await h.json('/clients/merge', {survivor:clients[0].id, merged:clients[2].id, keep:{name:'survivor'}}, h.owner);
   await deny(outside.id, downloadable, 404);
+  await deny(outside.id, movedClientKey, 404);
   assert.equal((await download(h, otherGranted.id, downloadable)).status, 200);
-  const reviewed = await mint(h, [clients[0]], ['documents:download']);
+  const reviewed = await mint(h, [clients[0], clients[1]], ['documents:download']);
+  await deny(completed.fileId, reviewed, 404);
   const mergedFile = await download(h, outside.id, reviewed);
   assert.equal(mergedFile.status, 200);
   assert.deepEqual(Buffer.from(await mergedFile.arrayBuffer()), original);
+  const survivorFile = await download(h, remaining.id, reviewed);
+  assert.equal(survivorFile.status, 200);
+  await survivorFile.arrayBuffer();
+  await h.json(`/clients/merges/${merge.id}/undo`, {}, h.owner);
+  await deny(outside.id, movedClientKey, 404);
+  await deny(remaining.id, reviewed, 404);
+  const grants = await scopeRows(h);
+  assert.equal(grants.find(row => row.key_id === reviewed.id && row.client_id === clients[0].id).download_originals, 0);
+  assert.equal(grants.find(row => row.key_id === reviewed.id && row.client_id === clients[1].id).download_originals, 1);
+  const movedPreview = await h.json(`/clients/${clients[2].id}/erasure/preview`, undefined, h.owner);
+  assert.ok(movedPreview.externalCopies.some(copy => copy.source === 'integration-downloads' && copy.count === 1));
  } finally {
   await restored?.close();
   await h.close();

@@ -14,7 +14,7 @@
 // on the surviving contact, and undo restores both sides exactly.
 import { client, fieldRows, linked } from './duplicates';
 import { grantedContacts } from './marketing-consent';
-import { revokeMergedDocumentGrants } from './integration-keys';
+import { revokeMovedDocumentGrants } from './integration-keys';
 import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 const UNDO_MS = 30 * 24 * 60 * 60 * 1000;
@@ -98,7 +98,8 @@ export async function mergeClients(db: D1Database, actor: Actor, body: Data) {
   const [sOk, sDone] = guard(db, 'EXISTS(SELECT 1 FROM b_clients WHERE id=? AND revision=? AND merged_into IS NULL)', s.id, s.revision);
   const [mOk, mDone] = guard(db, 'EXISTS(SELECT 1 FROM b_clients WHERE id=? AND revision=? AND merged_into IS NULL)', m.id, m.revision);
   const [sSame, sSameDone] = sameCounts(db, s.id, before), [mSame, mSameDone] = sameCounts(db, m.id, from);
-  await atomic(db, actor, [sOk, sDone, mOk, mDone, sSame, sSameDone, mSame, mSameDone,
+  const [sameJobs, jobsDone] = guard(db, '(SELECT json_group_array(id) FROM (SELECT id FROM b_jobs WHERE client_id=? ORDER BY id))=?', m.id, JSON.stringify(moved.jobs));
+  await atomic(db, actor, [sOk, sDone, mOk, mDone, sSame, sSameDone, mSame, mSameDone, sameJobs, jobsDone,
     stmt(db, `INSERT INTO b_client_merges(id,survivor_id,merged_id,choices,authority,survivor_before,survivor_seen,revision_after,moved,linked_after,merged_by,merged_at,undo_until)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, mergeId, s.id, m.id, JSON.stringify(choices), authority, JSON.stringify(pick(s)), JSON.stringify(pick(seen!)), revision,
       JSON.stringify(moved), JSON.stringify(after), actor.email, at.toISOString(), new Date(at.getTime() + UNDO_MS).toISOString()),
@@ -106,7 +107,7 @@ export async function mergeClients(db: D1Database, actor: Actor, body: Data) {
     stmt(db, "UPDATE b_sms_consents SET invalidated_at=?,invalidation_reason='Entity merged; a fresh client choice is required' WHERE (client_id IN (?,?) OR contact_id IN (SELECT id FROM b_client_contacts WHERE client_id IN (?,?))) AND invalidated_at IS NULL", at.toISOString(), s.id, m.id, s.id, m.id),
     // Existing credentials are never widened by a merge.
     stmt(db,'UPDATE b_portal_links SET revoked_at=? WHERE revoked_at IS NULL AND job_id IN (SELECT id FROM b_jobs WHERE client_id IN (?,?))',at.toISOString(),s.id,m.id),
-    ...(moved.jobs.length ? revokeMergedDocumentGrants(db, actor, s.id) : []),
+    ...(moved.jobs.length ? revokeMovedDocumentGrants(db, actor, s.id, m.id) : []),
     ...mergedContacts.map(c => {
       const same = c.active && c.email && survivorContacts.find(x => x.active && x.email === c.email);
       return same ? stmt(db,"UPDATE b_client_contacts SET client_id=?,active=0,revision=? WHERE id=?",s.id,id(),c.id)
@@ -173,6 +174,7 @@ export async function undoMerge(db: D1Database, actor: Actor, mergeId: string) {
     m.survivor_id, m.revision_after, m.merged_id, m.survivor_id, at, m.undo_until);
   const [same, sameDone] = sameCounts(db, m.survivor_id, JSON.parse(m.linked_after));
   await atomic(db, actor, [ok, done, same, sameDone,
+    ...(moved.jobs.length ? revokeMovedDocumentGrants(db, actor, m.survivor_id, m.merged_id) : []),
     stmt(db, 'UPDATE b_clients SET merged_into=NULL WHERE id=?', m.merged_id),
     ...(moved.contacts ?? []).map((c: Data) => stmt(db,'UPDATE b_client_contacts SET client_id=?,email=?,active=?,revision=? WHERE id=?',m.merged_id,c.email,c.active,c.revision,c.id)),
     // The surviving contact gets back its own email consent, and the merge's marketing holds lift.

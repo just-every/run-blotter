@@ -30,6 +30,8 @@ export async function integrationDownload(db: D1Database, actor: Actor, fileKey:
     JOIN b_integration_clients s ON s.client_id=c.id AND s.key_id=? AND s.download_originals=1
     WHERE f.file_key=? AND c.erased_at IS NULL AND c.merged_into IS NULL AND f.content_base64 IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM b_sensitive_documents d WHERE d.file_key=f.file_key)
+    AND NOT EXISTS(SELECT 1 FROM b_document_access a WHERE a.file_key=f.file_key
+      AND (a.visibility='internal' OR a.sha256<>f.sha256 OR a.client_id IS NOT f.client_id OR a.job_id IS NOT f.job_id))
     AND (f.kind<>'deliverable' OR NOT ${gateLockedSql})`;
   const params = [grant.keyId, fileKey, fileKey];
   const file = await stmt(db, `SELECT f.* ${scopedFile}`, ...params).first<Data>();
@@ -38,7 +40,7 @@ export async function integrationDownload(db: D1Database, actor: Actor, fileKey:
   const [check, done] = guard(db, `EXISTS(SELECT 1 ${scopedFile} AND f.client_id=? AND f.job_id IS ? AND f.sha256=?)`,
     ...params, file.client_id, file.job_id, file.sha256);
   await atomic(db, actor, [check, audit(db, actor, 'file.downloaded', file.file_key, JSON.stringify({
-    channel: 'integration', keyId: grant.keyId, clientId: file.client_id, sha256: file.sha256,
+    channel: 'integration', keyId: grant.keyId, clientId: file.client_id, jobId: file.job_id, sha256: file.sha256,
   })), done]);
   return response;
 }

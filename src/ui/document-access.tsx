@@ -6,7 +6,11 @@ function historyDetail(entry:Row,contacts:Row[]) {
  if(!['file.downloaded','file.access_changed','file.access_inherited','file.share_created','file.share_rotated','file.share_revoked'].includes(entry.action))return prose(entry.detail);
  const data=JSON.parse(entry.detail);
  const name=(id:string)=>contacts.find(c=>c.id===id)?.name??'previously authorized contact';
- if(entry.action==='file.downloaded')return data.channel==='staff'?'Staff access':'Client link; personal identity not verified';
+ if(entry.action==='file.downloaded') {
+  if(data.channel==='staff')return 'Staff access';
+  if(data.channel==='integration')return 'Integration key; personal identity not verified';
+  return 'Client link; personal identity not verified';
+ }
  if(entry.action==='file.access_changed')return data.visibility==='internal'?'Internal only':`Selected contacts: ${data.contactIds.map(name).join(', ')}`;
  if(entry.action==='file.access_inherited')return 'Same visibility and recipients as the preceding version';
  return `${name(data.contactId)}${data.expiresAt ? `; expires ${when(data.expiresAt)}` : ''}`;
@@ -20,7 +24,8 @@ export function DocumentAccess({fileRef,run}:{fileRef:string;run:Run}) {
  const issue=async(action:()=>Promise<Row>)=>{setLink(await action());await load()};
  return <details onToggle={e=>{if(e.target===e.currentTarget&&e.currentTarget.open)run(load)}}><summary>Document access and shares</summary>
   {access&&<div className="stack" style={{minWidth:0,overflowWrap:'anywhere'}} key={access.revision??'internal'}>
-   <p><strong>{access.file.name}</strong> · {access.visibility==='internal'?'Internal only':'Selected contacts'}</p>
+   <p><strong>{access.file.name}</strong> · {access.visibility==='contacts'?'Selected contacts':access.revision?'Internal only':'No contact access'}</p>
+   {!access.revision&&access.file.clientId&&access.canManage&&<p>A principal can authorize integration downloads for this client. Save Internal only to block those downloads for this file.</p>}
    <p className="muted">Staff access follows the job's existing permissions. Contact permissions apply only to this file.</p>
    <ul>{access.contacts.map((c:Row)=><li key={c.id}>{c.name} &lt;{c.email}&gt;: {c.granted?'Granted':c.eligible?'No access':c.reason}</li>)}</ul>
    {access.canManage&&<>
@@ -47,7 +52,7 @@ export function DocumentCustody({jobId,run,tick}:{jobId:string;run:Run;tick:numb
  const [files,setFiles]=useState<Row[]>([]);
  useEffect(()=>{api(`/jobs/${jobId}/documents`).then(setFiles).catch(e=>run(async()=>{throw e}))},[jobId,tick]);
  if(!files.length)return null;
- return <section className="panel"><h2>Document custody</h2><p className="muted">Uploads, deliverable versions, task attachments, receipts and notice files. Filing a file keeps it internal until explicitly shared.</p>
-  <ul>{files.map(f=><li key={f.file_key}><a href={`/api/blotter/documents/${encodeURIComponent(f.file_key)}/file`}>{f.name}</a> · {f.kind} · {f.visibility==='internal'?'Internal only':'Selected contacts'}<DocumentAccess fileRef={f.file_key} run={run}/></li>)}</ul>
+ return <section className="panel"><h2>Document custody</h2>
+  <ul>{files.map(f=><li key={f.file_key}><a href={`/api/blotter/documents/${encodeURIComponent(f.file_key)}/file`}>{f.name}</a> · {f.kind} · {f.visibility==='internal'?'No contact access':'Selected contacts'}<DocumentAccess fileRef={f.file_key} run={run}/></li>)}</ul>
  </section>;
 }
