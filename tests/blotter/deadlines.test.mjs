@@ -270,7 +270,7 @@ test('Practitioner rejection reopens a signed-off return once and preserves both
     await h.json(filingDoor(target), { ...rejection, fileId: file.id, taxYear: 2024 }, prep, 409);
     assert.deepEqual((await read()).acknowledgments, []);
     let rejectionFile;
-    await filingReworkJourney(h, { client, rejection, acceptance, afterRejection: async () => {
+    await filingReworkJourney(h, { rejection, acceptance, afterRejection: async () => {
       const first = await read();
       rejectionFile = first.source.fileId;
       assert.equal(await (await h.request('/api/blotter/files/' + rejectionFile, undefined, h.owner)).text(), 'Synthetic agency rejection');
@@ -296,13 +296,19 @@ test('Practitioner rejection reopens a signed-off return once and preserves both
     for (const action of ['deadline.filing_rejected', 'deadline.filing_reopened', 'deadline.filing_recorded'])
       assert.equal(history.filter(event => event.action === action && event.actor === 'owner@example.test').length, 1);
     await finishFallbackJob(h, target, prep, reviewer);
+    await fallbackFile(h, previous);
+    await finishFallbackJob(h, previous, prep, reviewer);
     const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     copy = await harness();
     await copy.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, copy.owner);
     assert.deepEqual(await read(copy), current);
     await h.json(`/clients/${client.id}/lifecycle`, { lifecycle: 'archived', revision: (await h.json(`/clients/${client.id}/detail`, undefined, h.owner)).revision }, h.owner);
     const preview = await h.json(`/clients/${client.id}/erasure/preview`, undefined, h.owner);
+    assert.deepEqual(preview.blockers, []);
     assert.equal(preview.retained.find(item => item.key === 'filing_rejections').count, 1);
+    const receipt = await h.json(`/clients/${client.id}/erasure`, { planHash: preview.planHash, confirm: client.name, reason: 'Synthetic client erasure' }, h.owner);
+    assert.equal(receipt.retained.exceptions.find(item => item.key === 'filing_rejections').count, 1);
+    await h.json(filingDoor(target), undefined, h.owner, 404);
   } finally { await h.close(); if (copy) await copy.close(); }
 });
 
@@ -353,7 +359,7 @@ test('Practitioner fallback binds the exact return once, preserves source proven
     for (const patch of [{ stack: 'Drake' }, { noStatusDeclaration: 'Changed intent' }, { submissionId: 'synthetic-blotter-25' }, { acceptedOn: '2026-04-11' }]) await h.json(filingDoor(current), { ...body, ...patch }, prep, 409);
     assert.deepEqual(await read(), first, 'Changed intent leaves the accepted source untouched');
     const priorBody = { ...body, jobId: prior.id, taxYear: 2024, stack: 'Drake', fileId: priorFile.id, submissionId: 'synthetic-blotter-26', acceptedOn: '2025-04-10' };
-    await filingStatusJourney(h, { client, body: priorBody, file: priorFile, bytes: 'synthetic-blotter-20 agency acceptance' });
+    await filingStatusJourney(h, { body: priorBody, file: priorFile, bytes: 'synthetic-blotter-20 agency acceptance' });
     assert.equal((await read(prior)).source.stack, 'Drake');
     // Bind an existing native acknowledgment without writing a second one.
     await h.json(`/jobs/${other.id}/deadline/filing`, { fileId: foreignFile.id, submissionId: 'synthetic-blotter-27', acceptedOn: '2026-04-10' }, h.owner);

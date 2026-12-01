@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 
-async function withFilingPanel(h, client, year, visit) {
+async function withFilingPanel(h, jobId, visit) {
   const browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}), args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
@@ -10,9 +10,7 @@ async function withFilingPanel(h, client, year, visit) {
     const page = await context.newPage(); page.setDefaultTimeout(20_000);
     await page.goto(h.origin + '/app');
     if (new URL(page.url()).pathname === '/setup') { await page.getByRole('checkbox').check(); await page.getByRole('button', { name: 'Finish setup' }).click(); await page.waitForURL('**/app'); }
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
-    const row = page.locator('table tbody tr').filter({ has: page.getByText(client.name, { exact: true }) }).filter({ hasText: String(year) });
-    await row.getByRole('button', { name: 'Open', exact: true }).click();
+    await page.goto(h.origin + '/app?job=' + jobId);
     const panel = page.getByRole('region', { name: 'Practitioner filing source', exact: true });
     await visit({ panel, page, context });
     await context.close();
@@ -28,7 +26,7 @@ async function fillDeclaration(panel, body) {
 
 // Invoked unconditionally from the deadline public-door journeys in push Verify.
 export async function filingStatusJourney(h, fixture) {
-  await withFilingPanel(h, fixture.client, fixture.body.taxYear, async ({ panel, page, context }) => {
+  await withFilingPanel(h, fixture.body.jobId, async ({ panel, page, context }) => {
     await panel.getByText('Record a no-status fallback', { exact: true }).click();
     await fillDeclaration(panel, fixture.body);
     await panel.getByLabel('Fallback acknowledgment file', { exact: true }).selectOption(fixture.body.fileId);
@@ -64,8 +62,8 @@ export async function filingStatusJourney(h, fixture) {
   });
 }
 
-export async function filingReworkJourney(h, { client, rejection, acceptance, afterRejection }) {
-  await withFilingPanel(h, client, rejection.taxYear, async ({ panel }) => {
+export async function filingReworkJourney(h, { rejection, acceptance, afterRejection }) {
+  await withFilingPanel(h, rejection.jobId, async ({ panel }) => {
     await panel.getByText('Record a no-status fallback', { exact: true }).click();
     await fillDeclaration(panel, rejection);
     await panel.getByLabel('Acknowledgment outcome', { exact: true }).selectOption('rejected');

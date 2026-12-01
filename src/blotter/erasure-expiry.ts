@@ -81,11 +81,16 @@ export async function confirmExpiry(db: D1Database, actor: Actor, body: Data) {
   const held = list.held.find(r => r.kind === body.kind && r.id === body.id);
   insist(!held, `This record is preserved by hold ${String(held?.heldBy?.[0]?.id ?? '').slice(0, 8)} (${held?.heldBy?.[0]?.reason}). Release the hold first.`, 409);
   insist(item, 'This record is not past its retention date, was already erased, or is not retained', 409);
-  const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id)!, at = now(), list2 = effects(record, at, list.today);
+  const jobRevision = item.kind === 'job' ? await stmt(db, "SELECT revision FROM b_jobs WHERE id=? AND status='signed_off'", item.id).first<string>('revision') : null;
+  const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id);
+  insist(record && record.expiry < list.today, 'This record has changed. Refresh the retention preview.', 409);
+  const at = now(), list2 = effects(record, at, list.today);
   const triggers = await rows(db, `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${[...GUARDS, 'b_exports_transition','b_invoice_document_immutable'].map(() => '?').join(',')})`, ...GUARDS, 'b_exports_transition','b_invoice_document_immutable');
   const service = await createPortability({ db, policy }), expiryId = id();
   const [check, release] = guard(db, 'NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind=? AND record_id=?)', item.kind, item.id);
-  const batch: D1PreparedStatement[] = [check,...(record.kind==='invoice'?guard(db,noInvoiceOpenBalanceSql,record.clientIds[0],record.clientIds[0]):[]), ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
+  const liveRecord = record.kind === 'job' ? guard(db, "EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND status='signed_off' AND revision=?)", record.id, jobRevision)
+    : record.kind === 'invoice' ? guard(db, noInvoiceOpenBalanceSql, record.clientIds[0], record.clientIds[0]) : [];
+  const batch: D1PreparedStatement[] = [check, ...liveRecord, ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
     stmt(db, 'INSERT INTO b_expiry_erasures(id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts,journal_epoch) VALUES(?,?,?,?,?,?,?,?,0)', expiryId, item.kind, item.id, item.clientIds[0] ?? null, reason, actor.email, at, JSON.stringify(item.effects))];
   for (const e of list2) batch.push(stmt(db, e.action === 'delete' ? `DELETE FROM ${e.table} WHERE ${e.where}` : `UPDATE ${e.table} SET ${e.set} WHERE ${e.where}`));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(), audit(db, actor, 'retention.expired', item.id, `${item.kind}; ${item.class}; ${reason}`), release);

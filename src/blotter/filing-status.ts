@@ -56,9 +56,10 @@ function returnGuard(db: D1Database, actor: Actor, { j, d, identity }: ReturnCon
     AND EXISTS(SELECT 1 FROM b_clients WHERE id=? AND erased_at IS NULL AND merged_into IS NULL)
     AND EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id=s.operator_id WHERE s.id=? AND s.operator_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.operator_version=o.version)
     AND EXISTS(SELECT 1 FROM b_job_deadlines d JOIN b_deadline_rules r ON r.key=d.rule_key WHERE d.job_id=? AND d.rule_key=? AND d.period_end=?
-      AND json_extract(r.definition,'$.form')=? AND json_extract(r.definition,'$.jurisdiction')=?)`,
+      AND json_extract(r.definition,'$.form')=? AND json_extract(r.definition,'$.jurisdiction')=?)
+    AND NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind='job' AND record_id=?)`,
     j.id, j.revision, ...visibleJobParams(actor), j.client_id, actor.sessionId, actor.id, Date.now(),
-    j.id, d.rule_key, d.period_end, identity.form, identity.jurisdiction);
+    j.id, d.rule_key, d.period_end, identity.form, identity.jurisdiction, j.id);
 }
 
 function writableStaff(actor: Actor) {
