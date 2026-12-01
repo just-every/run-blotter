@@ -36,14 +36,17 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
     const client = await h.json('/clients', { name: 'Maple Studio', contacts: [person('Taylor', 'taylor@example.test'), person('Jo', 'jo@example.test')] }, h.owner);
     const [taylor, jo] = ['taylor@example.test', 'jo@example.test'].map(email => client.contacts.find(c => c.email === email));
     const template = await h.json('/templates', { name: 'Monthly close', recurrence: 'monthly', steps: 'Review', requests: 'Bank statement' }, h.owner);
-    const jobFor = async (periodStart, contact) => {
-      const job = await h.json('/jobs', { clientId: client.id, templateId: template.id, periodStart, dueDate: '2034-12-15', dueNote: 'Agreed', preparerEmail: 'owner@example.test', reviewerEmail: 'owner@example.test' }, h.owner);
+    const jobFor = async (periodStart, contact, clientId = client.id) => {
+      const job = await h.json('/jobs', { clientId, templateId: template.id, periodStart, dueDate: '2034-12-15', dueNote: 'Agreed', preparerEmail: 'owner@example.test', reviewerEmail: 'owner@example.test' }, h.owner);
       const [request] = (await h.json('/jobs/' + job.id, undefined, h.owner)).requests;
-      await h.json(`/jobs/${job.id}/reminders`, { contactId: contact.id }, h.owner);
-      return { job, request };
+      const reminder = await h.json(`/jobs/${job.id}/reminders`, { contactId: contact.id }, h.owner);
+      return { job, request, linkPath: new URL(reminder.portalUrl).pathname };
     };
     const october = await jobFor('2034-10-01', taylor), november = await jobFor('2034-11-01', taylor), september = await jobFor('2034-09-01', jo);
+    const foreign = await h.json('/clients', { name: 'Oak Studio', contacts: [person('Dana', 'dana@example.test')] }, h.owner);
+    const foreignJob = await jobFor('2034-11-01', foreign.contacts[0], foreign.id);
     const path = `/client/entities/${client.id}`, requestPath = r => `${path}/requests/${r.id}/packet-uploads`;
+    const foreignPath = `/client/entities/${foreign.id}`;
     const bytes = Buffer.from('Synthetic November statement\n'.repeat(11_000));
     const digest = createHash('sha256').update(bytes).digest('hex');
     const meta = { name: 'november.txt', mime: 'text/plain', size: bytes.length, sha256: digest, pageCount: 1 };
@@ -71,7 +74,9 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
     await h.json(requestPath(november.request), undefined, other, 404);
     await h.json(requestPath(november.request), meta, other, 404);
     await h.json(requestPath(november.request), meta, allowed, 403, { origin: 'https://outside.example.test' });
-    await h.json(requestPath(november.request).replace(path, '/client/entities/another-entity'), meta, allowed, 404);
+    await h.json(foreignPath, undefined, allowed, 404);
+    await h.json(requestPath(foreignJob.request).replace(path, foreignPath), meta, allowed, 404);
+    await h.json(requestPath(foreignJob.request), meta, allowed, 404);
 
     const note = 'Please send the full November statement.';
     await portalDocumentsJourney(h, { allowed, other, november, october, september, bytes, name: meta.name, note, returnRequest: async () => {
@@ -86,10 +91,23 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
 
     const pending = await h.json(requestPath(november.request), meta, allowed);
     const packet = `${path}/packet-uploads/${pending.id}`;
-    for (let offset = 0; offset < bytes.length; offset += pending.limits.chunkBytes) {
+    const linkRequests = linkPath => `${linkPath}/requests/${november.request.id}/packet-uploads`;
+    const append = async offset => {
       const chunk = bytes.subarray(offset, offset + pending.limits.chunkBytes);
-      await h.json(packet + '/chunks', { offset, chunkId: `chunk-${offset}`, contentBase64: chunk.toString('base64'), sha256: createHash('sha256').update(chunk).digest('hex') }, allowed);
-    }
+      return h.json(packet + '/chunks', { offset, chunkId: `chunk-${offset}`, contentBase64: chunk.toString('base64'), sha256: createHash('sha256').update(chunk).digest('hex') }, allowed);
+    };
+    const first = await append(0);
+    const linked = await h.json(linkRequests(november.linkPath), meta);
+    assert.deepEqual((await h.json(linkRequests(november.linkPath))).map(u => u.id), [linked.id], 'An emailed link only lists its own uploads');
+    assert.equal((await h.json(requestPath(november.request), undefined, allowed)).some(u => u.id === linked.id), false, 'The signed-in list excludes emailed-link uploads');
+    await h.json(`${path}/packet-uploads/${linked.id}`, undefined, allowed, 404);
+    await h.json(`${november.linkPath}/packet-uploads/${pending.id}`, undefined, undefined, 404);
+
+    const reminder = await h.json(`/jobs/${november.job.id}/reminders`, { contactId: taylor.id }, h.owner);
+    const replacementPath = new URL(reminder.portalUrl).pathname;
+    assert.deepEqual(await h.json(linkRequests(replacementPath)), []);
+    assert.equal((await h.json(requestPath(november.request), undefined, allowed)).find(u => u.id === pending.id)?.receivedBytes, first.receivedBytes, 'Reminder rotation preserves signed-in upload progress');
+    for (let offset = first.receivedBytes; offset < bytes.length; offset += pending.limits.chunkBytes) await append(offset);
     assert.deepEqual(await h.json(packet, undefined, other, 404), await h.json(`${path}/packet-uploads/no-such-upload`, undefined, other, 404));
     await h.json(packet + '/complete', {}, other, 404);
     const { grants } = await h.json(`/clients/${client.id}/portal-access`, undefined, h.owner);
@@ -99,6 +117,7 @@ test('PORTAL-003 signed-in document requests follow upload, staff return and con
     await h.json(requestPath(november.request), meta, allowed, 401);
     await h.json(packet, undefined, allowed, 401);
     await h.json(packet + '/complete', {}, allowed, 401);
+    await h.json(`${replacementPath}/packet-uploads/${pending.id}/complete`, {}, undefined, 404);
     assert.deepEqual(await list(other), [[september.request.id, september.job.id]]);
     const [returned] = (await h.json('/jobs/' + november.job.id, undefined, h.owner)).requests;
     assert.deepEqual([returned.status, returned.files.length], ['requested', 1], 'Denied uploads leave the returned request outstanding');

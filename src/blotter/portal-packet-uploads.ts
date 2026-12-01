@@ -12,6 +12,7 @@ type Context = {
   link: { id: string }; job: { id: string }; contact: { id: string; revision: string };
   request: { id: string; status: string };
 };
+const accountId = (access: Access) => typeof access === 'string' ? null : access.client.accountId;
 
 async function context(db: D1Database, access: Access, requestId: string, notFound = 'Request not found'): Promise<Context> {
   if (typeof access !== 'string') {
@@ -36,8 +37,8 @@ function authority(db: D1Database, access: Access, c: Context, extra = '1', para
   if (typeof access !== 'string') {
     const scope = accountRequestScope(access.client, access.clientId);
     return guard(db, `EXISTS(SELECT 1 ${scope.sql} AND r.id=? AND r.status='requested'
-      AND l.id=? AND c.id=? AND c.revision=?) AND (${extra})`,
-    ...scope.params, c.request.id, c.link.id, c.contact.id, c.contact.revision, ...params);
+      AND c.id=? AND c.revision=?) AND (${extra})`,
+    ...scope.params, c.request.id, c.contact.id, c.contact.revision, ...params);
   }
   return guard(db, `EXISTS(SELECT 1 FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id JOIN b_clients e ON e.id=j.client_id
     JOIN b_client_contacts k ON k.id=l.contact_id AND k.client_id=e.id JOIN b_requests r ON r.job_id=j.id
@@ -57,9 +58,9 @@ function event(db: D1Database, c: Context, action: string, fileId: string) {
 }
 async function load(db: D1Database, access: Access, uploadId: string) {
   const u = await stmt(db, 'SELECT * FROM b_document_uploads WHERE id=?', text(uploadId, 'Upload', 100)).first<Data>();
-  insist(u?.portal_link_id, 'Upload not found', 404);
+  insist(u?.portal_link_id && u.portal_account_id === accountId(access), 'Upload not found', 404);
   const c = await context(db, access, u.request_id, 'Upload not found');
-  insist(u.portal_link_id === c.link.id && u.portal_contact_id === c.contact.id && u.portal_contact_revision === c.contact.revision, 'Upload not found', 404);
+  insist((typeof access !== 'string' || u.portal_link_id === c.link.id) && u.portal_contact_id === c.contact.id && u.portal_contact_revision === c.contact.revision, 'Upload not found', 404);
   insist(u.expires_at > now(), 'This upload expired. Start again with the original.', 410);
   if (u.state === 'completed') insist(await stmt(db, 'SELECT 1 FROM b_files WHERE id=? AND erased_at IS NULL', u.file_id).first(), 'Original no longer available', 404);
   else insist(collecting(access, c), 'This request no longer accepts uploads', 409);
@@ -70,8 +71,11 @@ export async function portalPacketStatus(db: D1Database, access: Access, uploadI
 }
 export async function portalPacketList(db: D1Database, access: Access, requestId: string) {
   const c = await context(db, access, requestId);
-  return (await rows(db, `SELECT * FROM b_document_uploads WHERE portal_link_id=? AND portal_contact_id=? AND portal_contact_revision=? AND request_id=? AND expires_at>? ORDER BY created_at DESC`,
-    c.link.id, c.contact.id, c.contact.revision, requestId, now())).map(packetSummary);
+  const scope = typeof access === 'string'
+    ? { sql: 'portal_account_id IS NULL AND portal_link_id=?', id: c.link.id }
+    : { sql: 'portal_account_id=?', id: access.client.accountId };
+  return (await rows(db, `SELECT * FROM b_document_uploads WHERE ${scope.sql} AND portal_contact_id=? AND portal_contact_revision=? AND request_id=? AND expires_at>? ORDER BY created_at DESC`,
+    scope.id, c.contact.id, c.contact.revision, requestId, now())).map(packetSummary);
 }
 export async function startPortalPacket(db: D1Database, access: Access, requestId: string, body: Data) {
   const c = await context(db, access, requestId);
@@ -81,9 +85,9 @@ export async function startPortalPacket(db: D1Database, access: Access, requestI
   const uploadId = id(), fileId = id(), at = now(), expires = new Date(Date.now() + PACKET_LIMITS.pendingDays * 86400000).toISOString();
   const [check, release] = authority(db, access, c);
   await purgeDocumentUploads(db);
-  await batch(db, [check, stmt(db, `INSERT INTO b_document_uploads(id,job_id,request_id,file_id,packet_id,version,name,mime,size,sha256,page_count,source,author,created_by,created_at,expires_at,portal_link_id,portal_contact_id,portal_contact_revision)
-    VALUES(?,?,?,?,?,1,?,?,?,?,?,'Client portal',?,?,?,?,?,?,?)`, uploadId, c.job.id, requestId, fileId, fileId, name, mime, size, sha256, pages,
-    `portal contact ${c.contact.id}`, `portal contact ${c.contact.id}`, at, expires, c.link.id, c.contact.id, c.contact.revision), event(db, c, 'file.upload_started', fileId), release]);
+  await batch(db, [check, stmt(db, `INSERT INTO b_document_uploads(id,job_id,request_id,file_id,packet_id,version,name,mime,size,sha256,page_count,source,author,created_by,created_at,expires_at,portal_link_id,portal_contact_id,portal_contact_revision,portal_account_id)
+    VALUES(?,?,?,?,?,1,?,?,?,?,?,'Client portal',?,?,?,?,?,?,?,?)`, uploadId, c.job.id, requestId, fileId, fileId, name, mime, size, sha256, pages,
+    `portal contact ${c.contact.id}`, `portal contact ${c.contact.id}`, at, expires, c.link.id, c.contact.id, c.contact.revision, accountId(access)), event(db, c, 'file.upload_started', fileId), release]);
   return portalPacketStatus(db, access, uploadId);
 }
 export async function appendPortalPacket(db: D1Database, access: Access, uploadId: string, body: Data) {

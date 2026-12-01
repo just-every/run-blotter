@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "169c899f8e0417d5a916ba69f74a78b1b5736ee7cc30eb7b06cc4bd34fd1b0e4",
+      "sha256": "eae9a3bc5ce9f4d412e04b598578df269cbc4fbc32130c0ab8bd460b0218b846",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "530a4504a2d0c5b0762732ccea2fde41604218b343f1c295dac674aef729afae",
+      "sha256": "e36e3a116bd02eddce10493d21459dfa5637457b0821bf2dac701fea451525c3",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "f6f7c40a55193bdcb8761d97e6203117ea59fdee7c3d2e0e7b500d39f0bf4dc6",
+      "sha256": "935b2e9143c46f5ff879ca1c834ad44cc1f785d27bdee3f781c9bd59aea4d1ad",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2548,7 +2548,7 @@
       "executable": false
     },
     "src/blotter/portal-packet-uploads.ts": {
-      "sha256": "44d5cf264a03182acbe722b29543f8861463dbb2ad5d92711f988e9c7217cb61",
+      "sha256": "c1c1baa4e5918b55e3a96d8dc7dbe5125f2e6482917ae9c639ffb9c723e9d51d",
       "executable": false
     },
     "src/blotter/portal-session.ts": {
@@ -6052,7 +6052,7 @@
       "executable": false
     },
     "tests/blotter/portal-accounts.test.mjs": {
-      "sha256": "a96d7f38eb080214125e023b84e7ef9a33fefb6fd1874c0114212711b106024f",
+      "sha256": "b744be3ef29b167575e91492f772a4d2fb336050befdf735e9f694107f0f3867",
       "executable": false
     },
     "tests/blotter/portal-billing-fixture.mjs": {
