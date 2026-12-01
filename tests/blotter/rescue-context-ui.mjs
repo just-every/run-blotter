@@ -61,7 +61,7 @@ export async function rebalanceJourney(h, clients, week) {
     await panel.getByText('38 h → 44 h of 40 h available', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await panel.getByRole('button', { name: 'Approve recommended moves' }).click();
-    await page.getByRole('status').getByText('2 preparation moves approved').waitFor();
+    await page.getByText('2 preparation moves approved', { exact: true }).waitFor();
     await panel.getByText('No preparer on the selected jobs exceeds their estimated weekly capacity.').waitFor();
   });
 }

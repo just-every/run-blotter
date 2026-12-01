@@ -152,11 +152,11 @@ test('Principal rebalances two jobs, rejects an overloaded alternative and stale
       clients.push(await h.json('/clients', { name, entityType: 'individual' }, h.owner));
     }
     const [delgado, brooks, other] = clients;
-    const returns = await h.json('/templates', { name: '1040', recurrence: 'annual', requests: '', tasks: [
+    const returns = await h.json('/templates', { name: '1040', recurrence: 'annual', requests: 'Tax documents', tasks: [
       { label: 'Prepare return', assignee: 'preparer', dueFrom: 'due', dueDays: -1, estimateMinutes: 210 },
       { label: 'Named follow-up', assignee: prep, estimateMinutes: 30 },
     ] }, h.owner);
-    const backlog = await h.json('/templates', { name: 'Weekly commitment', recurrence: 'monthly', requests: '', tasks: [
+    const backlog = await h.json('/templates', { name: 'Weekly commitment', recurrence: 'monthly', requests: 'Source records', tasks: [
       { label: 'Booked preparation', assignee: 'preparer', estimateMinutes: 2040 },
     ] }, h.owner);
     const periodStart = '2025-01-01';

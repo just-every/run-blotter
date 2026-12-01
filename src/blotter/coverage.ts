@@ -23,15 +23,10 @@ const DAY = 86_400_000, AFTER = 14, MAX = 50;
 const shift = (day: string, days: number) => new Date(Date.parse(day + 'T00:00:00Z') + days * DAY).toISOString().slice(0, 10);
 const monday = (day: string) => shift(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7));
 const work = (j: Data) => `${j.client} · ${j.title} · ${j.period_label}`;
-const MEMBERS = `SELECT email,name,role FROM b_members WHERE active=1
+export const coverageMembersSql = `SELECT email,name,role FROM b_members WHERE active=1
   UNION ALL SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active'`;
-const workingGrant = (client: string, address: string, principal: string) =>
+export const coverageGrantSql = (client: string, address: string, principal: string) =>
   `${clientGrantSql(client, address, principal)} AND NOT EXISTS(SELECT 1 FROM b_access_members WHERE email=${address} AND read_only=1)`;
-
-export function coverageRecipients(db: D1Database, clientIds: string[]) {
-  return rows(db, `SELECT p.email,c.value client_id FROM (${MEMBERS}) p CROSS JOIN json_each(?) c
-    WHERE ${workingGrant('c.value', 'p.email', "p.role='owner'")}`, JSON.stringify(clientIds));
-}
 
 export function coverageRoleIssue(j: Data, address: string, role: 'preparer' | 'reviewer', avoid: string[]) {
   if (!avoid.includes(address)) return '';
@@ -72,8 +67,11 @@ async function coveragePlan(db: D1Database, actor: Actor, body: Data) {
     for (const t of templates) { const p = await prerequisite(db, j, t); if (p.job) found.push({ ...p.job, ...await stmt(db, 'SELECT due_date,title,period_label FROM b_jobs WHERE id=?', p.job.id).first<Data>() }); }
     waitsFor.set(j.id, found.map(p => p.id)); prereqDue.set(j.id, found);
   }
-  const people = await rows(db, `${MEMBERS} ORDER BY 1`);
-  const grants = new Set((await coverageRecipients(db, [...new Set<string>(jobs.map(j => j.client_id))])).map(p => JSON.stringify([p.client_id, p.email])));
+  const people = await rows(db, `${coverageMembersSql} ORDER BY 1`);
+  const clients = JSON.stringify([...new Set<string>(jobs.map(j => j.client_id))]);
+  const recipients = await rows(db, `SELECT p.email,c.value client_id FROM (${coverageMembersSql}) p CROSS JOIN json_each(?) c
+    WHERE ${coverageGrantSql('c.value', 'p.email', "p.role='owner'")}`, clients);
+  const grants = new Set(recipients.map(p => JSON.stringify([p.client_id, p.email])));
   const weeks = new Map<string, Map<string, Data>>(), planned = new Map<string, number>(), coverer = new Map<string, string>();
   const week = async (day: string) => {
     const key = monday(day);

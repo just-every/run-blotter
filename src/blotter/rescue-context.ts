@@ -1,6 +1,6 @@
 // Live principal inspection and human approval of preparation coverage.
-import { capacity, shift } from './capacity';
-import { coverageOnLeave, coverageRecipients, coverageRoleIssue, saveCoverage } from './coverage';
+import { capacity, DEFAULT_WEEKLY, shift, weekOf } from './capacity';
+import { coverageGrantSql, coverageMembersSql, coverageOnLeave, coverageRoleIssue, saveCoverage } from './coverage';
 import { deadlineFor, obligations } from './deadlines';
 import { readiness } from './readiness';
 import { flowSteps, pendingStep } from './flow';
@@ -121,7 +121,7 @@ selected_clients AS (
   SELECT id,revision,name FROM b_clients WHERE id IN (SELECT value FROM selection,json_each(selection.clients))
     AND lifecycle='active' AND merged_into IS NULL AND erased_at IS NULL ORDER BY id
 ), candidates AS (
-  SELECT j.id,j.revision,j.client_id,j.preparer_email,j.reviewer_email,j.partner_email,j.due_date,j.due_note,
+  SELECT j.id,j.revision,j.client_id,j.preparer_email,j.reviewer_email,j.partner_email,j.due_date,
     j.title,j.period_label,c.name client,w.name work_type
   FROM b_jobs j JOIN selected_clients c ON c.id=j.client_id JOIN b_work_types w ON w.id=j.work_type_id CROSS JOIN selection
   WHERE j.status='open' AND j.preparer_email=selection.preparer AND j.due_date BETWEEN selection.week AND selection.week_end
@@ -136,32 +136,43 @@ selected_clients AS (
       printf('%+d days',s.due_offset)),j.due_date) due
   FROM b_job_steps s JOIN b_jobs j ON j.id=s.job_id JOIN b_work_types w ON w.id=j.work_type_id
   WHERE j.status<>'signed_off' AND ${pendingStep('s')}
-), staff AS (
-  SELECT email,name,role FROM b_members WHERE active=1
-  UNION ALL SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active'
-)
+), weekly_work AS (
+  SELECT owner,estimate_minutes FROM tasks CROSS JOIN selection WHERE due BETWEEN selection.week AND selection.week_end
+  UNION ALL
+  SELECT j.reviewer_email,j.review_estimate_minutes FROM b_jobs j JOIN b_work_types w ON w.id=j.work_type_id CROSS JOIN selection
+    WHERE j.status<>'signed_off' AND j.due_date BETWEEN selection.week AND selection.week_end
+), demand AS (
+  SELECT owner,SUM(estimate_minutes) minutes,MAX(COALESCE(estimate_minutes,0)=0) unknown FROM weekly_work GROUP BY owner
+), staff AS (${coverageMembersSql})
 SELECT json_object(
   'clients', (SELECT json_group_array(json_array(id,revision)) FROM selected_clients),
   'jobs', (SELECT json_group_array(json_object('id',id,'revision',revision,'client_id',client_id,
     'preparer_email',preparer_email,'reviewer_email',reviewer_email,'partner_email',partner_email,
-    'due_date',due_date,'due_note',due_note,'title',title,'period_label',period_label,'client',client,'work_type',work_type)) FROM candidates),
-  'work', (SELECT json_group_array(json_array(job_id,ordinal,owner,due,estimate_minutes,assignee_role,assignee_email))
-    FROM (SELECT tasks.* FROM tasks CROSS JOIN selection
-      WHERE due BETWEEN selection.week AND selection.week_end OR job_id IN (SELECT id FROM candidates) ORDER BY job_id,ordinal)),
-  'reviews', (SELECT json_group_array(json_array(id,reviewer_email,due_date,review_estimate_minutes))
-    FROM (SELECT j.* FROM b_jobs j JOIN b_work_types w ON w.id=j.work_type_id CROSS JOIN selection
-      WHERE j.status<>'signed_off' AND j.due_date BETWEEN selection.week AND selection.week_end ORDER BY j.id)),
-  'people', (SELECT json_group_array(json_array(email,name,role,weekly_minutes,skills))
-    FROM (SELECT p.*,s.weekly_minutes,s.skills FROM staff p LEFT JOIN b_capacity s USING(email) ORDER BY email,role)),
+    'due_date',due_date,'title',title,'period_label',period_label,'client',client,'work_type',work_type)) FROM candidates),
+  'work', (SELECT json_group_array(json_array(job_id,due,estimate_minutes))
+    FROM (SELECT * FROM tasks WHERE assignee_role='preparer' AND assignee_email IS NULL
+      AND job_id IN (SELECT id FROM candidates) ORDER BY job_id,ordinal)),
+  'people', (SELECT json_group_array(json_array(email,name,weekly_minutes,skills,COALESCE(minutes,0),COALESCE(unknown,0)))
+    FROM (SELECT p.*,s.weekly_minutes,s.skills,d.minutes,d.unknown FROM staff p
+      LEFT JOIN b_capacity s USING(email) LEFT JOIN demand d ON d.owner=p.email ORDER BY email,role)),
+  'grants', (SELECT json_group_array(json_array(client_id,email)) FROM (
+    SELECT c.id client_id,p.email FROM selected_clients c CROSS JOIN staff p
+      WHERE ${coverageGrantSql('c.id', 'p.email', "p.role='owner'")} ORDER BY c.id,p.email)),
   'blocks', (SELECT json_group_array(json_array(id,email,kind,starts_on,ends_on,minutes_per_day))
     FROM (SELECT b.* FROM b_capacity_blocks b CROSS JOIN selection WHERE starts_on<=selection.week_end AND ends_on>=selection.week ORDER BY id))
 ) AS snapshot`;
 
-type Load = Awaited<ReturnType<typeof capacity>>['people'][number];
+type Load = { email: string; name: string; demandMinutes: number; availableMinutes: number };
 type Candidate = { job: Data; minutes: number; recipients: Load[] };
 type Move = { candidate: Candidate; recipient: Load };
-type Work = [jobId: string, ordinal: number, owner: string | null, due: string, minutes: number | null, role: string | null, assignee: string | null];
-type Block = [id: string, person: string, kind: string, startsOn: string, endsOn: string, minutesPerDay: number | null];
+type RebalanceInputs = {
+  clients: [id: string, revision: string][];
+  jobs: Data[];
+  work: [jobId: string, due: string, minutes: number | null][];
+  people: [email: string, name: string, weekly: number | null, skills: string | null, demand: number, unknown: number][];
+  grants: [clientId: string, email: string][];
+  blocks: [id: string, person: string, kind: string, startsOn: string, endsOn: string, minutesPerDay: number | null][];
+};
 
 function bestMoves(candidates: Candidate[], excess: number) {
   const fits = (c: Candidate, p: Load, extra = 0) => p.demandMinutes + c.minutes + extra <= p.availableMinutes;
@@ -197,8 +208,7 @@ function describeMoves(from: Load, moves: Move[]) {
     changes.set(recipient, (changes.get(recipient) ?? 0) + minutes);
     return { jobId: j.id, revision: j.revision, work: `${j.client} · ${j.title} · ${j.period_label}`, workType: j.work_type,
       minutes, from: { preparer: j.preparer_email, reviewer: j.reviewer_email, dueDate: j.due_date },
-      to: { preparer: recipient.email, reviewer: j.reviewer_email, dueDate: j.due_date, dueNote: j.due_note },
-      skillMatch: true, action: 'change', reasons: [] };
+      to: { preparer: recipient.email, reviewer: j.reviewer_email, dueDate: j.due_date } };
   });
   const workloads = [...changes].map(([p, difference]) => ({
     email: p.email, name: p.name, demandBefore: p.demandMinutes, demandAfter: p.demandMinutes + difference, availableMinutes: p.availableMinutes,
@@ -212,35 +222,32 @@ async function rebalance(db: D1Database, actor: Actor, query: Data) {
   const inputs = [week, end, person, JSON.stringify(clientIds)];
   const snapshot = await stmt(db, REBALANCE_INPUTS, ...inputs).first<string>('snapshot');
   insist(snapshot, 'Capacity data is unavailable', 409);
-  const source = JSON.parse(snapshot) as { clients: [string, string][]; jobs: Data[]; work: Work[]; blocks: Block[] };
+  const source = JSON.parse(snapshot) as RebalanceInputs;
   insist(source.clients.length === clientIds.length, 'Select only current active, unerased clients', 404);
   insist(source.jobs.length <= 50, 'This selection exceeds 50 open jobs; select fewer clients', 409);
-  const [load, grants] = await Promise.all([capacity(db, actor, { week }), coverageRecipients(db, clientIds)]);
-  const from = load.people.find(p => p.email === person);
+  const people = source.people.map(([email, name, weekly, skills, demandMinutes, unknown]) => {
+    const blocks = source.blocks.filter(b => b[1] === email).map(([id, , kind, startsOn, endsOn, minutesPerDay]) =>
+      ({ id, kind, startsOn, endsOn, starts_on: startsOn, ends_on: endsOn, minutes_per_day: minutesPerDay }));
+    return { email, name, skills: JSON.parse(skills ?? '[]') as string[], demandMinutes, unknown, blocks,
+      availableMinutes: weekOf(weekly ?? DEFAULT_WEEKLY, blocks, week).available };
+  });
+  const from = people.find(p => p.email === person);
   insist(from, 'Select a current active preparer', 409);
-  const permitted = new Set(grants.map(p => JSON.stringify([p.client_id, p.email])));
-  const unestimated = new Set(load.unscheduled.map(u => u.owner));
-  const leave = source.blocks.map(([, email, kind, startsOn, endsOn]) => ({ email, kind, startsOn, endsOn }));
-  const tasksByJob = new Map<string, Work[]>();
-  for (const task of source.work) {
-    const [jobId, , , , , role, assignee] = task;
-    if (role !== 'preparer' || assignee !== null) continue;
-    if (!tasksByJob.has(jobId)) tasksByJob.set(jobId, []);
-    tasksByJob.get(jobId)!.push(task);
-  }
+  const permitted = new Set(source.grants.map(pair => JSON.stringify(pair)));
   const candidates: Candidate[] = [];
   for (const job of source.jobs) {
-    const tasks = tasksByJob.get(job.id) ?? [];
-    if (!tasks.length || tasks.some(([, , , due, minutes]) => !minutes || due < week || due > job.due_date)) continue;
-    const dates = [job.due_date, ...tasks.map(t => t[3])];
-    const recipients = load.people.filter(p => p.email !== person && !unestimated.has(p.email) &&
+    const tasks = source.work.filter(([jobId]) => jobId === job.id);
+    if (!tasks.length || tasks.some(([, due, minutes]) => !minutes || due < week || due > job.due_date)) continue;
+    const dates = [job.due_date, ...tasks.map(t => t[1])];
+    const recipients = people.filter(p => p.email !== person && !p.unknown &&
       permitted.has(JSON.stringify([job.client_id, p.email])) && p.skills.includes(String(job.work_type).toLowerCase()) &&
       !coverageRoleIssue(job, p.email, 'preparer', [job.reviewer_email, job.partner_email]) &&
-      !dates.some(due => coverageOnLeave(leave.filter(b => b.email === p.email), due)))
+      !dates.some(due => coverageOnLeave(p.blocks, due)))
       .sort((a, b) => (b.availableMinutes - b.demandMinutes) - (a.availableMinutes - a.demandMinutes) || a.email.localeCompare(b.email));
-    candidates.push({ job, minutes: tasks.reduce((sum, t) => sum + t[4]!, 0), recipients });
+    candidates.push({ job, minutes: tasks.reduce((sum, t) => sum + t[2]!, 0), recipients });
   }
-  const moves = from.overloaded ? bestMoves(candidates, from.overMinutes) : [];
+  const excess = from.demandMinutes - from.availableMinutes;
+  const moves = excess > 0 ? bestMoves(candidates, excess) : [];
   const recommended = describeMoves(from, moves);
   const total = moves.reduce((sum, m) => sum + m.candidate.minutes, 0);
   const blocked = moves[0]?.candidate.recipients.find(p => p.demandMinutes + total > p.availableMinutes &&
@@ -269,8 +276,8 @@ export async function approveRebalance(db: D1Database, actor: Actor, body: Data)
   insist(body.fingerprint === plan.fingerprint, 'The workload rebalance changed. Preview it again before approving.', 409);
   // Coverage history retains assignment facts and job references. Client
   // names, work titles and recorded due-date notes stay on their source rows.
-  const lines = plan.recommended.lines.map(({ jobId, revision, from, to, minutes, action }) => ({
-    jobId, revision, from, to: { preparer: to.preparer, reviewer: to.reviewer, dueDate: to.dueDate }, minutes, action,
+  const lines = plan.recommended.lines.map(({ jobId, revision, from, to, minutes }) => ({
+    jobId, revision, from, to, minutes, action: 'change',
   }));
   insist(lines.length, 'There are no preparation moves to approve', 409);
   return saveCoverage(db, actor, {
