@@ -5552,7 +5552,7 @@
       "executable": false
     },
     "src/ui/jobs.tsx": {
-      "sha256": "7d0542edf4e5ef5728e338bd41232feec6cbd82dc922f3de7a43f5760713b551",
+      "sha256": "38bf849c141da90c1239082f4a2f7e4a3eb49c22ba4b446d308ed782d4ae0cf9",
       "executable": false
     },
     "src/ui/messages.tsx": {
@@ -6184,7 +6184,7 @@
       "executable": false
     },
     "tests/blotter/work-queue.test.mjs": {
-      "sha256": "d2ba3c435fae5494b07f1283754260ff9cb9ef931a1c80c66d25ef935dd18904",
+      "sha256": "009b17ce1f8892ee5b1e55c416ad9728aa18e5031379069cdf793364fd9748a7",
       "executable": false
     },
     "tests/email-link.mjs": {

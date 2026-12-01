@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import { harness } from './harness.mjs';
 
+const navigate = (page, name) => page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name, exact: true }).click();
+
 async function openJobs(browser, h, session) {
   const page = await browser.newPage({ ignoreHTTPSErrors: true });
   page.setDefaultTimeout(15_000);
@@ -16,7 +18,7 @@ async function openJobs(browser, h, session) {
     await page.getByRole('button', { name: 'Finish setup' }).click();
     await page.waitForURL('**/app');
   }
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
+  await navigate(page, 'Jobs');
   return page;
 }
 
@@ -38,6 +40,14 @@ test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date ord
       dueDate, dueNote: 'Agreed close date', preparerEmail, reviewerEmail,
     }, h.owner);
   }
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const owner = await openJobs(browser, h, h.owner);
+  const preparer = await openJobs(browser, h, await h.login(pat));
+  await expect(preparer.getByText('No jobs are assigned to you yet.')).toBeVisible();
+  await navigate(owner, 'Inbox');
+  await navigate(preparer, 'Inbox');
+
   const late = await start('Alder Books', '2026-10-24', lee, 'owner@example.test');
   const early = await start('Willow Press', '2026-10-10', pat, riley);
   const detail = await h.json('/jobs/' + early.id, undefined, h.owner);
@@ -46,9 +56,7 @@ test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date ord
   await h.json(request + '/files', { name: 'statement.txt', mime: 'text/plain', contentBase64: Buffer.from('Statement').toString('base64') }, h.owner);
   await h.json(request + '/decide', { decision: 'accept' }, h.owner);
 
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const owner = await openJobs(browser, h, h.owner);
+  await navigate(owner, 'Jobs');
   const table = owner.getByRole('table', { name: 'Jobs queue' });
   const column = label => table.locator(`td[data-label="${label}"]`);
   const clients = ['Willow Press', 'Alder Books'];
@@ -93,15 +101,20 @@ test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date ord
   await reviewQueue.getByRole('row').filter({ hasText: 'Alder Books' }).getByRole('button', { name: 'Open' }).click();
   await expect(reviewer.getByRole('heading', { name: 'Alder Books · Monthly close' })).toBeVisible();
 
-  const preparer = await openJobs(browser, h, await h.login(pat));
+  await navigate(preparer, 'Jobs');
   const myQueue = preparer.getByRole('table', { name: 'Jobs queue' });
   await expect(myQueue.locator('td[data-label="Client"]')).toHaveText([clients[0]]);
   const myAssignee = preparer.getByLabel('Assignee', { exact: true });
-  await expect(myAssignee.getByRole('option', { name: 'Lee Chen' })).toHaveCount(0);
+  await expect(myAssignee.locator(`option[value="${lee}"]`)).toHaveCount(0);
   await myAssignee.selectOption(riley);
   await expect(myQueue.locator('td[data-label="Client"]')).toHaveText([clients[0]]);
   const filtered = await preparer.request.get(h.origin + '/api/blotter/queue?assignee=' + lee);
   assert.equal(filtered.status(), 200);
   assert.deepEqual(await filtered.json(), []);
   assert.equal((await preparer.request.get(h.origin + '/api/blotter/jobs/' + late.id)).status(), 404);
+
+  await h.json('/access/people', { email: riley, readOnly: false, clientIds: [early.client_id] }, h.owner);
+  await navigate(reviewer, 'Jobs');
+  await expect(reviewQueue.locator('td[data-label="Client"]')).toHaveText([clients[0]]);
+  await expect(reviewer.getByLabel('Assignee', { exact: true }).locator(`option[value="${lee}"]`)).toHaveCount(0);
 });
