@@ -8,6 +8,11 @@ import { billingSession, closeBillingWork } from './portal-billing-fixture.mjs';
 const firmDay = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
   .format(new Date(Date.now() + offset * 86_400_000));
 const acknowledge = 'erasure history unverified: supply your latest erasure journal';
+const backup = async h => (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+const archiveRows = (archive, table) => archive.trim().split('\n').map(line => JSON.parse(line))
+  .filter(record => record.kind === 'part').flatMap(part => part.items)
+  .filter(item => item.kind === 'row' && item.table === table).map(item => item.row)
+  .sort((a, b) => a.id.localeCompare(b.id));
 
 async function browserPage(browser, h, cookie) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 850 } });
@@ -35,8 +40,11 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     const otherContact = await billingSession(h, { client: s.client, billing: other });
     const foreign = await h.json('/clients', { name: 'Another entity' }, h.owner);
     const preparer = await h.login('preparer@example.test');
+    const reviewerEmail = 'reviewer@example.test', reviewer = await h.login(reviewerEmail);
+    const grantReviewer = clientIds => h.json('/access/people', { email: reviewerEmail, readOnly: false, clientIds }, h.owner);
     const steps = [2, 4, 9].map((offset, index) => ({ dueDate: firmDay(offset), amountCents: [20000, 30000, 40000][index] }));
     await h.json(staffPath, { installments: steps }, preparer, 403);
+    await h.json(staffPath, { currency: 'AUD', installments: steps }, h.owner, 400);
     await h.json(staffPath, { installments: steps.toReversed() }, h.owner, 400);
     await h.json(staffPath, { installments: [{ ...steps[0], dueDate: '2027-99-99' }, ...steps.slice(1)] }, h.owner, 400);
     await h.json(staffPath, { installments: steps.slice(0, 2) }, h.owner, 409);
@@ -59,6 +67,11 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     await billing.getByRole('button', { name: 'Offer plan in portal' }).click();
     await expect(billing.getByText('Awaiting portal acceptance')).toBeVisible();
     const [offer] = (await detail()).installmentPlans;
+    await grantReviewer([foreign.id]);
+    await h.json(invoicePath, undefined, reviewer, 404);
+    await grantReviewer([foreign.id, s.client.id]);
+    assert.equal((await h.json(invoicePath, undefined, reviewer)).installmentPlans[0].id, offer.id);
+    await grantReviewer([foreign.id]);
     await h.json(staffPath, { installments: steps }, h.owner, 409);
     const accept = `${portalPath}/installment-plans/${offer.id}/accept`;
     const receipt = `${staffPath}/${offer.id}/receipts`;
@@ -104,6 +117,7 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     browser = undefined;
     await h.json(receipt, { amountCents: 25000, reference: 'receipt-1' }, h.owner, 409);
     await h.json(receipt, { amountCents: 65001, reference: 'overpayment' }, h.owner, 409);
+    await h.json(receipt, { currency: 'AUD', amountCents: 100, reference: 'non-usd' }, h.owner, 400);
     let statement = await h.json(portalPath, undefined, customer);
     assert.equal(statement.totals.openCents, 65000);
     assert.deepEqual(statement.installmentPlans[0].installments.map(i => i.remainingCents), [0, 25000, 40000]);
@@ -132,15 +146,32 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     assert.match(missedMail()[0].text, new RegExp(`invoice=${invoiceId}`));
     assert.deepEqual(await alerts(preparer), []);
 
-    const saved = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const saved = await backup(h);
     restored = await harness();
     await restored.json('/restore', { archive: saved, confirm: 'RESTORE', acknowledge }, restored.owner);
     const carried = await restored.json(invoicePath, undefined, restored.owner);
     assert.equal(carried.balance_cents, 65000);
     assert.equal(carried.installmentPlans[0].status, 'held');
+    const reexport = await backup(restored);
+    for (const table of ['b_invoice_installment_plans', 'b_invoice_credits', 'b_invoice_credit_uses', 'b_notifications']) {
+      // Compare the plan's own notifications; unrelated staff notices can change independently.
+      const installmentRows = archive => archiveRows(archive, table).filter(row => table !== 'b_notifications' || row.invoice_plan_id === offer.id);
+      assert.ok(installmentRows(saved).length, `The archive includes ${table} evidence`);
+      assert.deepEqual(installmentRows(reexport), installmentRows(saved), `${table} fields survive export and restore`);
+    }
     await restored.json(receipt, { amountCents: 100, reference: 'restore-receipt' }, restored.owner, 409);
     await restored.scheduled(firmDay(10) + 'T17:00:00Z');
     assert.equal((await restored.json('/notifications', undefined, restored.owner)).filter(n => n.invoice_id === invoiceId && n.kind === 'payment_failed').length, 1);
+
+    await grantReviewer([foreign.id, s.client.id]);
+    await h.json(`/clients/${s.client.id}/unresolved/owner`, { kind: 'invoice', id: invoiceId, owner: reviewerEmail }, h.owner);
+    await h.scheduled(firmDay(6) + 'T19:00:00Z');
+    await h.scheduled(firmDay(7) + 'T19:00:00Z');
+    assert.equal((await alerts(reviewer)).filter(n => n.kind === 'payment_failed').length, 1, 'An open missed installment follows the new billing owner once');
+    assert.deepEqual(await alerts(), [], 'The former owner no longer sees the assigned notices');
+    await h.json(receipt, { amountCents: 100, reference: 'reviewer-receipt' }, reviewer, 403);
+    await grantReviewer([foreign.id]);
+    assert.deepEqual(await alerts(reviewer), [], 'Revoked client scope hides installment notices immediately');
 
     await h.json(receipt, { amountCents: 65000, reference: 'receipt-2' }, h.owner);
     statement = await h.json(portalPath, undefined, customer);
@@ -155,11 +186,15 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     const erasePath = `/clients/${s.client.id}/erasure`;
     const preview = await h.json(`${erasePath}/preview`, undefined, h.owner);
     assert.equal(preview.eligible, true, JSON.stringify(preview.blockers));
+    assert.equal(preview.retained.find(row => row.key === 'billing_installment_plans').count, 1);
+    const observed = preview.externalCopies.filter(copy => copy.source === 'invoice-installment-mail');
+    assert.equal(observed.length, 2, 'Erasure accounts for the provider and staff mailbox copies');
+    assert.ok(observed.every(copy => copy.count === 1));
     const erased = await h.json(erasePath, { planHash: preview.planHash, confirm: s.client.name, reason: 'Synthetic retention request' }, h.owner);
     assert.match(JSON.stringify(erased), /b_invoice_installment_plans/);
     assert.deepEqual((await detail()).installmentPlans, []);
     assert.deepEqual(await alerts(), []);
-    const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const journal = await backup(h);
     await restored.close();
     restored = await harness();
     const stale = await restored.json('/restore', { archive: saved, journal, confirm: 'RESTORE', acknowledge }, restored.owner, 409);

@@ -666,9 +666,15 @@ with their current portal session. An accepted plan pauses ordinary invoice
 reminders. Staff record a settled external receipt using `amountCents` and
 `reference` at `POST /api/blotter/invoices/:id/installment-plans/:plan/receipts`.
 Confirmed balance reductions cover the earliest installments first. The
-invoice owner gets a notice for each unpaid installment after its due day in
-the firm's time zone. Staff can end the plan with a `reason` at
+current invoice owner gets a notice for each unpaid installment after its due
+day in the firm's time zone, while they can read that client's billing records.
+Staff can end the plan with a `reason` at
 `POST /api/blotter/invoices/:id/installment-plans/:plan/withdraw`.
+
+Native archives carry installment schedules, acceptance dates, applied receipts
+and linked notices. Open offers and accepted plans are exported as held history.
+Restoring an archive does not resume plan notices or allow new receipts against
+a held plan.
 
 Plan acceptance only records agreement to the dates and amounts. Multi-invoice
 payment, saved-method management, auto-pay and installment debit mandates

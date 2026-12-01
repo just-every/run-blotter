@@ -43,6 +43,8 @@ export function invoiceRetainedRows(clientId: string, owner: string) {
       sql: `SELECT count(*) n FROM b_invoices WHERE client_id=${c} AND number IS NOT NULL AND erased_at IS NULL` },
     { key: 'billing_invoice_credits', cls: 'billing' as const, label: 'Recorded deposits, credits and allocation references', reason: 'Billing evidence stays with its invoiced allocations until confirmed expiry.', owner,
       sql: `SELECT count(*) n FROM b_invoice_credits WHERE client_id=${c}` },
+    { key: 'billing_installment_plans', cls: 'billing' as const, label: 'Installment schedules and acceptance dates', reason: 'The invoice keeps the schedule and attribution after the contact link is removed.', owner,
+      sql: `SELECT count(*) n FROM b_invoice_installment_plans p JOIN b_invoices i ON i.id=p.invoice_id WHERE i.client_id=${c}` },
     { key: 'billing_invoice_writeoffs', cls: 'billing' as const, label: 'Approved write-offs with their reasons and approvers', reason: 'Billing evidence stays with its invoice until confirmed expiry.', owner,
       sql: `SELECT count(*) n FROM b_invoice_writeoffs WHERE client_id=${c}` },
   ];
@@ -97,6 +99,15 @@ export async function invoiceObservedCopies(db: D1Database, clientId: string) {
   if (mail) for (const owner of ['The invoice mail provider (provider-retained; unresolved sends included)', 'The invoice recipients (recipient-controlled)']) out.push({ source: 'invoice-mail', label: 'Invoice PDF and notice email', owner, count: Number(mail), kind: 'observed' });
   const reminders = (await rows(db, "SELECT count(*) n FROM b_invoice_reminders r JOIN b_invoices i ON i.id=r.invoice_id WHERE i.client_id=? AND r.status IN ('accepted','held','dispatching') AND r.delivery NOT LIKE 'held: not sent%'", clientId))[0].n;
   if (reminders) for (const owner of ['The invoice mail provider (provider-retained; unresolved sends included)', 'The invoice recipients (recipient-controlled)']) out.push({ source: 'invoice-reminder-mail', label: 'Invoice reminder email and attached PDF', owner, count: Number(reminders), kind: 'observed' });
+  const planMail = await rows(db, `SELECT n.to_email,count(*) n FROM b_notifications n
+    JOIN b_invoice_installment_plans p ON p.id=n.invoice_plan_id JOIN b_invoices i ON i.id=p.invoice_id
+    WHERE i.client_id=? AND (n.delivery LIKE 'accepted by %' OR n.delivery IN ('pending','held after restore: pending'))
+    GROUP BY n.to_email`, clientId);
+  if (planMail.length) {
+    const source = 'invoice-installment-mail', label = 'Staff installment notice and invoice link';
+    out.push({ source, label, owner: 'The staff mail provider (provider-retained; unresolved sends included)', count: planMail.reduce((total, r) => total + Number(r.n), 0), kind: 'observed' });
+    for (const r of planMail) out.push({ source, label, owner: `${r.to_email} (staff mailbox; recipient-controlled)`, count: Number(r.n), kind: 'observed' });
+  }
   for (const r of await rows(db, "SELECT a.actor,count(*) n FROM b_audit a JOIN b_invoices i ON i.id=a.object_id WHERE i.client_id=? AND a.action IN ('invoice.downloaded','invoice.portal_downloaded') GROUP BY a.actor", clientId))
     out.push({ source: 'invoice-download', label: 'Downloaded invoice PDF', owner: String(r.actor), count: Number(r.n), kind: 'observed' });
   return out;

@@ -100,7 +100,8 @@ export async function invoiceState(db: D1Database, actor: Actor) {
 }
 export async function invoiceDetail(db: D1Database, actor: Actor, invoiceId: string): Promise<Data> {
   insist(canReadBilling(actor), 'Your role cannot perform this action', 403); insist(actor.channel === 'person', 'A native staff session is required', 403);
-  const invoice = await stmt(db, `SELECT ${invoiceFields},c.erased_at client_erased_at FROM b_invoices i JOIN b_clients c ON c.id=i.client_id WHERE i.id=?`, invoiceId).first<Data>();
+  const invoice = await stmt(db, `SELECT ${invoiceFields},c.erased_at client_erased_at FROM b_invoices i JOIN b_clients c ON c.id=i.client_id
+    WHERE i.id=? AND ${clientAuthority(actor, 'i.client_id')}`, invoiceId).first<Data>();
   insist(invoice, 'Invoice not found', 404);
   if(invoice.client_erased_at){need(actor,'owner');await audit(db,actor,'invoice.retained_read',invoiceId,'Principal read retained invoice record').run();}
   const deliveries = await rows(db, 'SELECT id,contact_id,recipient_email,recipient_name,status,delivery,sent_by,sent_at,resolved_by,resolved_at,resolution FROM b_invoice_deliveries WHERE invoice_id=? ORDER BY sent_at,id', invoiceId);

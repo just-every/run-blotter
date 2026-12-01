@@ -45,6 +45,7 @@ async function staffInvoice(db: D1Database, actor: Actor, invoiceId: string) {
 export async function offerInstallments(db: D1Database, actor: Actor, invoiceId: string, body: Data) {
   const invoice = await staffInvoice(db, actor, invoiceId), authority = await invoiceAuthority(db);
   insist(invoice.billing_contact, 'The invoice recipient must be an authorized portal billing contact', 409);
+  insist(body.currency === undefined || body.currency === 'USD', 'Installment plans must be recorded in USD');
   insist(Array.isArray(body.installments) && body.installments.length >= 2 && body.installments.length <= 24, 'Choose 2 to 24 installments');
   const today = await firmBillingDay(db);
   const schedule: Installment[] = body.installments.map((line: unknown) => {
@@ -79,18 +80,18 @@ export async function withdrawInstallments(db: D1Database, actor: Actor, invoice
   return { id: planId, status: 'withdrawn' };
 }
 
-// A billing owner's notice follows current financial and client authority, even if
-// the owner is not assigned to the invoice's underlying job.
+// An invoice can be handed to a reviewer who can read billing. Recording a
+// receipt still requires separate financial authority.
 const principal = (email: string) => `EXISTS(SELECT 1 FROM oa_operators o WHERE o.email=${email} AND o.role='owner' AND o.status='active')`;
 export const planNotificationAuthority = (invoice: string, email: string) => `${invoice}.owner_email=${email} AND ${liveInvoiceSql(invoice)}
-  AND (${principal(email)} OR EXISTS(SELECT 1 FROM b_members m JOIN b_access_delegations d ON d.email=m.email
-    WHERE m.email=${email} AND m.active=1 AND d.permission='financial_authority'
-      AND EXISTS(SELECT 1 FROM oa_operators o WHERE o.email=m.email AND o.status='active')
-      AND NOT EXISTS(SELECT 1 FROM b_access_members am WHERE am.email=m.email AND am.read_only=1)))
+  AND (${principal(email)} OR EXISTS(SELECT 1 FROM b_members m JOIN oa_operators o ON o.email=m.email AND o.status='active'
+    WHERE m.email=${email} AND m.active=1 AND (m.role='reviewer' OR EXISTS(
+      SELECT 1 FROM b_access_delegations d WHERE d.email=m.email AND d.permission='financial_authority'))))
   AND ${clientGrantSql(`${invoice}.client_id`, email, principal(email))}`;
 
 export async function recordInstallmentReceipt(db: D1Database, actor: Actor, invoiceId: string, planId: string, body: Data) {
   const invoice = await staffInvoice(db, actor, invoiceId), authority = await invoiceAuthority(db);
+  insist(body.currency === undefined || body.currency === 'USD', 'Installment receipts must be recorded in USD');
   const amount = integer(body.amountCents, 'Received amount in USD cents', 1);
   const reference = text(body.reference, 'External receipt reference', 200), at = now(), creditId = id();
   const reason = 'Receipt for accepted installment plan';
@@ -114,8 +115,9 @@ export async function recordInstallmentReceipt(db: D1Database, actor: Actor, inv
 export async function flagMissedInstallments(db: D1Database, at: Date, today: string) {
   const balance = invoiceBalanceSql('i');
   await stmt(db, `INSERT OR IGNORE INTO b_notifications(id,to_email,kind,summary,delivery,created_at,invoice_plan_id)
-    SELECT 'installment-missed:'||p.id||':'||line.key,i.owner_email,'payment_failed','Invoice installment missed','in-app only',?,p.id
-    FROM b_invoice_installment_plans p JOIN b_invoices i ON i.id=p.invoice_id JOIN json_each(p.schedule) line
+    SELECT 'installment-missed:'||p.id||':'||line.key||':'||o.id,i.owner_email,'payment_failed','Invoice installment missed','in-app only',?,p.id
+    FROM b_invoice_installment_plans p JOIN b_invoices i ON i.id=p.invoice_id
+    JOIN oa_operators o ON o.email=i.owner_email JOIN json_each(p.schedule) line
     WHERE p.status='accepted' AND ${balance}>0 AND ${planNotificationAuthority('i', 'i.owner_email')}
       AND json_extract(line.value,'$.dueDate')<?
       AND (SELECT SUM(json_extract(earlier.value,'$.amountCents')) FROM json_each(p.schedule) earlier WHERE earlier.key<=line.key)
