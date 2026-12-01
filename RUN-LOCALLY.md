@@ -34,6 +34,10 @@ with exit 3 and a message naming the field.
   activity. Set `--idle-timeout SECONDS` or `RER_SERVER_IDLE_SECONDS=N` to change
   it.
 - **Stopping.** `rer dev --stop` stops the server, and any launch still preparing.
+- **Linux containers.** Run the container with an init process that reaps
+  orphaned children (for example, Docker's `--init` option). Otherwise an
+  exited Workerd process can stall first-run setup. Run `rer dev --stop`
+  before retrying a stalled launch in a container with an init process.
 - **The run site.** A seed that declares a run site also prints `RER_SITE URL`
   after the ready lines: its static marketing homepage, `/run` and docs, built
   from edition identity and served on the first free port above the app's. The

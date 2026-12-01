@@ -136,7 +136,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "4c50fe84ad1e4b39bf4f3d5d163746977616aa463de8f0b49820bb1f7c2ab99e",
+      "sha256": "76de5e8b5f3c4bdf2aad10487974e5a4df14e1d2ed4b07102b8b787d927b5fe1",
       "executable": false
     },
     "CHANGELOG.md": {
@@ -192,7 +192,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "dc5b9d76f3ad8ed2ec61602744d3d716f1be81b52dd69f665ccd69dee0af9715",
+      "sha256": "25a2b1cc50b2468ecdd2a7badb590d588bd4cfabbe877e841c21d42dcd9df3d7",
       "executable": false
     },
     "docs/jobs.md": {
@@ -1000,7 +1000,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "261696f66926cc5aa460ce1370b1c58ae0486234168a52e095efbe46a6990560",
+      "sha256": "eeb78c8f4c21f12d7a4f771045d904f50d7b330899d572456f7bde3296d2b9bb",
       "executable": false
     },
     "scripts/build-deployment-spec.mjs": {

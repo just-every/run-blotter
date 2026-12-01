@@ -47,10 +47,9 @@ If someone loses their authenticator and recovery codes, open **Reset someone's 
 ## Try reviewer and preparer roles locally
 
 As principal, enroll an authenticator under **Team & safety → Sign-in
-security**. When you first save a person, confirm sensitive access with a
-current authenticator code or an unused recovery code. The confirmation lasts
-five minutes in that session. Sign-in verification and sensitive-access
-confirmation are separate steps.
+security**. Before saving staff, open **Client and document permissions →
+Confirm sensitive access** and enter a current authenticator code or an unused
+recovery code. The confirmation lasts five minutes in that session.
 
 Save `preparer@dev.localhost` as a preparer and optionally
 `reviewer@dev.localhost` as a reviewer. Start one job assigned to the preparer
