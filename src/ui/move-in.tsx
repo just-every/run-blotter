@@ -41,7 +41,8 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
       <label>CSV contents<textarea rows={7} value={csv} onChange={e => changeCsv(e.target.value)} /></label>
       {columnError && <p className="error" role="alert">{columnError}</p>}
       {csv && !columns && !columnError && <p role="status">Reading CSV columns…</p>}
-      {columns && mappedCsv === csv && <ImportMapping columns={columns} mapping={mapping} change={(field, source) => {
+      {columns?.sourceFormat === 'taxdome-accounts' && <p role="status">TaxDome Accounts export detected. Account names, types, tags and linked contact names are mapped automatically.</p>}
+      {!!columns?.fields.length && mappedCsv === csv && <ImportMapping columns={columns} mapping={mapping} change={(field, source) => {
         invalidate(); setReview(undefined); setDecisions({}); setMapping(previous => ({ ...previous, [field]: source }));
       }} />}
       <button disabled={!csv || !columns || mappedCsv !== csv} onClick={dryRun}>Preview (dry run)</button>
