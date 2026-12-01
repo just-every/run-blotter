@@ -2,8 +2,8 @@
 import { createPortability, readArchive } from '@runeditrun/rer/modules/portability';
 import policy from './archive-policy.mjs';
 import { ensureLegacyContacts } from './client-contacts';
-import { recordAcknowledgement, requireAcknowledgement, withReport } from './erasure-restore';
-import { atomic, audit, human, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
+import { recordAcknowledgement, requireAcknowledgement, restoreJournal, withReport } from './erasure-restore';
+import { atomic, audit, guard, human, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 const owner = (actor: Actor) => { human(actor); need(actor, 'owner'); };
 const serviceFor = (db: D1Database) => createPortability({ db, policy });
@@ -46,8 +46,8 @@ export async function uploadTransferPart(db: D1Database, actor: Actor, transferI
 }
 export async function finalizeTransfer(db: D1Database, actor: Actor, transferId: string, body: Data) {
   const { service } = await owned(db, actor, transferId, 'import');
-  const acknowledged = requireAcknowledgement(body.laterJournal, body.acknowledge);
-  const result = await service.imports.finalize(transferId, { archiveHash: text(body.archiveHash, 'Archive hash', 64), contentHash: text(body.contentHash, 'Content hash', 64), laterJournal: body.laterJournal });
+  const laterJournal = restoreJournal(body.laterJournal), acknowledged = requireAcknowledgement(laterJournal, body.acknowledge);
+  const result = await service.imports.finalize(transferId, { archiveHash: text(body.archiveHash, 'Archive hash', 64), contentHash: text(body.contentHash, 'Content hash', 64), laterJournal });
   await ensureLegacyContacts(db);
   await atomic(db, actor, [stmt(db, "INSERT OR IGNORE INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,'archive.restored',?,'Verified archive restored; schedules paused and credentials excluded',?)",'archive:'+transferId,actor.email,transferId,now())]);
   await recordAcknowledgement(db, actor, acknowledged, transferId);
@@ -67,9 +67,17 @@ export async function transferInventory(db: D1Database, actor: Actor, transferId
 export async function downloadTransfer(db: D1Database, actor: Actor, transferId: string, table?: string) {
   const { service } = await owned(db, actor, transferId, 'export');
   const source = await service.exports.download(transferId);
+  if (table) {
+    const job = await stmt(db, "SELECT 1 FROM rer_portability_jobs j,json_each(j.metadata,'$.manifest.tables') AS t WHERE j.id=? AND json_extract(t.value,'$.name')=?", transferId, table).first();
+    insist(job, 'Choose an included archive table', 404);
+  }
+  // Record the frozen snapshot's time, rather than counting an old snapshot as a copy of a new intake.
+  const [live, done] = guard(db, "EXISTS(SELECT 1 FROM rer_portability_jobs WHERE id=? AND kind='export' AND phase='complete' AND actor=?)", transferId, actor.id);
+  await atomic(db, actor, [live, stmt(db, `INSERT INTO b_audit(id,actor,action,object_id,detail,at)
+    SELECT ?,?,'archive.snapshot_downloaded',id,json_object('exportedAt',json_extract(metadata,'$.manifest.exportedAt'),'table',?),?
+    FROM rer_portability_jobs WHERE id=?`, crypto.randomUUID(), actor.email, table ?? null, now(), transferId), done]);
   if (!table) return new Response(source, { headers: { 'content-type': 'application/x-ndjson', 'content-disposition': 'attachment; filename="blotter.rer"', 'cache-control': 'no-store' } });
   const records = readArchive(source), first = await records.next();
-  insist(first.value?.kind === 'manifest' && first.value.tables.some((t: { name: string }) => t.name === table), 'Choose an included archive table', 404);
   const iterator = (async function* () {
     yield JSON.stringify({ kind: 'selection', table, exportedAt: first.value!.kind === 'manifest' ? first.value!.exportedAt : '', restorable: false }) + '\n';
     for await (const part of records) if (part.kind === 'part') for (const item of part.items) if (item.kind === 'row' && item.table === table) yield JSON.stringify(item.row) + '\n';

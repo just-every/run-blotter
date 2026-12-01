@@ -3,7 +3,7 @@ import { agentCustodyHeld } from './agent-door/custody.ts';
 // fences older archives. Adapted from just-every/run-satchel src/satchel/archive.ts (MIT).
 import { ensureLegacyContacts } from './client-contacts';
 import { prospectHolds, prospectHoldSql, refuseHeld } from './client-retention';
-import { requireAcknowledgement, withReport } from './erasure-restore';
+import { requireAcknowledgement, restoreJournal, withReport } from './erasure-restore';
 import { createPortability, readArchive } from '@runeditrun/rer/modules/portability';
 import policy from './archive-policy.mjs';
 import { atomic, audit, guard, human, insist, job, need, now, rows, stmt, text, type Actor, type Data } from './model';
@@ -37,16 +37,17 @@ export async function backup(db: D1Database, actor: Actor) {
 export async function restore(db: D1Database, actor: Actor, body: Data) {
   human(actor); need(actor, 'owner');
   insist(body.confirm === 'RESTORE', 'Type RESTORE to confirm an empty-destination restore');
-  const acknowledged = requireAcknowledgement(body.journal, body.acknowledge);
+  let journal = body.journal;
+  if (typeof journal === 'string' && journal) {
+    const parts = readArchive(new Response(text(journal, 'Later archive', 64_000_000)).body!);
+    try { journal = (await parts.next()).value; }
+    finally { await parts.return(undefined); }
+    insist(journal?.kind === 'manifest', 'Supply a newer practice archive');
+  }
+  const laterJournal = restoreJournal(journal), acknowledged = requireAcknowledgement(laterJournal, body.acknowledge);
   const source = text(body.archive, 'Archive', 64_000_000), service = await createPortability({ db, policy });
   const records = [];
   for await (const record of readArchive(new Response(source).body!)) records.push(record);
-  let laterJournal;
-  if (body.journal) {
-    for await (const part of readArchive(new Response(text(body.journal, 'Later archive', 64_000_000)).body!)) {
-      if (part.kind === 'manifest') laterJournal = { sourceIdentity: part.sourceIdentity, epoch: part.epoch, journal: part.journal };
-    }
-  }
   let importId: string | undefined;
   try {
     for (const item of records) {
@@ -90,7 +91,7 @@ export async function eraseFile(db: D1Database, actor: Actor, fileId: string, bo
   const reason = text(body.reason, 'Erasure reason', 1000), service = await createPortability({ db, policy });
   const intakeCheck = `EXISTS(SELECT 1 FROM b_prospect_files f JOIN b_prospects p ON p.id=f.prospect_id
     WHERE f.id=? AND f.job_file_id IS NULL AND f.erased_at IS NULL AND p.client_id IS NULL AND p.erased_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM b_retention_marks WHERE ${prospectHoldSql})`;
+    AND NOT EXISTS(${prospectHoldSql})`;
   const [unheld, release] = unconvertedProspect
     ? guard(db, `NOT EXISTS(${heldSourceDrafts}) AND ${intakeCheck}`, file.id, file.id, unconvertedProspect)
     : guard(db, `NOT EXISTS(${heldSourceDrafts})`, file.id);

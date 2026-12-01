@@ -8,6 +8,7 @@ import { LOST_PROSPECT, prospectHoldSql } from './client-retention';
 import { carrySql, digestsOf, fingerprintSql, plan, prospectPlan } from './erasure-plan';
 import { sealIdentity, identityOf } from './retained-records';
 import { steps, type Step } from './erasure-scope';
+import { prospectCopyEvents } from './erasure-copies';
 import type { VaultSite } from './vault';
 import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
@@ -15,13 +16,9 @@ import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, t
 export const GUARDS = ['b_deliverable_versions_immutable', 'b_expenses_immutable', 'b_marketing_consents_update', 'b_notice_events_immutable', 'b_notices_closed',
   'b_portal_items_closed', 'b_thread_messages_immutable', 'b_threads_resolved', 'b_time_immutable', 'b_clients_merged', 'b_client_merges_history'];
 
-function applySteps(db: D1Database, erasureId: string, list: Step[]) {
-  return list.flatMap((step, n) => {
-    const record = stmt(db, `INSERT INTO b_client_erasure_steps(erasure_id,ordinal,table_name,action,label,count)
-      SELECT ?,?,?,?,?,count(*) FROM ${step.table} WHERE ${step.where}`, erasureId, n, step.table, step.action, step.label);
-    if (step.action === 'cascade') return [record];
-    return [record, stmt(db, step.action === 'delete' ? `DELETE FROM ${step.table} WHERE ${step.where}` : `UPDATE ${step.table} SET ${step.set} WHERE ${step.where}`)];
-  });
+function changeStep(db: D1Database, step: Step) {
+  if (step.action === 'cascade') return [];
+  return [stmt(db, step.action === 'delete' ? `DELETE FROM ${step.table} WHERE ${step.where}` : `UPDATE ${step.table} SET ${step.set} WHERE ${step.where}`)];
 }
 
 export async function erasurePreview(db: D1Database, actor: Actor, clientId: string) {
@@ -52,7 +49,10 @@ export async function eraseClient(db: D1Database, actor: Actor, site: VaultSite,
   for (const [d, why] of digests) batch.push(stmt(db, 'INSERT INTO b_erased_suppressions(digest,reason,erasure_id,at) VALUES(?,?,?,?) ON CONFLICT(digest) DO UPDATE SET reason=excluded.reason,erasure_id=excluded.erasure_id,at=excluded.at WHERE excluded.at>b_erased_suppressions.at', d, why, erasureId, x.at));
   // The legal name, taxpayer identifier and address a retained record needs stay sealed, never in plain rows.
   if (p.remainder) batch.push(stmt(db, 'INSERT INTO b_retained_identity(client_id,sealed,erasure_id,at) VALUES(?,?,?,?)', clientId, await sealIdentity(db, site, clientId, await identityOf(db, p.client)), erasureId, x.at));
-  batch.push(...applySteps(db, erasureId, list));
+  for (const [n, step] of list.entries()) {
+    batch.push(stmt(db, `INSERT INTO b_client_erasure_steps(erasure_id,ordinal,table_name,action,label,count)
+      SELECT ?,?,?,?,?,count(*) FROM ${step.table} WHERE ${step.where}`, erasureId, n, step.table, step.action, step.label), ...changeStep(db, step));
+  }
   if (body.requestId) batch.push(stmt(db, 'UPDATE b_deletion_requests SET erasure_id=? WHERE id=?', erasureId, body.requestId));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(),
     audit(db, actor, 'client.erased', clientId, `${clientId.slice(0, 8)}; ${reason}`), release);
@@ -83,14 +83,16 @@ export async function eraseProspect(db: D1Database, actor: Actor, prospectId: st
   const service = await createPortability({ db, policy });
   const countChecks = list.map(({ table, where }, n) => `(SELECT count(*) FROM ${table} WHERE ${where})=${counts[n].count}`);
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND stage_since=? AND ${LOST_PROSPECT})
-    AND NOT EXISTS(SELECT 1 FROM b_retention_marks WHERE ${prospectHoldSql})
-    AND NOT EXISTS(SELECT 1 FROM b_agent_door_custody WHERE retained=1) AND ${countChecks.join(' AND ')}`,
-    prospectId, prospect.stage_since, prospectId);
+    AND NOT EXISTS(${prospectHoldSql})
+    AND NOT EXISTS(SELECT 1 FROM b_agent_door_custody WHERE retained=1)
+    AND (SELECT count(*) FROM (${prospectCopyEvents(prospectId)}))=? AND ${countChecks.join(' AND ')}`,
+    prospectId, prospect.stage_since, prospectId, preview.externalCopies.reduce((total, copy) => total + copy.count, 0));
   await atomic(db, actor, [check, ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(),
-    stmt(db, `INSERT INTO b_client_erasures(id,client_ref,subject_kind,subject_id,reason,plan_hash,requested_by,approved_by,approved_at,counts,retained,journal_epoch)
-      SELECT ?,?,'prospect',?,?,?,?,?,?,'{}','[]',epoch FROM rer_portability_state WHERE id=1`,
-      erasureId, prospectId.slice(0, 8), prospectId, reason, preview.planHash, actor.email, actor.email, at),
-    ...applySteps(db, erasureId, list),
+    stmt(db, `INSERT INTO b_prospect_erasures(id,prospect_id,reason,plan_hash,approved_by,approved_at,steps,retained,journal_epoch)
+      SELECT ?,?,?,?,?,?,?,?,epoch FROM rer_portability_state WHERE id=1`,
+      erasureId, prospectId, reason, preview.planHash, actor.email, at, JSON.stringify(preview.erase),
+      JSON.stringify({ externalCopies: preview.externalCopies })),
+    ...list.flatMap(step => changeStep(db, step)),
     audit(db, actor, 'prospect.erased', prospectId, `Erasure receipt ${erasureId}`), release]);
   return erasureReceipt(db, actor, erasureId);
 }
@@ -101,17 +103,27 @@ const receiptOf = async (db: D1Database, r: Data) => ({ id: r.id, clientRef: r.c
 export async function erasureReceipt(db: D1Database, actor: Actor, erasureId: string) {
   human(actor); need(actor, 'owner');
   const r = await stmt(db, 'SELECT * FROM b_client_erasures WHERE id=?', erasureId).first<Data>();
-  insist(r, 'Erasure receipt not found', 404);
-  return receiptOf(db, r);
+  if (r) return receiptOf(db, r);
+  const prospect = await stmt(db, 'SELECT * FROM b_prospect_erasures WHERE id=?', erasureId).first<Data>();
+  insist(prospect, 'Erasure receipt not found', 404);
+  return prospectReceiptOf(prospect);
 }
+
+const prospectReceiptOf = (r: Data) => ({
+  id: r.id, clientRef: r.prospect_id.slice(0, 8), clientId: null, subjectKind: 'prospect', subjectId: r.prospect_id,
+  reason: r.reason, approvedBy: r.approved_by, approvedAt: r.approved_at, planHash: r.plan_hash, journalEpoch: r.journal_epoch,
+  steps: JSON.parse(r.steps), retained: JSON.parse(r.retained),
+});
 
 /** The latest erasure journal: every receipt plus the portability checkpoint that fences older archives. */
 export async function erasureJournal(db: D1Database, actor: Actor) {
   human(actor); need(actor, 'owner');
   const state = await stmt(db, 'SELECT source_identity,epoch FROM rer_portability_state WHERE id=1').first<Data>();
   const hashes = (await rows(db, 'SELECT tombstone FROM rer_portability_journal WHERE source=? ORDER BY tombstone', state?.source_identity)).map(r => String(r.tombstone));
+  const [clients, prospects] = await Promise.all([rows(db, 'SELECT * FROM b_client_erasures'), rows(db, 'SELECT * FROM b_prospect_erasures')]);
+  const receipts = [...await Promise.all(clients.map(r => receiptOf(db, r))), ...prospects.map(prospectReceiptOf)]
+    .sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.id.localeCompare(b.id));
   return { exportedAt: now(), sourceIdentity: state?.source_identity, epoch: Number(state?.epoch ?? 0), tombstones: hashes,
-    receipts: await Promise.all((await rows(db, 'SELECT * FROM b_client_erasures ORDER BY approved_at,id')).map(r => receiptOf(db, r))),
-    expiries: await rows(db, 'SELECT id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts FROM b_expiry_erasures ORDER BY confirmed_at,id'),
-    note: 'Restore an older archive only together with an archive made after the newest erasure; older archives are refused.' };
+    receipts, expiries: await rows(db, 'SELECT id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts FROM b_expiry_erasures ORDER BY confirmed_at,id'),
+    note: 'Supply this journal when restoring. Archives that predate an erasure will be refused.' };
 }

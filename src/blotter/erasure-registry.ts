@@ -43,7 +43,7 @@ const REGISTRY = new Map<string, TableClass>([
   ...by('message', 'b_portal_items', 'b_reminders', 'b_threads', 'b_thread_messages', 'b_thread_reads', 'b_notices', 'b_notice_events', 'b_bulk_batches', 'b_bulk_recipients', 'b_bulk_exclusions', 'b_bulk_events', 'b_unsubscribe_tokens', 'b_organizer_deliveries'),
   ...by('notification', 'b_notifications', 'b_notification_digests'),
   ...by('organizer', 'b_job_organizers', 'b_organizer_answers', 'b_organizer_submissions', 'b_organizer_requests'),
-  ...by('prospect', 'b_prospects', 'b_prospect_events', 'b_prospect_files'),
+  ...by('prospect', 'b_prospects', 'b_prospect_events', 'b_prospect_files', 'b_prospect_holds'),
   ...by('readiness', 'b_readiness_questions'),
   ...by('derived_ai', 'b_onboarding_plans', 'b_proposals', 'b_file_text', 'b_learning_proposals', 'b_learning_sources', 'b_learning_refs', 'b_learning_versions', 'b_learning_clients', 'b_learning_job_versions'),
   ...by('vault', 'b_vault_credentials', 'b_vault_reveals'),
@@ -64,7 +64,7 @@ const REGISTRY = new Map<string, TableClass>([
   ...by('firm','bs_logo'),
   ...by('derived_ai','agent_door_calls','agent_door_approvals','agent_door_reviews','agent_door_audit','agent_door_events','agent_door_usage'),
   ...by('audit', 'b_audit'),
-  ...by('policy', 'b_retention_marks', 'b_retention_periods', 'b_external_copies', 'b_deletion_requests', 'b_client_erasures', 'b_client_erasure_steps', 'b_retained_identity', 'b_retained_reads', 'b_expiry_erasures'),
+  ...by('policy', 'b_retention_marks', 'b_retention_periods', 'b_external_copies', 'b_deletion_requests', 'b_client_erasures', 'b_client_erasure_steps', 'b_prospect_erasures', 'b_retained_identity', 'b_retained_reads', 'b_expiry_erasures'),
 ]);
 /** Columns that hold bytes or ciphertext, per table. A column of that kind not named here stops the preview. */
 const BYTES: Record<string, string[]> = {bs_logo:['bytes'],b_efile_authorizations:['original_base64'],b_integration_hooks:['destination_sealed','secret_sealed'],b_signatures:['source_base64','signed_base64','certificate_base64'],...INVOICE_BYTE_COLUMNS,

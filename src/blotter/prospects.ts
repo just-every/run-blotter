@@ -79,10 +79,10 @@ export async function moveProspect(db: D1Database, actor: Actor, prospectId: str
   insist(stage, 'Stage not found', 404);
   insist(stage.kind !== 'won', 'Use Win to convert the prospect into a client', 409);
   insist(stage.id !== p.stage_id, `Already in ${stage.name}`, 409);
-  insist(!await stmt(db, `SELECT 1 FROM b_retention_marks WHERE ${directProspectHoldSql}`, p.id).first(), 'Release the prospect hold before reopening it', 409);
+  insist(!await stmt(db, `${directProspectHoldSql}`, p.id).first(), 'Release the prospect hold before reopening it', 409);
   const reason = stage.kind === 'lost' ? text(body.reason, 'Why it was lost', 500) : null, at = now();
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_prospects WHERE id=? AND stage_id=? AND stage_since=? AND erased_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM b_retention_marks WHERE ${directProspectHoldSql})`, p.id, p.stage_id, p.stage_since, p.id);
+    AND NOT EXISTS(${directProspectHoldSql})`, p.id, p.stage_id, p.stage_since, p.id);
   await atomic(db, actor, [check,
     stmt(db, 'UPDATE b_prospects SET stage_id=?,stage_since=?,lost_reason=? WHERE id=?', stage.id, at, reason, p.id),
     event(db, p.id, p.stage_id, stage.id, reason ?? optional(body.note, 'Note', 500), actor.email, at), audit(db, actor, 'prospect.moved', p.id, `${p.stage} → ${stage.name}${reason ? `: ${reason}` : ''}`), release]);
@@ -140,7 +140,7 @@ export async function winProspect(db: D1Database, actor: Actor, prospectId: stri
 export async function pipeline(db: D1Database, actor: Actor) {
   lead(actor);
   const [all, prospects, uploads] = await Promise.all([stages(db), rows(db, `SELECT p.*, CASE WHEN ?='owner' AND p.erased_at IS NOT NULL THEN (
-    SELECT r.id FROM b_client_erasures r WHERE r.subject_kind='prospect' AND r.subject_id=p.id AND r.client_id IS NULL)
+    SELECT r.id FROM b_prospect_erasures r WHERE r.prospect_id=p.id)
     END erasure_receipt_id FROM b_prospects p ORDER BY p.stage_since`, actor.role), prospectUploads(db)]);
   const order = new Map(all.map((s, n) => [s.id, n])), today = now();
   const list: Data[] = prospects.map(p => { const s = all.find(x => x.id === p.stage_id)!; return { ...p, stage: s.name, stage_kind: s.kind, services: JSON.parse(p.services), contacts: JSON.parse(p.contacts), answers: JSON.parse(p.answers), files: uploads.filter(f => f.prospect_id === p.id), stageAgeDays: days(p.stage_since, today) } as Data; })

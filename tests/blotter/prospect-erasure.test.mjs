@@ -61,7 +61,22 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     await h.json(`/retention/${firmHold.id}/release`, { reason: 'Firm-wide review complete' }, h.owner);
 
     const backup = async () => (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-    const old = await backup();
+    const exported = await h.json('/portability/exports', {}, h.owner);
+    const exportPath = `/portability/exports/${exported.id}`;
+    let exportStatus = await h.json(exportPath, undefined, h.owner);
+    while (exportStatus.phase === 'building') {
+      exportStatus = await h.json(exportPath + '/advance', { expectedPart: exportStatus.completed }, h.owner);
+    }
+    const oldDownload = await h.request('/api/blotter' + exportPath + '/download', undefined, h.owner);
+    assert.equal(oldDownload.status, 200);
+    const old = await oldDownload.text();
+    assert.equal(await (await file(lost)).text(), 'Discard private upload');
+    await approve(initial, h.owner, 409);
+    const distributed = (await preview()).externalCopies;
+    assert.deepEqual(distributed.map(({ source, holder, count }) => [source, holder, count]), [
+      ['archive-downloads', 'owner@example.test', 1],
+      ['file-downloads', 'owner@example.test', 1],
+    ]);
     assert.match(old, /Discard private answer/);
     assert.match(old, /Discard-private\.txt/);
 
@@ -85,6 +100,7 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     const row = page.locator('li').filter({ has: page.getByText(lost.name, { exact: true }) });
     await row.getByText('Erase lost prospect', { exact: true }).click();
     await row.getByRole('button', { name: 'Preview erasure', exact: true }).click();
+    await row.getByText('Intake uploads downloaded by staff · owner@example.test · 1', { exact: true }).waitFor();
     await row.getByText('Place a legal hold', { exact: true }).click();
     await row.getByLabel('Hold owner (email)').fill(holdData.owner);
     await row.getByLabel('Review date').fill(holdData.reviewDate);
@@ -134,6 +150,7 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     assert.ok(receipt.approvedAt);
     assert.equal(receipt.reason, 'Approved cleanup');
     assert.deepEqual(receipt.steps, allowed.erase);
+    assert.deepEqual(receipt.retained.externalCopies, allowed.externalCopies);
     await h.json(`/erasures/${receipt.id}`, undefined, reviewer, 403);
     await openPipeline();
     await page.getByRole('button', { name: 'View erasure receipt' }).click();
@@ -151,8 +168,19 @@ test('ERASURE-002 / BASE-001: the principal erases one lost prospect after relea
     assert.match(latest, /prospect\.erased/);
 
     target = await harness();
-    const stale = await target.json('/restore', { archive: old, journal: latest, confirm: 'RESTORE' }, target.owner, 409);
+    await target.json(path + '/erasure/preview', undefined, target.owner, 404);
+    const stale = await target.json('/restore', { archive: old, journal, confirm: 'RESTORE' }, target.owner, 409);
     assert.match(stale.error, /predates an erasure/);
+    const [manifest, ...records] = old.trim().split('\n').map(line => JSON.parse(line));
+    const closing = records.pop();
+    const transfer = await target.json('/portability/imports', { manifest, confirm: 'RESTORE' }, target.owner);
+    const importPath = `/portability/imports/${transfer.id}`;
+    for (const part of records) await target.json(importPath + '/parts', { part }, target.owner);
+    const staged = await target.json(importPath + '/finalize', {
+      archiveHash: closing.archiveHash, contentHash: closing.contentHash, laterJournal: journal,
+    }, target.owner, 409);
+    assert.match(staged.error, /predates an erasure/);
+    await target.json(importPath + '/abort', {}, target.owner);
     assert.deepEqual(await pipeline(target), []);
     const restored = await target.json('/restore', { archive: latest, journal: latest, confirm: 'RESTORE' }, target.owner);
     assert.equal(restored.phase, 'complete');

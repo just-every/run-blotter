@@ -14,6 +14,32 @@ export type Observed = { source: string; label: string; owner: string; count: nu
 const named = (rowsOf: Data[], label: (owner: string) => string, source: string, own?: (actor: string) => string): Observed[] =>
   rowsOf.map(r => ({ source, label: label(String(r.actor)), owner: own ? own(String(r.actor)) : String(r.actor), count: Number(r.n), kind: 'observed' as const }));
 
+// Download evidence keeps the staff actor even after the intake and filename are gone.
+export function prospectCopyEvents(prospectId: string) {
+  const p = lit(prospectId), files = `(SELECT 'intake:'||id FROM b_prospect_files WHERE prospect_id=${p})`;
+  return `SELECT 'file-downloads' source, actor FROM b_audit WHERE action='file.downloaded' AND object_id IN ${files}
+    UNION ALL SELECT 'access-log-downloads', e.actor FROM b_audit e WHERE e.action='security.access_log_exported'
+      AND json_valid(e.detail) AND EXISTS(SELECT 1 FROM json_each(e.detail,'$.eventIds') member
+        JOIN b_audit d ON d.id=member.value WHERE d.action='file.downloaded' AND d.object_id IN ${files})
+    UNION ALL SELECT 'archive-downloads',actor FROM b_audit WHERE action='archive.downloaded'
+      AND at >= (SELECT created_at FROM b_prospects WHERE id=${p})
+    UNION ALL SELECT 'archive-downloads',actor FROM b_audit WHERE action='archive.snapshot_downloaded'
+      AND json_extract(detail,'$.exportedAt') >= (SELECT created_at FROM b_prospects WHERE id=${p})
+      AND (json_extract(detail,'$.table') IS NULL OR json_extract(detail,'$.table') IN
+        ('b_prospects','b_prospect_files','b_prospect_events','b_prospect_holds','b_audit','b_sensitive_documents'))`;
+}
+
+export async function observedProspectCopies(db: D1Database, prospectId: string) {
+  const labels: Record<string, string> = {
+    'file-downloads': 'Intake uploads downloaded by staff',
+    'access-log-downloads': 'Access-log CSVs covering intake downloads',
+    'archive-downloads': 'Practice archives downloaded while this intake was on file',
+  };
+  const downloads = await rows(db, `SELECT source,actor,count(*) n FROM (${prospectCopyEvents(prospectId)})
+    GROUP BY source,actor ORDER BY source,actor`);
+  return downloads.map(r => ({ source: String(r.source), system: labels[r.source], holder: String(r.actor), count: Number(r.n) }));
+}
+
 export async function observedCopies(db: D1Database, clientId: string): Promise<Observed[]> {
   const c = lit(clientId), jobs = `(SELECT id FROM b_jobs WHERE client_id=${c})`, files = `(SELECT file_key FROM b_document_sources WHERE client_id=${c})`;
   const out: Observed[] = [...await signatureOutsideCopies(db,clientId) as Observed[],...await invoiceObservedCopies(db,clientId)];

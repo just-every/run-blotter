@@ -5,7 +5,8 @@ import { invoiceOpenBalances } from './invoices-sources';
 // an outside copy with its owner) and its count, the refusals while work is open, and the digest
 // that execution must present. The same predicates later apply the erasure inside one batch.
 import { CLIENT_CLASSES, unclassified, type ClientClass } from './erasure-registry';
-import { observedCopies } from './erasure-copies';
+import { observedCopies, observedProspectCopies } from './erasure-copies';
+import { agentCustodyHeld } from './agent-door/custody';
 import { active, firmToday, LOST_PROSPECT, prospectHolds } from './client-retention';
 import { lit, prospectSteps, retained, rowsOf, selectors, steps, suppressionDigest, unheld, type Context, type Held, type Step } from './erasure-scope';
 import { identityOf } from './retained-records';
@@ -19,19 +20,24 @@ async function registryBlockers(db: D1Database) {
   return missing.length ? [`Unclassified stores hold or may hold client data: ${missing.join(', ')}. The record class registry fails closed (ERASURE-002).`] : [];
 }
 
+export const PROSPECT_CUSTODY_BLOCKER = 'Agent evidence is retained. Erasure requires a way to redact retained decision evidence atomically.';
+
 export async function prospectPlan(db: D1Database, prospectId: string) {
   const prospect = await stmt(db, `SELECT name,stage_since,erased_at,(${LOST_PROSPECT}) eligible FROM b_prospects WHERE id=?`, prospectId).first<Data>();
   insist(prospect, 'Prospect not found', 404);
   const at = now(), list = prospectSteps(prospectId, at);
-  const holds = await prospectHolds(db, prospectId), blockers = await registryBlockers(db);
+  const [holds, blockers, custody, externalCopies] = await Promise.all([
+    prospectHolds(db, prospectId), registryBlockers(db), agentCustodyHeld(db), observedProspectCopies(db, prospectId),
+  ]);
   if (!prospect.eligible) blockers.push(prospect.erased_at ? 'This prospect was already erased' : 'Only a lost, unconverted prospect can be erased');
   if (holds.length) blockers.push('Legal holds must be released before this prospect can be erased');
+  if (custody) blockers.push(PROSPECT_CUSTODY_BLOCKER);
 
   const counts = await Promise.all(list.map(async ({ table, action, label, where }) => ({ table, action, label, count: await count(db, table, where) })));
   const subject = { id: prospectId, name: prospect.name };
-  const planHash = await digest(JSON.stringify({ subject, stageSince: prospect.stage_since, counts, holds, blockers }));
+  const planHash = await digest(JSON.stringify({ subject, stageSince: prospect.stage_since, counts, holds, blockers, externalCopies }));
   return { at, prospect, list, counts, preview: {
-    prospect: subject, eligible: !blockers.length, blockers, holds, planHash,
+    prospect: subject, eligible: !blockers.length, blockers, holds, planHash, externalCopies,
     erase: counts.filter(step => step.count > 0),
   } };
 }

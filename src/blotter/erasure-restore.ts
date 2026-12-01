@@ -1,9 +1,22 @@
 import { accessActor } from './permissions';
+import type { LaterJournal } from '@runeditrun/rer/modules/portability';
 // ERASURE-002 restore fence, destination side (ct 22 Oct 2026). A destination that knows no later
 // erasure can still be handed an archive made before one. Without the newer erasure journal the
 // principal must acknowledge that the erasure history is unverified; the acknowledgment is
 // recorded in the import report and the audit log. With the journal, Base refuses a stale archive.
 import { atomic, audit, insist, now, type Actor, type Data } from './model';
+
+/** Both the downloaded erasure journal and a newer archive's manifest carry a checkpoint. */
+export function restoreJournal(input: unknown): LaterJournal | undefined {
+  if (input == null || input === '') return undefined;
+  const value = input as Partial<LaterJournal> & { tombstones?: string[] };
+  const journal = value.journal ?? value.tombstones;
+  const { sourceIdentity, epoch } = value;
+  insist(typeof sourceIdentity === 'string' && sourceIdentity && typeof epoch === 'number' && Number.isSafeInteger(epoch) && epoch >= 0 &&
+    Array.isArray(journal) && journal.every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)),
+    'Supply a valid Blotter erasure journal or a newer practice archive');
+  return { sourceIdentity, epoch, journal };
+}
 
 export const UNVERIFIED = 'erasure history unverified: supply your latest erasure journal';
 

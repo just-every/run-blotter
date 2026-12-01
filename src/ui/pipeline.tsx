@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { api, confirmSensitiveAccess, day, money, Empty, Field, Form, today, when, type Row, type Run } from './common';
+import { api, confirmSensitiveAccess, day, money, Empty, ExportLink, Field, Form, today, when, type Row, type Run } from './common';
+
+function ProspectOutsideCopies({ copies }: { copies: Row[] }) {
+  return <>
+    <p>People who downloaded intake files or archives control those copies.</p>
+    {copies.length > 0 && <ul className="list" aria-label="Observed outside copies">{copies.map(copy =>
+      <li key={`${copy.source}:${copy.holder}`}>{copy.system} · {copy.holder} · {copy.count}</li>
+    )}</ul>}
+  </>;
+}
 
 function ProspectErasure({ prospect, owner, run }: { prospect: Row; owner: string; run: Run }) {
   const [preview, setPreview] = useState<Row>(), [receipt, setReceipt] = useState<Row>();
@@ -19,6 +28,8 @@ function ProspectErasure({ prospect, owner, run }: { prospect: Row; owner: strin
       <p>Erased by {receipt.approvedBy} · {when(receipt.approvedAt)}</p>
       <p>Receipt {receipt.id} · {receipt.reason}</p>
       <ul className="list">{receipt.steps.map((step: Row) => <li key={step.table}>{step.label} · {step.count}</li>)}</ul>
+      <ProspectOutsideCopies copies={receipt.retained.externalCopies} />
+      <ExportLink href="/api/blotter/erasure-journal" filename="erasure-journal.json">Download the erasure journal</ExportLink>
     </> : <button className="quiet" onClick={() => run(async () => setReceipt(await api(`/erasures/${prospect.erasure_receipt_id}`)), 'Erasure receipt loaded')}>View erasure receipt</button>}
   </section>;
   return <details><summary>Erase lost prospect</summary>
@@ -26,6 +37,7 @@ function ProspectErasure({ prospect, owner, run }: { prospect: Row; owner: strin
     {preview && <div className="stack">
       {preview.blockers.map((blocker: string) => <p className="notice" key={blocker}>{blocker}</p>)}
       <ul className="list">{preview.erase.map((step: Row) => <li key={step.table}>{step.label} · {step.count}</li>)}</ul>
+      <ProspectOutsideCopies copies={preview.externalCopies} />
       {preview.holds.length > 0 && <ul className="list">{preview.holds.map((hold: Row) => <li key={hold.id}>
         {hold.scope === 'class' ? 'Firm-wide prospect hold' : 'Prospect hold'} · {hold.reason} · owner {hold.owner} · review {day(hold.review_date)}
         <details><summary>Release hold</summary>

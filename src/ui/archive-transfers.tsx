@@ -13,8 +13,15 @@ export function ArchiveTransfers({ run, tick }: { run: Run; tick: number }) {
   const restore = async (confirm: string) => {
     if (!file) throw new Error('Choose an archive file');
     let laterJournal: Row | undefined;
-    if (journal) { const reader = archiveFile(journal); try { const first = await reader.next(); if (first.value?.kind !== 'manifest') throw new Error('Choose a complete newer archive'); const m = first.value; laterJournal = { sourceIdentity: m.sourceIdentity, epoch: m.epoch, journal: m.journal }; } finally { await reader.return(undefined); } }
-    if (!journal && !acknowledged) throw new Error('Choose the newer archive carrying your latest erasure journal, or acknowledge that the erasure history is unverified');
+    if (journal) {
+      const reader = archiveFile(journal);
+      try {
+        const { value } = await reader.next();
+        if (!value || (value.kind !== 'manifest' && !Array.isArray(value.tombstones))) throw new Error('Choose a Blotter erasure journal or a newer practice archive');
+        laterJournal = { sourceIdentity: value.sourceIdentity, epoch: value.epoch, journal: value.journal ?? value.tombstones };
+      } finally { await reader.return(undefined); }
+    }
+    if (!laterJournal && !acknowledged) throw new Error('Choose the latest erasure journal or acknowledge that the erasure history is unverified');
     let transfer = list.find(t => t.kind === 'import' && t.phase !== 'complete'), seen = 0, complete = false;
     for await (const part of archiveFile(file)) {
       if (part.kind === 'manifest') {
@@ -47,7 +54,7 @@ export function ArchiveTransfers({ run, tick }: { run: Run; tick: number }) {
     </article>)}
     <details><summary>Restore or resume into this empty installation</summary>
       <label>Complete archive file<input type="file" accept=".rer" onChange={e => setFile(e.target.files?.[0])} /></label>
-      <label>Newer archive carrying the latest erasure journal (when restoring an older archive)<input type="file" accept=".rer" onChange={e => setJournal(e.target.files?.[0])} /></label>
+      <label>Latest erasure journal or newer practice archive<input type="file" accept=".json,.rer" onChange={e => setJournal(e.target.files?.[0])} /></label>
       {!journal && <label><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} /> I acknowledge: erasure history unverified. I have not supplied my latest erasure journal, so Blotter cannot check that nothing was erased after this archive was made.</label>}
       <Form danger disabled={busy} label="Restore or resume" submit={async data => work(() => restore(data.confirm))}><Field label="Type RESTORE" name="confirm" /></Form>
     </details>
