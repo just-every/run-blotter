@@ -7,6 +7,9 @@ import { staffDownload } from './document-shares';
 import { decodeFile } from './documents';
 import { agencyContactAuthority } from './authorizations';
 import { eligible } from './jobs';
+import { noticeHandoff, printNoticeLetter } from './notice-response-files';
+import { clientAuthority, documentAuthority, requireClient } from './permissions';
+import { base64, unbase64 } from './signatures-pdf';
 import { atomic, audit, date, digest, Fault, guard, human, id, insist, job, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
 
 const KINDS = ['research', 'client_question', 'agency_contact', 'response_submitted', 'follow_up', 'transcript', 'receipt', 'note'] as const;
@@ -119,6 +122,105 @@ export async function noticeFile(db: D1Database, actor: Actor, noticeId: string,
   return staffDownload(db,actor,'notice:'+eventId);
 }
 
+const responseFields = 'id,version,letter,evidence,drafted_by,drafted_at,approved_by,approved_at';
+const latestResponseSql = 'SELECT id FROM b_notice_responses WHERE notice_id=? ORDER BY version DESC LIMIT 1';
+const responseScopeSql = (actor: Actor) => `SELECT 1 FROM b_notices n
+  JOIN b_jobs j ON j.id=n.job_id AND j.client_id=n.client_id JOIN b_clients c ON c.id=n.client_id
+  WHERE n.id=? AND c.erased_at IS NULL AND ${clientAuthority(actor, 'n.client_id')}
+    AND (? IN ('owner','reviewer') OR n.assignee_email=?)`;
+const responseScopeParams = (actor: Actor, noticeId: string) => [noticeId, actor.role, actor.email];
+
+async function responseNotice(db: D1Database, actor: Actor, noticeId: string) {
+  human(actor); need(actor, 'owner', 'reviewer', 'preparer');
+  const n = await visible(db, actor, noticeId);
+  await requireClient(db, actor, n.client_id);
+  insist(await stmt(db, responseScopeSql(actor), ...responseScopeParams(actor, noticeId)).first(), 'Notice response not found', 404);
+  return n;
+}
+
+const noticeEvidenceSql = (actor: Actor) => `e.notice_id=? AND e.file_base64 IS NOT NULL
+  AND ${documentAuthority(actor, "'notice:'||e.id")}`;
+const selectedEvidenceSql = (actor: Actor) => `FROM b_notice_events e JOIN json_each(?) chosen ON chosen.value=e.id
+  WHERE ${noticeEvidenceSql(actor)}`;
+const evidenceAvailableSql = (actor: Actor) => `(SELECT count(*) ${selectedEvidenceSql(actor)})=?`;
+const savedResponse = (r: Data | null) => r ? { ...r, evidence: JSON.parse(r.evidence) as string[] } : null;
+
+export async function noticeResponses(db: D1Database, actor: Actor, noticeId: string) {
+  const n = await responseNotice(db, actor, noticeId);
+  const latest = await stmt(db, `SELECT ${responseFields} FROM b_notice_responses WHERE notice_id=? ORDER BY version DESC LIMIT 1`, n.id).first<Data>();
+  const approved = latest?.approved_at ? latest : await stmt(db, `SELECT ${responseFields} FROM b_notice_responses
+    WHERE notice_id=? AND approved_at IS NOT NULL ORDER BY version DESC LIMIT 1`, n.id).first<Data>();
+  const evidenceOptions = await rows(db, `SELECT e.id,e.kind,e.file_name FROM b_notice_events e
+    WHERE ${noticeEvidenceSql(actor)} ORDER BY e.at,e.rowid`, n.id);
+  return { latest: savedResponse(latest), approved: savedResponse(approved), evidenceOptions };
+}
+
+export async function draftNoticeResponse(db: D1Database, actor: Actor, noticeId: string, body: Data) {
+  const n = await responseNotice(db, actor, noticeId); open(n);
+  insist(n.assignee_email === actor.email, 'Only the assigned practitioner drafts a notice response', 403);
+  const letter = text(body.letter, 'Response letter', 8000).replace(/\r\n?/g, '\n').replaceAll('\t', '    ');
+  insist(letter.length <= 8000, 'The response letter must fit within 8,000 characters');
+  insist(Array.isArray(body.evidence) && body.evidence.length <= 10, 'Choose up to ten supporting files from this notice');
+  const evidence = [...new Set<string>(body.evidence.map((value: unknown) => text(value, 'Evidence entry', 100)))];
+  const selection = JSON.stringify(evidence), previousId = body.previousId === null ? null : text(body.previousId, 'Previous response version', 100);
+  insist(await stmt(db, `SELECT 1 WHERE ${evidenceAvailableSql(actor)}`, selection, n.id, evidence.length).first(),
+    'Choose supporting files you can access from this notice', 404);
+  const [check, release] = guard(db, `EXISTS(${responseScopeSql(actor)} AND n.status='open' AND n.assignee_email=?)
+    AND (${latestResponseSql}) IS ? AND ${evidenceAvailableSql(actor)}`,
+    ...responseScopeParams(actor, n.id), actor.email, n.id, previousId, selection, n.id, evidence.length);
+  const responseId = id();
+  await atomic(db, actor, [check,
+    stmt(db, `INSERT INTO b_notice_responses(id,notice_id,version,letter,evidence,drafted_by,drafted_at)
+      SELECT ?,?,COALESCE(MAX(version),0)+1,?,?,?,? FROM b_notice_responses WHERE notice_id=?`,
+      responseId, n.id, letter, selection, actor.email, now(), n.id),
+    audit(db, actor, 'notice.response_drafted', n.id, responseId), release]);
+  return noticeResponses(db, actor, n.id);
+}
+
+export async function approveNoticeResponse(db: D1Database, actor: Actor, noticeId: string, responseId: string) {
+  const n = await responseNotice(db, actor, noticeId); open(n);
+  need(actor, 'owner', 'reviewer');
+  const r = await stmt(db, `SELECT ${responseFields} FROM b_notice_responses WHERE notice_id=? AND id=?`, n.id, responseId).first<Data>();
+  insist(r, 'Notice response version not found', 404);
+  insist(r.drafted_by !== actor.email, 'Another reviewer or the principal must approve this response', 403);
+  insist(!r.approved_at, 'This version is already approved', 409);
+  const evidenceCount = JSON.parse(r.evidence).length;
+  insist(await stmt(db, `SELECT 1 WHERE ${evidenceAvailableSql(actor)}`, r.evidence, n.id, evidenceCount).first(),
+    'The selected supporting files must be available to the approver', 409);
+  const pdf = await printNoticeLetter(r.letter);
+  const [check, release] = guard(db, `EXISTS(${responseScopeSql(actor)} AND n.status='open')
+    AND (${latestResponseSql})=? AND EXISTS(SELECT 1 FROM b_notice_responses WHERE id=? AND approved_at IS NULL)
+    AND ${evidenceAvailableSql(actor)}`,
+    ...responseScopeParams(actor, n.id), n.id, r.id, r.id, r.evidence, n.id, evidenceCount);
+  await atomic(db, actor, [check,
+    stmt(db, 'UPDATE b_notice_responses SET approved_by=?,approved_at=?,letter_base64=? WHERE id=?',
+      actor.email, now(), base64(pdf), r.id),
+    audit(db, actor, 'notice.response_approved', n.id, r.id), release]);
+  return noticeResponses(db, actor, n.id);
+}
+
+export async function downloadNoticeResponse(db: D1Database, actor: Actor, noticeId: string, responseId: string, format: string) {
+  const n = await responseNotice(db, actor, noticeId);
+  insist(format === 'letter' || format === 'packet', 'Choose a printable letter or handoff packet', 404);
+  const r = await stmt(db, 'SELECT * FROM b_notice_responses WHERE notice_id=? AND id=? AND approved_at IS NOT NULL', n.id, responseId).first<Data>();
+  insist(r, 'Approved notice response not found', 404);
+  const evidenceCount = JSON.parse(r.evidence).length;
+  const evidence = await rows(db, `SELECT e.file_name,e.file_mime,e.file_sha256,e.file_base64
+    ${selectedEvidenceSql(actor)} ORDER BY chosen.key`, r.evidence, n.id);
+  insist(evidence.length === evidenceCount, 'A supporting file is unavailable for this approved response', 409);
+  const letter = unbase64(r.letter_base64), packet = format === 'packet';
+  const bytes = packet ? await noticeHandoff(letter, evidence, r.version, r.approved_at) : letter;
+  const [check, release] = guard(db, `EXISTS(${responseScopeSql(actor)})
+    AND EXISTS(SELECT 1 FROM b_notice_responses WHERE id=? AND approved_at IS NOT NULL) AND ${evidenceAvailableSql(actor)}`,
+    ...responseScopeParams(actor, n.id), r.id, r.evidence, n.id, evidenceCount);
+  await atomic(db, actor, [check, audit(db, actor, 'notice.response_downloaded', n.id, `${r.id}; ${format}`), release]);
+  return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: {
+    'content-type': packet ? 'application/zip' : 'application/pdf',
+    'content-disposition': `attachment; filename="notice-response-v${r.version}.${packet ? 'zip' : 'pdf'}"`,
+    'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+  } });
+}
+
 /**
  * Close with a recorded outcome: "resolved" needs an evidence file on an agency
  * contact, transcript, receipt or accepted response, and no failed response
@@ -131,16 +233,27 @@ export async function closeNotice(db: D1Database, actor: Actor, noticeId: string
   insist(body.outcome === 'resolved' || body.outcome === 'exception', 'Choose resolved or documented exception');
   const note = text(body.note, body.outcome === 'resolved' ? 'How it was resolved' : 'Why this is an exception', 4000);
   let evidence: string | null = null;
+  let checks: readonly D1PreparedStatement[] = [];
   if (body.outcome === 'resolved') {
-    const responses = await rows(db, "SELECT result FROM b_notice_events WHERE notice_id=? AND kind='response_submitted' ORDER BY at,rowid", n.id);
-    insist(!responses.length || responses.at(-1)!.result === 'accepted', 'The latest response is not accepted; the notice stays open until it is, or close it as a documented exception', 409);
+    const submissionWhere = "notice_id=? AND kind='response_submitted' ORDER BY at DESC,rowid DESC LIMIT 1";
+    const latestApproval = 'SELECT approved_at FROM b_notice_responses WHERE notice_id=? AND approved_at IS NOT NULL ORDER BY version DESC LIMIT 1';
+    const submission = await stmt(db, `SELECT result,at FROM b_notice_events WHERE ${submissionWhere}`, n.id).first<Data>();
+    const approved = await stmt(db, latestApproval, n.id).first<Data>();
+    insist(!approved || (submission && submission.at >= approved.approved_at), 'An approved response awaits separate evidence of submission', 409);
+    insist(!submission || submission.result === 'accepted', 'The latest response is not accepted; the notice stays open until it is, or close it as a documented exception', 409);
     const e = await stmt(db, 'SELECT * FROM b_notice_events WHERE id=? AND notice_id=?', text(body.evidenceEventId, 'Evidence'), n.id).first<Data>();
-    insist(e && e.file_sha256 && EVIDENCE.includes(e.kind) && (e.kind !== 'response_submitted' || e.result === 'accepted'),
+    insist(e && e.file_base64 && EVIDENCE.includes(e.kind) && (e.kind !== 'response_submitted' || e.result === 'accepted'),
       'Choose an entry with an evidence file: an agency contact, transcript, receipt or accepted response', 409);
+    insist(!approved || (e.at >= approved.approved_at && ['receipt', 'response_submitted'].includes(e.kind)), 'Choose a receipt or accepted response with evidence for this submission', 409);
     evidence = e.id;
+    checks = guard(db, `COALESCE((SELECT result FROM b_notice_events WHERE ${submissionWhere}),'accepted')='accepted'
+      AND (${latestApproval}) IS ?
+      AND EXISTS(SELECT 1 FROM b_notice_events WHERE id=? AND file_base64 IS NOT NULL)`,
+      n.id, n.id, approved?.approved_at ?? null, e.id);
   }
   await atomic(db, actor, [
+    ...checks.slice(0, 1),
     stmt(db, "UPDATE b_notices SET status='closed',outcome=?,outcome_note=?,evidence_event_id=?,closed_by=?,closed_at=? WHERE id=? AND status='open'", body.outcome, note, evidence, actor.email, now(), n.id),
-    audit(db, actor, 'notice.closed', n.id, `${body.outcome}: ${note}`)]);
+    audit(db, actor, 'notice.closed', n.id, `${body.outcome}: ${note}`), ...checks.slice(1)]);
   return noticeDetail(db, actor, n.id);
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, day, Empty, Field, Form, readFile, Status, today, when, type Row, type Run } from './common';
+import { api, day, Empty, ExportLink, Field, Form, readFile, Status, today, when, type Row, type Run } from './common';
 
 const KINDS: Record<string, string> = { research: 'Research', client_question: 'Client question', agency_contact: 'Agency contact', response_submitted: 'Response submitted', follow_up: 'Follow-up', transcript: 'Transcript', receipt: 'Receipt', note: 'Note' };
 const fileOf = async (form: HTMLFormElement) => { const f = (form.elements.namedItem('file') as HTMLInputElement | null)?.files?.[0]; return f ? { file: await readFile(f) } : {}; };
@@ -18,6 +18,67 @@ export function OpenNotice({ fileId, people, run }: { fileId: string; people: Ro
   </details>;
 }
 
+function NoticeResponse({ notice, actor, events, run, tick }: { notice: Row; actor: Row; events: Row[]; run: Run; tick: number }) {
+  const [response, setResponse] = useState<Row>();
+  const path = `/notices/${notice.id}/responses`;
+  useEffect(() => {
+    let active = true;
+    api(path).then(value => { if (active) setResponse(value); }).catch(e => { if (active) run(async () => { throw e; }); });
+    return () => { active = false; };
+  }, [path, tick]);
+  const latest = response?.latest, approved = response?.approved;
+  const files: Row[] = response?.evidenceOptions ?? [];
+  const canDraft = notice.status === 'open' && !actor.readOnly && notice.assignee_email === actor.email;
+  const canApprove = notice.status === 'open' && !actor.readOnly && actor.role !== 'preparer' && latest?.drafted_by !== actor.email;
+  const submission = approved && events.findLast(e => e.kind === 'response_submitted' && e.at >= approved.approved_at);
+  const submissionEvidence = approved && events.some(e => e.at >= approved.approved_at && e.file_sha256
+    && (e.kind === 'receipt' || (e.kind === 'response_submitted' && e.result === 'accepted')));
+  return <details>
+    <summary>Response letter and packet</summary>
+    {!response ? <p>Loading response…</p> : <div className="stack">
+      {approved && <>
+        <p>Version {approved.version} approved by {approved.approved_by} {when(approved.approved_at)}</p>
+        <div className="actions">
+          <ExportLink className="button" href={`/api/blotter${path}/${approved.id}/letter`}>Download printable letter (PDF)</ExportLink>
+          <ExportLink className="button" href={`/api/blotter${path}/${approved.id}/packet`}>Download manual e-file packet (ZIP)</ExportLink>
+        </div>
+        {notice.status === 'open' && <p className="muted">
+          {submission ? `Recorded submission: ${submission.result}. ` : ''}
+          {!submissionEvidence && 'Awaiting submission evidence. '}
+          {submission ? 'Update the result or attach a receipt under Record work.' : 'Submit manually, then record the result and evidence under Record work.'}
+        </p>}
+      </>}
+      {latest && !latest.approved_at && <div>
+        <p>Version {latest.version} awaits approval.</p>
+        <details><summary>Review draft and supporting evidence</summary>
+          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{latest.letter}</p>
+          {latest.evidence.length > 0 && <ul>{latest.evidence.map((id: string) => {
+            const file = files.find(f => f.id === id);
+            return <li key={id}>{file ? <a href={`/api/blotter/notices/${notice.id}/events/${id}/file`}>{file.file_name}</a> : 'Supporting file unavailable'}</li>;
+          })}</ul>}
+          {canApprove && <Form label={`Approve version ${latest.version}`} disabled={latest.evidence.some((id: string) => !files.some(f => f.id === id))}
+            submit={async () => run(() => api(`${path}/${latest.id}/approve`, {}), 'Response approved')}>{null}</Form>}
+        </details>
+      </div>}
+      {canDraft && <Form key={latest?.id ?? 'new'} label="Save response draft" submit={async (data, form) => run(
+        () => api(path, { letter: data.letter, evidence: new FormData(form).getAll('evidence'), previousId: latest?.id ?? null }), 'Response draft saved')}>
+        <Field label="Response letter" name="letter" hint="Enter the full letter, including the address, notice reference and sign-off.">
+          <textarea name="letter" rows={8} maxLength={8000} required defaultValue={latest?.letter ?? ''} />
+        </Field>
+        <fieldset>
+          <legend>Supporting evidence</legend>
+          <p className="muted">Select up to ten files. Add supporting files to the notice under Record work.</p>
+          {files.map(file => <label key={file.id} className="row">
+            <input type="checkbox" name="evidence" value={file.id} defaultChecked={latest?.evidence.includes(file.id)} />
+            {file.file_name}
+          </label>)}
+        </fieldset>
+      </Form>}
+      {!latest && !canDraft && <p>The assigned practitioner can save a draft for review here.</p>}
+    </div>}
+  </details>;
+}
+
 function NoticeDetail({ id, actor, run, tick }: { id: string; actor: Row; run: Run; tick: number }) {
   const [d, setD] = useState<Row>();
   useEffect(() => { api('/notices/' + id).then(setD).catch(e => run(async () => { throw e; })); }, [id, tick]);
@@ -30,6 +91,7 @@ function NoticeDetail({ id, actor, run, tick }: { id: string; actor: Row; run: R
     {n.status === 'closed' && <p className="notice">Closed {n.outcome === 'resolved' ? 'as resolved' : 'as a documented exception'} by {n.closed_by} {when(n.closed_at)}: {n.outcome_note}</p>}
     <ol>{d.events.map((e: Row) => <li key={e.id}><strong>{KINDS[e.kind]}</strong>{e.result && ` (${e.result})`}{e.follow_up_on && ` on ${day(e.follow_up_on)}`}: {e.note}
       {e.file_name && <> · <a href={`/api/blotter/notices/${n.id}/events/${e.id}/file`}>{e.file_name}</a></>} <small className="muted">{e.by_email} {when(e.at)}</small></li>)}</ol>
+    {(actor.role !== 'preparer' || n.assignee_email === actor.email) && <NoticeResponse notice={n} actor={actor} events={d.events} run={run} tick={tick} />}
     {isOpen && <>
       <details><summary>Verify the response date</summary>
         <Form label="Record verified date" submit={async data => run(() => api(`/notices/${n.id}/deadline`, data), 'Response date verified')}><Field label="Respond by, as printed on the notice" name="responseDue" type="date" value={n.response_due} /></Form>

@@ -141,6 +141,7 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     { cls: 'message', table: 'b_thread_messages', action: 'redact', label: 'Discussion messages (authors and times stay)', where: `thread_id IN ${s.TH}`, set: `body='${MARK}',mentions='[]'` },
     { cls: 'message', table: 'b_threads', action: 'redact', label: 'Discussion titles and resolutions', where: `id IN ${s.TH}`, set: `title='${MARK}',${text('resolution')}` },
     { cls: 'message', table: 'b_notice_events', action: 'redact', label: 'Notice notes and attachments', where: `notice_id IN ${s.NT}`, set: `note='${MARK}',file_base64=NULL` },
+    { cls: 'message', table: 'b_notice_responses', action: 'delete', label: 'Notice response drafts and approved letters', where: `notice_id IN ${s.NT}` },
     { cls: 'message', table: 'b_notices', action: 'redact', label: 'Notice plans and outcome notes', where: `id IN ${s.NT}`, set: `plan='',authorization='',${text('outcome_note')}` },
     { cls: 'billing', table: 'b_time_adjustments', action: 'redact', label: 'Adjustment reasons on unbilled time (amounts stay)', where: `entry_id IN ${s.TIME} AND id NOT IN ${invoiceSnapshotIdsSql('adj:')}`, set: `reason='${MARK}'` },
     { cls: 'billing', table: 'b_time', action: 'redact', label: 'Unbilled time descriptions (minutes, rates and amounts stay)', where: `id IN ${s.TIME}`, set: `description='${MARK}'` },
