@@ -10,14 +10,17 @@ let h, reviewer, preparer, client, template, job, nextJob, csv, erasedFile, kept
 const b64 = text => Buffer.from(text).toString('base64');
 const portalToken = mail => (mail.text ?? mail.html).match(/\/portal\/(up_[0-9a-f]{64})/)?.[1];
 
-before(async () => {
-  h = await harness();
+async function signInStaff(h) {
   for (const [email, name, role] of [['reviewer@example.test', 'Riley Reviewer', 'reviewer'], ['preparer@example.test', 'Pat Preparer', 'preparer']]) {
     await h.json('/team', { email, name, role }, h.owner);
     await h.json('/team/invite', { email }, h.owner);
   }
-  reviewer = await h.login('reviewer@example.test');
-  preparer = await h.login('preparer@example.test');
+  return { reviewer: await h.login('reviewer@example.test'), preparer: await h.login('preparer@example.test') };
+}
+
+before(async () => {
+  h = await harness();
+  ({ reviewer, preparer } = await signInStaff(h));
   client = await h.json('/clients', { name: 'Harbour Lane Cafe Pty Ltd', abn: '10 000 000 001', contactName: 'Mia Chen', contactEmail: 'mia@harbourlane.example' }, h.owner);
   template = await h.json('/templates', { name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS', requests: 'Bank statements\nSales invoices', feeCents: 33000 }, h.owner);
 });
@@ -666,14 +669,20 @@ test('BASE-001 / IMPORT-001 legacy client list move-in: dry run, exact commit, j
 });
 
 test('BASE-001 / erase a file and restore only an intact current archive into an empty installation', async () => {
-  const oldArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-  assert.ok(oldArchive.includes('runeditrun-portability'));
+  const backup = async practice => {
+    const response = await practice.request('/api/blotter/backup', undefined, practice.owner);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const oldArchive = await backup(h);
+  const erasedBytes = b64('INV-1 $110');
+  assert.ok(oldArchive.includes(erasedBytes), 'The file is present before erasure');
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: erasedFile.name, reason: 'Client asked' }, reviewer, 403);
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: 'wrong', reason: 'Client asked' }, h.owner, 400);
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: erasedFile.name, reason: 'Client withdrew consent' }, h.owner);
   await h.json('/files/' + erasedFile.id, undefined, h.owner, 404);
-  const newArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-  assert.ok(!newArchive.includes(b64('INV-1 $110')), 'Erased bytes are absent from new archives');
+  const newArchive = await backup(h);
+  assert.ok(!newArchive.includes(erasedBytes), 'Erased bytes are absent from new archives');
 
   await h.json('/restore', { archive: newArchive, confirm:'RESTORE',acknowledge: 'erasure history unverified: supply your latest erasure journal' }, h.owner, 409);
   const target = await harness();
@@ -686,7 +695,7 @@ test('BASE-001 / erase a file and restore only an intact current archive into an
     assert.equal((await target.json('/restore', { archive: newArchive, confirm:'RESTORE',acknowledge: 'erasure history unverified: supply your latest erasure journal' }, target.owner)).phase, 'complete');
     const rowsOf = archive => archive.trim().split('\n').map(line => JSON.parse(line)).filter(r => r.kind === 'part').flatMap(p => p.items).filter(i => i.kind === 'row').map(i => JSON.stringify({ table: i.table, row: i.row })).sort();
     await target.stepUp(target.owner);
-    const roundtrip = await (await target.request('/api/blotter/backup', undefined, target.owner)).text();
+    const roundtrip = await backup(target);
     assert.deepEqual(rowsOf(roundtrip), rowsOf(newArchive), 'Every archived row survives export, restore and export');
     const exportId = csv.split('\r\n')[1].split(',')[0];
     assert.equal(await (await target.request(`/api/blotter/exports/${exportId}/csv`, undefined, target.owner)).text(), csv);
@@ -1158,12 +1167,23 @@ test('CRM-004 merge and undo: an imported duplicate keeps its source ID, takes s
   assert.equal((await h.json('/clients/merge', { ...join, authority: 'One company; the second EIN was a typo on the old engagement letter' }, h.owner)).authority, 'One company; the second EIN was a typo on the old engagement letter');
 });
 
-test('TIME-001 timers and budgets: a timer survives a new session, stops into snapshotted time, restarts once at a time, and the job shows actual against its approved budget', async () => {
-  const shop = await h.json('/clients', { name: 'Timber Yard Supplies', fields: { service_tier: 'Plus' } }, h.owner);
+async function timerPractice(t) {
+  // Timers use the real UTC day. Run them in a fresh installation with no
+  // billing periods closed by the historical timesheet and expenses journey.
+  const h = await harness();
+  t.after(() => h.close());
+  const staff = await signInStaff(h);
+  const template = await h.json('/templates', { name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS', requests: 'Bank statements\nSales invoices' }, h.owner);
+  return { h, ...staff, template };
+}
+
+test('TIME-001 timers and budgets: a timer survives a new session, stops into snapshotted time, restarts once at a time, and the job shows actual against its approved budget', async t => {
+  const { h, reviewer, preparer, template } = await timerPractice(t);
+  const shop = await h.json('/clients', { name: 'Timber Yard Supplies' }, h.owner);
   const start = { clientId: shop.id, templateId: template.id, periodStart: '2026-10-01', dueDate: '2026-11-20', dueNote: 'Client calendar', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' };
   await h.json('/jobs', { ...start, budgetMinutes: 0 }, reviewer, 400);
   const work = await h.json('/jobs', { ...start, budgetMinutes: 60 }, reviewer);
-  await h.json('/team/rates', { scope: 'client', clientId: shop.id, rateCents: 18000, effectiveFrom: '2026-01-01' }, h.owner);
+  await h.json('/team/rates', { scope: 'client', clientId: shop.id, rateCents: 18000, effectiveFrom: '2000-01-01' }, h.owner);
   await h.json(`/jobs/${work.id}/timer`, { description: 'Bank reconciliation' }, '', 401);
   await h.json(`/jobs/${work.id}/timer`, { description: 'Bank reconciliation' }, h.owner);
   await h.json(`/jobs/${work.id}/timer`, { description: 'Second' }, h.owner, 409);
@@ -1174,7 +1194,7 @@ test('TIME-001 timers and budgets: a timer survives a new session, stops into sn
   await h.json('/timer/stop', {}, reviewer, 404);
   await new Promise(r => setTimeout(r, 1100));
   const first = await h.json('/timer/stop', {}, later);
-  assert.deepEqual([first.minutes, first.date, first.amountCents], [1, running.started_at.slice(0, 10), Math.floor((first.rateCents + 30) / 60)]);
+  assert.deepEqual([first.minutes, first.date, first.rateCents, first.amountCents], [1, running.started_at.slice(0, 10), 18000, 300]);
   await h.json('/timer/stop', {}, later, 404);
   // Restart, then discard: nothing is recorded for a discarded timer.
   await h.json(`/jobs/${work.id}/timer`, { description: 'Payroll check' }, later);
@@ -1191,10 +1211,11 @@ test('TIME-001 timers and budgets: a timer survives a new session, stops into sn
   await mobileTimeJourney();
 });
 
-test('TIME-001 billable status and tasks: non-billable time keeps its amount and budget but never reaches WIP, an export or the margin; corrections carry status and task; a rate change leaves prior amounts; others cannot edit', async () => {
-  const yard = await h.json('/clients', { name: 'Kestrel Freight Co', fields: { service_tier: 'Plus' } }, h.owner);
+test('TIME-001 billable status and tasks: non-billable time keeps its amount and budget but never reaches WIP, an export or the margin; corrections carry status and task; a rate change leaves prior amounts; others cannot edit', async t => {
+  const { h, reviewer, preparer, template } = await timerPractice(t);
+  const yard = await h.json('/clients', { name: 'Kestrel Freight Co' }, h.owner);
   const work = await h.json('/jobs', { clientId: yard.id, templateId: template.id, periodStart: '2027-02-01', dueDate: '2027-03-20', dueNote: 'Client calendar', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test', budgetMinutes: 120 }, reviewer);
-  await h.json('/team/rates', { scope: 'client', clientId: yard.id, rateCents: 12000, effectiveFrom: '2027-01-01' }, h.owner);
+  await h.json('/team/rates', { scope: 'client', clientId: yard.id, rateCents: 12000, effectiveFrom: '2000-01-01' }, h.owner);
   const log = (body, expected = 200) => h.json(`/jobs/${work.id}/time`, { date: '2027-02-02', ...body }, preparer, expected);
   await log({ minutes: 30, description: 'Unclear', billable: 'no' }, 400);
   await log({ minutes: 30, description: 'Unknown task', taskOrdinal: 99 }, 404);

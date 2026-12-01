@@ -1,7 +1,6 @@
-// Billing and preparations for the sample practice: each past month exported
-// and approved (one first draft voided), this month's fixed fees in a draft
-// waiting for the principal, and the practice assistant's preparations, three
-// of them waiting for a decision. Snapshots and CSVs come from billing.ts.
+// Billing and preparations for the sample practice: approved historical
+// exports, an open month's fixed-fee draft and the practice assistant's
+// preparations. Snapshots and CSVs come from billing.ts.
 import { officeAt } from './clock';
 import { exportCsv } from '../billing';
 import { digest } from '../model';
@@ -23,15 +22,27 @@ function billable(work: Work) {
     description: 'Fixed fee', minutes: null, rate_cents: null, amount_cents: j.fee_cents, ...context(j), order: String(j.signed_off_at) }));
   const time = work.time.map(t => ({
     source_key: `time:${t.id}`, kind: 'time', source_id: t.id, job_id: t.job_id, date: t.date, person: t.person_email, description: t.description,
-    minutes: t.minutes, rate_cents: t.rate_cents, amount_cents: t.amount_cents, ...context(jobs.get(t.job_id as string)!), order: `${t.date}${t.created_at}` }));
+    minutes: t.minutes, rate_cents: t.rate_cents, amount_cents: t.amount_cents, ...context(jobs.get(t.job_id as string)!), order: String(t.created_at) }));
   const byClient = (a: Row, b: Row) => String(a.client).localeCompare(String(b.client)) || String(a.order).localeCompare(String(b.order));
   return [...fees.sort(byClient), ...time.sort(byClient)];
 }
 
 export async function practiceBilling(work: Work, now: Date, owner: { email: string }, today: string) {
-  const clock = now.getTime(), month = today.slice(0, 7), riley = 'riley@morganco.example';
+  const clock = now.getTime(), currentMonth = today.slice(0, 7), riley = 'riley@morganco.example';
   const exports: Row[] = [], sources: Row[] = [], proposals: Row[] = [], audit: Row[] = [];
-  const lines = billable(work);
+  const byMonth = new Map<string, Row[]>();
+  for (const line of billable(work)) {
+    const month = String(line.date).slice(0, 7);
+    if (!byMonth.has(month)) byMonth.set(month, []);
+    byMonth.get(month)!.push(line);
+  }
+  const months = [...byMonth.keys()].filter(month => month <= currentMonth).sort();
+  // At month rollover there may be nothing ready to bill yet. Keep the most
+  // recent month with both kinds of work open for the principal to review.
+  const month = months.findLast(month => {
+    const lines = byMonth.get(month)!;
+    return lines.some(line => line.kind === 'fee') && lines.some(line => line.kind === 'time');
+  }) ?? currentMonth;
   const record = (actor: string, action: string, objectId: string, detail: string, ms: number) =>
     audit.push({ id: fixedId(`audit:${action}:${objectId}:${ms}`), actor, action, object_id: objectId, detail, at: iso(ms) });
   async function prepare(title: string, chosen: Row[], preparedAt: number, by: string, outcome?: { approvedAt?: number; note?: string; voidedAt?: number; reason?: string }) {
@@ -49,19 +60,18 @@ export async function practiceBilling(work: Work, now: Date, owner: { email: str
     if (voided) record(owner.email, 'export.voided', id, outcome!.reason!, outcome!.voidedAt!);
   }
 
-  // Every month before this one is billed: prepared on the 1st, approved on the 2nd.
-  const months = [...new Set(lines.map(l => String(l.date).slice(0, 7)))].filter(m => m < month).sort();
-  for (const [n, m] of months.entries()) {
+  // Completed billing months: prepared on the 1st, approved on the 2nd.
+  const completed = months.filter(m => m < month);
+  for (const [n, m] of completed.entries()) {
     const [y, mm] = m.split('-').map(Number), next = officeAt(`${mm === 12 ? y + 1 : y}-${String(mm % 12 + 1).padStart(2, '0')}-01`, 0);
     const preparedAt = Math.min(next + 10 * HOUR, clock - 6 * HOUR), approvedAt = Math.min(preparedAt + 29 * HOUR, clock - 2 * HOUR);
-    const chosen = lines.filter(l => String(l.date).slice(0, 7) === m);
-    if (n === months.length - 1 && chosen.length > 3) await prepare(`Billing ${m} (first draft)`, chosen.slice(0, 3), preparedAt - 2 * HOUR, riley, { voidedAt: preparedAt - HOUR, reason: 'Missing the review time; prepared again with every item.' });
+    const chosen = byMonth.get(m)!;
+    if (n === completed.length - 1 && chosen.length > 3) await prepare(`Billing ${m} (first draft)`, chosen.slice(0, 3), preparedAt - 2 * HOUR, riley, { voidedAt: preparedAt - HOUR, reason: 'Missing the review time; prepared again with every item.' });
     await prepare(`Billing ${m}`, chosen, preparedAt, riley, { approvedAt, note: 'Checked against the jobs list; fixed fees match the engagement letters.' });
   }
-  // This month: fixed fees so far in a draft for the principal.
-  const current = lines.filter(l => String(l.date).slice(0, 7) === month), fees = current.filter(l => l.kind === 'fee');
-  if (fees.length) await prepare(`Billing ${month} fixed fees`, fees, clock - 20 * HOUR, riley);
-  const exported = new Set(sources.map(s => s.source_key));
+  // The open billing month's fixed fees wait in a draft for the principal.
+  const current = byMonth.get(month) ?? [], fees = current.filter(l => l.kind === 'fee');
+  if (fees.length) await prepare(`Billing ${month} fixed fees`, fees, Math.max(clock - 20 * HOUR, ...fees.map(l => Date.parse(String(l.order)))), riley);
 
   // The practice assistant's preparations, made with the principal's agent key.
   const agent = `${owner.email} (agent: ${ASSISTANT})`, jobs = work.jobs;
@@ -86,12 +96,13 @@ export async function practiceBilling(work: Work, now: Date, owner: { email: str
   const waiting = jobs.filter(j => j.status === 'open' && work.reminders.some(r => r.job_id === j.id) && work.requests.some(r => r.job_id === j.id && r.status === 'requested'));
   const remind = waiting.sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)))[0];
   if (remind) propose('reminder', { jobId: remind.id, message: 'Nearly there: just the documents below, please, so we can finish before the due date.', summary: `Remind the client about ${remind.title} (${remind.period_label})` }, clock - 5 * HOUR);
-  // Bill this month's recorded time for two clients.
-  const time = current.filter(l => l.kind === 'time' && !exported.has(l.source_key as string));
+  // Bill the open month's recorded time for two clients.
+  const time = current.filter(l => l.kind === 'time');
   const two = [...new Set(time.map(l => l.client))].slice(0, 2), chosen = time.filter(l => two.includes(l.client));
   if (chosen.length) {
     const title = `Billing ${month} time: ${two.map(c => String(c).split(' ')[0]).join(' and ')}`;
-    propose('export', { title, sourceKeys: chosen.map(l => l.source_key), summary: `Prepare billing export "${title}" with ${chosen.length} items` }, clock - 26 * HOUR);
+    const createdAt = Math.max(clock - 26 * HOUR, ...chosen.map(l => Date.parse(String(l.order))));
+    propose('export', { title, sourceKeys: chosen.map(l => l.source_key), summary: `Prepare billing export "${title}" with ${chosen.length} items` }, createdAt);
   }
   // Decided earlier: a nudge the principal approved, and one declined.
   const nudge = work.reminders.find(r => Date.parse(String(r.sent_at)) < clock - 2 * DAY && work.reminders.some(o => o.job_id === r.job_id && String(o.sent_at) < String(r.sent_at)));

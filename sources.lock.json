@@ -2108,7 +2108,7 @@
       "executable": false
     },
     "src/blotter/demo/billing.ts": {
-      "sha256": "69ab5b2fe97cfcd7cc9cf166699e83d040b056568caa051e36656b40f58f0a02",
+      "sha256": "40008409687f03c4074df7e1f805f12d6ef17d87cbd32f813a51f3709e3ed0bc",
       "executable": false
     },
     "src/blotter/demo/clock.ts": {
@@ -5840,7 +5840,7 @@
       "executable": false
     },
     "tests/blotter/demo.test.mjs": {
-      "sha256": "051fff3d4e1ebcb8201b098a17a48d67146d320a2024405edc488cba2c54107d",
+      "sha256": "3cc7e61ecd3088a55c2252007f88ac3b8d5e61c1408dd54dd8cdf4eed2677a2c",
       "executable": false
     },
     "tests/blotter/document-packet-fixture.mjs": {
@@ -5904,7 +5904,7 @@
       "executable": false
     },
     "tests/blotter/flows.test.mjs": {
-      "sha256": "f40077a450c4409a957f8e04c2c4d31b10aa0a3f68f66b501a800a8dcfbd8661",
+      "sha256": "b490958d8d83d130ed647c9e04ec14f073db884a6f16d17e1689441542a5aaed",
       "executable": false
     },
     "tests/blotter/harness.mjs": {
