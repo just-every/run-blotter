@@ -47,7 +47,7 @@ Save a new template in **Clients & templates** with these values. Use it for ret
 
 Save **Casey Ward** (`preparer@dev.localhost`) as preparer and **Jamie Bell** (`reviewer@dev.localhost`) as reviewer. Use a fresh second-factor confirmation when prompted. In **Recurring work → Approve a rule**, select Pine Reach Packs and the new template, choose the first day of the current month, enter **0** months ahead and **4** days after period end. Use **Saltmarsh warehouse close calendar** as the due-date source. Assign Casey and Jamie, approve, then choose **Run now**. The rule produces one job per month. For November, it is due December 4. Start a separate Granite Cove Gear job with Jamie as preparer and the principal as reviewer.
 
-Restart with `rer dev --as preparer` after stopping the owner server. In a separate browser profile, Casey should see the Pine Reach job, open it and tick its first task. Check that Granite Cove Gear is absent from Jobs and Search and that Team & safety has no practice archive controls. The reviewer keeps sign-off authority.
+Follow [the local persona instructions](../../docs/getting-started.md#try-reviewer-and-preparer-roles-locally) to sign in as Casey in a separate local browser profile. Casey should see the Pine Reach job, open it and tick its first task. Check that Granite Cove Gear is absent from Jobs and Search and that Team & safety has no practice archive controls. The reviewer keeps sign-off authority.
 
 ## Recovery rehearsal
 

@@ -54,24 +54,25 @@ confirmation are separate steps.
 
 Save `preparer@dev.localhost` as a preparer and optionally
 `reviewer@dev.localhost` as a reviewer. Start one job assigned to the preparer
-and another assigned to someone else. Stop the app, then start as the preparer:
+and another assigned to someone else.
 
-```sh
-rer dev --stop
-rer dev --as preparer
-```
+Keep `rer dev` running. In a separate local browser profile you control, open
+the principal's private `RER_OPEN` link, then go to `/signin` on the app
+address. Choose `preparer@dev.localhost` from the local persona list. This
+changes the session in that profile. Keep the principal link for your own
+local testing. On a hosted installation, use **Send an invitation** in
+**Team & safety** so staff receive their own links.
 
-Open the new private sign-in link in a separate browser profile so the
-principal's session stays separate. In **Jobs**, open the assigned job, tick a
-checklist item and submit for review when the checklist is complete. Check that
-the other job is absent from Jobs and Search. The principal or assigned
-reviewer signs off. The preparer can see their own rate and sign-in settings
-under **Team & safety**. Practice archives and staff management are principal
-actions.
+In **Jobs**, open the assigned job, tick a checklist item and submit for
+review when the checklist is complete. Check that the other job is absent
+from Jobs and Search. The principal or assigned reviewer signs off. The
+preparer can see their own rate and sign-in settings under **Team & safety**.
+Practice archives and staff management are principal actions. Use the same
+local sign-in page to try the reviewer.
 
-Use `rer dev --as reviewer` to try the reviewer after stopping the app again.
-Starting `rer dev` without `--as` returns to the principal. On a hosted
-installation, invite the staff address through Team & safety instead.
+Some rer versions issue a scoped link for `rer dev --as preparer` that
+requires the seed to redeem it. If that command waits for readiness on this
+seed, use the local sign-in page above.
 
 ## Start the first client
 
