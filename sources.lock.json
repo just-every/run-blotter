@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "99d23f5f7ef4ecc4a18615f7845fbe3c6d9965cfb37724bd63eb9d52f0ca4c54",
+      "sha256": "99278139ca233ad12b8354f12706178c7179c40ff589d844142c4ce59a065aae",
       "executable": false
     },
     "deploy-demo.json": {
@@ -2104,7 +2104,7 @@
       "executable": false
     },
     "src/blotter/deadline-catalog.ts": {
-      "sha256": "6afe90cb468c1feed51e793961ade821fc74683bd7920d84f32e69261b5e2edf",
+      "sha256": "fead47b462efc651dc660be31fb4d79e75369b7bf78d77892e965f3c3e1e57fc",
       "executable": false
     },
     "src/blotter/deadlines.ts": {
@@ -5864,7 +5864,7 @@
       "executable": false
     },
     "tests/blotter/deadlines.test.mjs": {
-      "sha256": "be9613595a5d96548f1739dffdef2a9aec650c065a34a5cf9067da20dccd0c20",
+      "sha256": "71c49fba5cc4ab148738bf69d57a44158a6e49b26b84d707210d9c056efabd61",
       "executable": false
     },
     "tests/blotter/demo.test.mjs": {

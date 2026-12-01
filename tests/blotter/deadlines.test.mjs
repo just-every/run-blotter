@@ -153,6 +153,54 @@ test('DUE-001 sourced obligations: five approved rule types for clients in two s
   } finally { await h.close(); for (const o of others) await o.close(); }
 });
 
+test('DUE-001 North Carolina E-500: approved rule supplies dates and provenance to assigned monthly jobs', async () => {
+  const h = await harness();
+  try {
+    const { reviewer, prep, outside } = await setup(h);
+    const ruleKey = 'nc-sales';
+    const sourceUrl = 'https://www.ncdor.gov/taxes-forms/sales-and-use-tax/sales-and-use-tax-filing-requirements-payment-options/filing-frequency-and-due-dates';
+    const client = await h.json('/clients', { name: 'Harbor Taco Co.', entityType: 'business', state: 'NC' }, h.owner);
+    const other = await h.json('/clients', { name: 'Other NC Company', entityType: 'business', state: 'NC' }, h.owner);
+    const monthly = await template(h, 'Monthly sales tax', 'monthly');
+
+    const { catalog } = await h.json('/deadlines', undefined, h.owner);
+    const nc = catalog.find(rule => rule.key === ruleKey);
+    assert.ok(nc, 'The deadline catalog offers the homepage’s E-500 rule');
+    assert.deepEqual([nc.form, nc.jurisdiction, nc.frequency, nc.approved], ['E-500', 'NC', 'monthly', false]);
+    assert.deepEqual([nc.source.url, nc.version, nc.effective], [sourceUrl, '2026.1', '2026-01-01']);
+    await h.json(`/clients/${client.id}/obligations`, { ruleKey, state: 'NC' }, h.owner, 409);
+    await h.json(`/deadlines/rules/${ruleKey}/approve`, {}, reviewer, 403);
+    await h.json(`/deadlines/rules/${ruleKey}/approve`, {}, h.owner);
+    await h.json(`/clients/${client.id}/obligations`, { ruleKey, state: 'TX' }, h.owner, 400);
+    const obligationId = await obligation(h, client.id, ruleKey, 'NC');
+
+    const recurrence = { clientId: client.id, templateId: monthly.id, obligationId, firstPeriod: '2026-09-01', endPeriod: '2026-11-01', leadMonths: 1, ...people };
+    await h.json('/rules/preview', { ...recurrence, clientId: other.id }, h.owner, 409);
+    const { schedule } = await h.json('/rules/preview', recurrence, h.owner);
+    const periods = [['2026-09-01', '2026-10-20'], ['2026-10-01', '2026-11-20'], ['2026-11-01', '2026-12-21']];
+    assert.deepEqual(schedule.map(p => [p.periodStart, p.dueDate]), periods);
+    assert.equal(schedule[0].createOn, '2026-08-01');
+    const rule = await h.json('/rules', recurrence, h.owner);
+    await h.scheduled('2026-08-17T17:00:00Z');
+    const firstRun = await h.json('/rules', undefined, h.owner);
+    assert.deepEqual(firstRun.held.filter(p => p.rule_id === rule.id).map(p => p.period_start), ['2026-09-01']);
+    await h.scheduled('2026-10-17T17:00:00Z');
+    const { held } = await h.json('/rules', undefined, h.owner);
+    const generated = held.filter(p => p.rule_id === rule.id && p.kind === 'generated');
+    const details = await Promise.all(generated.map(p => h.json('/jobs/' + p.job_id, undefined, prep)));
+    assert.deepEqual(details.map(({ job }) => [job.period_start, job.due_date]), periods);
+    for (const { job, deadline: due } of details) {
+      assert.deepEqual([job.client_id, job.preparer_email, job.reviewer_email], [client.id, people.preparerEmail, people.reviewerEmail]);
+      assert.deepEqual([due.obligation_id, due.rule_key, due.source_url, due.source_title, due.rule_version],
+        [obligationId, ruleKey, sourceUrl, nc.source.title, '2026.1']);
+    }
+    const weekend = details[2].deadline;
+    assert.deepEqual([weekend.statutory_due, weekend.original_due], ['2026-12-20', '2026-12-21']);
+    assert.match(weekend.shift_note, /2026-12-20 is a Sunday/);
+    await h.json('/jobs/' + generated[0].job_id, undefined, outside, 404);
+  } finally { await h.close(); }
+});
+
 test('DUE-003 wider catalog and firm rules: 1040-ES installments with a weekend shift, January 31 W-2 and 1099-NEC, FBAR with its automatic October extension, a firm rule 15 days after month end labeled firm-defined, and a previewed source revision', async () => {
   const h = await harness();
   try {
