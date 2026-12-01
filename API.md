@@ -238,13 +238,13 @@ BILL-003 current financial groups: the same performance response includes `finan
 
 ## Native engagement readiness (READY-001, partial)
 
-These authenticated HTTP doors use existing job visibility; they do not change a
-client grant. No new screen or native model execution is claimed.
+These authenticated HTTP doors use existing job visibility and client grants.
 
 | Method | Door | Behavior |
 | --- | --- | --- |
 | GET | `/api/blotter/jobs/:id/readiness` | Live document custody, checklist/answer map, latest accessible prior period, source links, drafted questions and tracked decisions/responses. |
 | GET | `/api/blotter/jobs/:id/readiness/scope?planId=<reviewed mapping id>` | Separate principal-session inspection of an explicitly selected reviewed ONBOARD-001 mapping from a completed current ordinary proposal on this same job. |
+| POST | `/api/blotter/jobs/:id/readiness/bank-reconciliation` | The assigned preparer saves the workpaper on an open job. Supply the job `revision`, distinct `statementFileId` and `ledgerFileId` from the job's active document requests, and `statementCents`, `ledgerCents`, `outstandingChecksCents` and `depositsInTransitCents`. |
 | POST | `/api/blotter/jobs/:id/readiness/questions` | Prepare `{ "sourceKind": "request", "sourceId": "<request id>" }` or `sourceKind: "answer"` with the workflow answer key. Returns the same preparation for the same source fingerprint; sends nothing. |
 | POST | `/api/blotter/jobs/:id/readiness/questions/:question/decide` | A person supplies `decision` (`approve`, `decline`, `resolve`) and a nonempty `reason`. Approval adds one exact link-only portal to-do, without email. Source changes refuse stale approval. Only the assigned reviewer or principal resolves an approved question. |
 | GET | `/api/blotter/agent/jobs/:id/readiness` | Existing agent-key equivalent of the read door. |
@@ -277,6 +277,17 @@ conflict detection, ledger variance analysis, broader source joining, scope-bear
 agent grants and the full engagement-agent journey remain unimplemented.
 ENGAGE-001's KBA-dependent completion and remaining lifecycle, CRM conversion
 and onboarding execution remain held; READY-001 stays partial.
+
+The staff job screen and `GET /api/blotter/jobs/:id` show the workpaper
+under `bankReconciliation.workpaper` for full-access staff sessions. It uses
+the job's currency and calculates statement balance minus outstanding checks
+plus deposits in transit, then subtracts the ledger balance. The existing
+review door requires a zero difference, both source files available to the
+reviewer, and a reviewer independent of the workpaper's preparer. Reviewers
+return the job for corrections before the preparer resubmits. Agent,
+integration, and portal credentials cannot edit the workpaper. Signed
+workpapers follow the job's retention clock and amounts are removed upon
+approved expiry.
 
 ## Bulk client messages and marketing consent (MSG-002, partial)
 

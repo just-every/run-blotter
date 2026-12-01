@@ -14,6 +14,7 @@ import { staffPortal } from './portal-items';
 import { historyRow, historyWhen, PARTNER_SIGN_OFF, stageOf, statusHistory, subOf } from './statuses';
 import { clientContacts } from './client-contacts';
 import { deadlineFor, jobDeadline } from './deadlines';
+import { bankReconciliation, bankReconciliationReviewGuard } from './readiness';
 import { atomic, audit, date, guard, human, id, insist, integer, job, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -143,7 +144,7 @@ export async function rollForward(env: Bindings, actor: Actor, jobId: string, bo
 
 export async function jobDetail(db: D1Database, actor: Actor, jobId: string) {
   const j = await readableJob(db, actor, jobId);
-  const [client, steps, requests, files, reminders, time, links, deliverables, money, answers] = await Promise.all([
+  const [client, steps, requests, files, reminders, time, links, deliverables, money, answers, reconciliation] = await Promise.all([
     stmt(db, 'SELECT * FROM b_clients WHERE id=?', j.client_id).first<Data>(),
     flowSteps(db, j),
     rows(db, 'SELECT * FROM b_requests WHERE job_id=? ORDER BY ordinal', j.id),
@@ -154,12 +155,13 @@ export async function jobDetail(db: D1Database, actor: Actor, jobId: string) {
     deliverablesFor(db, j.id),
     jobExpenses(db, j),
     jobAnswers(db, j.id),
+    bankReconciliation(db, actor, j),
   ]);
   if (client?.ssn_last4) client.ssn_last4 = '•••••' + client.ssn_last4;
   const next = await stmt(db, 'SELECT id FROM b_jobs WHERE rolled_from=?', j.id).first<Data>();
   // Full readers see the client link's progress, messages and to-dos (PORTAL-003); a named-task reader does not.
   const portal = j.access === 'full' ? await staffPortal(db, j) : null;
-  return { warnings: await creditHoldWarnings(db, actor, j.client_id), deadline: await deadlineFor(db, j.id), contacts: await clientContacts(db,actor,j.client_id), job: j, starter: j.starter_content ? JSON.parse(j.starter_content) : null, portal, statusHistory: await statusHistory(db, actor, j.id), client, budget: await budget(db, j), timer: await myTimer(db, actor) ?? null, steps, requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id) })), reminders, time, links, deliverables, ...money, answers, nextJobId: next?.id ?? null };
+  return { warnings: await creditHoldWarnings(db, actor, j.client_id), deadline: await deadlineFor(db, j.id), contacts: await clientContacts(db,actor,j.client_id), job: j, starter: j.starter_content ? JSON.parse(j.starter_content) : null, portal, statusHistory: await statusHistory(db, actor, j.id), client, budget: await budget(db, j), timer: await myTimer(db, actor) ?? null, steps, requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id) })), reminders, time, links, deliverables, ...money, answers, bankReconciliation: reconciliation, nextJobId: next?.id ?? null };
 }
 
 const openJob = (j: Data, revision: unknown) => {
@@ -235,13 +237,14 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
   // A solo principal may review their own work, but must say so; it is recorded.
   insist(!selfReview || (actor.role === 'owner' && body.selfReview === true), 'A different person must review this job', 403);
   const recorded = selfReview ? `${note} [self-review acknowledged]` : note;
+  const reconciliationGuard = await bankReconciliationReviewGuard(db, actor, j);
   if (j.partner_email && !partnerStep) {
-    await atomic(db, actor, [check, stmt(db, 'UPDATE b_jobs SET sub_status_id=NULL,reviewed_by=?,reviewed_at=?,revision=? WHERE id=?', actor.email, now(), id(), j.id), release,
+    await atomic(db, actor, [check, ...reconciliationGuard, stmt(db, 'UPDATE b_jobs SET sub_status_id=NULL,reviewed_by=?,reviewed_at=?,revision=? WHERE id=?', actor.email, now(), id(), j.id), release,
       historyRow(db, j.id, from, { stage: 'in_review', sub: PARTNER_SIGN_OFF }, actor.email), audit(db, actor, 'job.reviewed', j.id, `${recorded} (partner sign-off by ${j.partner_email})`)]);
     await notify(env, [j.partner_email], { kind: 'partner_sign_off', jobId: j.id, summary: `${actor.name || actor.email} reviewed ${j.title} ${j.period_label}; it waits for your partner sign-off` }, actor.email);
     return jobDetail(db, actor, j.id);
   }
-  await atomic(db, actor, [check,
+  await atomic(db, actor, [check, ...reconciliationGuard,
     stmt(db, "UPDATE b_jobs SET status='signed_off',sub_status_id=NULL,signed_off_by=?,signed_off_at=?,sign_off_note=?,revision=? WHERE id=?", actor.email, now(), recorded, id(), j.id),
     historyRow(db, j.id, from, { stage: 'completed', sub: null }, actor.email),
     stmt(db, 'UPDATE b_portal_links SET revoked_at=? WHERE job_id=? AND revoked_at IS NULL', now(), j.id), release,

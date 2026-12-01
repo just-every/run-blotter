@@ -1,21 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
-import { readinessPortalJourney } from './readiness-ui.mjs';
+import { prepareBankReconciliationInBrowser, readinessPortalJourney } from './readiness-ui.mjs';
 import { createHash } from 'node:crypto';
 import { enroll } from './erasure-fixture.mjs';
 import { stripeEdge } from './stripe-edge.mjs';
 
 const people = { preparerEmail: 'prep@example.test', reviewerEmail: 'reviewer@example.test' };
 const bytes = Buffer.from('Native statement bytes; no ledger connection claimed').toString('base64');
-async function setup(h) {
+async function setup(h, requests = 'Bank statement') {
   for (const [email, role] of [[people.preparerEmail,'preparer'],[people.reviewerEmail,'reviewer'],['other@example.test','preparer'],['unassigned-reviewer@example.test','reviewer']]) {
     await h.json('/team', { email, name: email, role }, h.owner);
     await h.json('/team/invite', { email }, h.owner);
   }
   const prep = await h.login(people.preparerEmail), reviewer = await h.login(people.reviewerEmail), other = await h.login('other@example.test'), unassignedReviewer = await h.login('unassigned-reviewer@example.test');
   const client = await h.json('/clients', { name: 'Cedar Lane LLC', contactName: 'Alex Rivera', contactEmail: 'alex@example.test' }, h.owner);
-  const template = await h.json('/templates', { name: 'Monthly bookkeeping', recurrence: 'monthly', tasks: [{ label: 'Review statement', when: { question: 'cash', equals: ['Yes','No'] } }], requests: 'Bank statement', questions: [{ key: 'cash', label: 'Any new bank accounts?', options: ['Yes','No'] }] }, h.owner);
+  const template = await h.json('/templates', { name: 'Monthly bookkeeping', recurrence: 'monthly', tasks: [{ label: 'Review statement', when: { question: 'cash', equals: ['Yes','No'] } }], requests, questions: [{ key: 'cash', label: 'Any new bank accounts?', options: ['Yes','No'] }] }, h.owner);
   const start = (periodStart, extra = {}) => h.json('/jobs', { clientId: client.id, templateId: template.id, periodStart, dueDate: '2027-04-15', dueNote: 'Recorded engagement date', ...people, ...extra }, h.owner);
   return { prep, reviewer, other, unassignedReviewer, client, template, start };
 }
@@ -29,6 +29,121 @@ async function satisfy(h, jobId, prep) {
 const prepare = (h, jobId, sourceKind, sourceId, cookie, extra = {}) => h.json(`/jobs/${jobId}/readiness/questions`, { sourceKind, sourceId }, cookie, 200, extra);
 const decide = (h, jobId, qId, decision, cookie, expected = 200) => h.json(`/jobs/${jobId}/readiness/questions/${qId}/decide`, { decision, reason: 'Reviewed the cited evidence and current client response' }, cookie, expected);
 const map = (h, jobId, cookie) => h.json(`/jobs/${jobId}/readiness`, undefined, cookie);
+
+test('READY-001 / BASE-001: bank reconciliation mismatch blocks review until the preparer corrects it', async () => {
+  const h = await harness(), copies = [];
+  try {
+    const s = await setup(h, 'Bank statement\nLedger extract'), work = await s.start('2026-02-01');
+    const path = `/jobs/${work.id}`, workpaperPath = path + '/readiness/bank-reconciliation';
+    const detail = (cookie = s.prep) => h.json(path, undefined, cookie);
+    const upload = (request, name, content, cookie = s.prep) => h.json(`/requests/${request.id}/files`, {
+      name, mime: 'text/plain', contentBase64: Buffer.from(content).toString('base64'),
+    }, cookie);
+    const accept = request => h.json(`/requests/${request.id}/decide`, { decision: 'accept' }, s.prep);
+    const [statementRequest, ledgerRequest] = (await detail()).requests;
+    const statement = await upload(statementRequest, 'Bank.txt', 'February statement ending balance 84210.55');
+    const ledgerText = 'February ledger ending balance 82485.85';
+    const ledger = await upload(ledgerRequest, 'Ledger.txt', ledgerText);
+    await accept(statementRequest);
+    await accept(ledgerRequest);
+    await h.json(path + '/answers', { key: 'cash', value: 'No' }, s.prep);
+    await h.json(path + '/steps', { ordinal: 1, done: true }, s.prep);
+
+    const foreignClient = await h.json('/clients', { name: 'Another company' }, h.owner);
+    const foreignJob = await s.start('2026-02-01', { clientId: foreignClient.id });
+    const foreignRequest = (await h.json('/jobs/' + foreignJob.id, undefined, h.owner)).requests[1];
+    const foreignLedger = await upload(foreignRequest, 'Other ledger.txt', 'Other company evidence', h.owner);
+    const revision = (await detail()).job.revision;
+    const amounts = { statementCents: 8421055, ledgerCents: 8248580, outstandingChecksCents: 294000, depositsInTransitCents: 121530 };
+    const payload = { ...amounts, revision, statementFileId: statement.id, ledgerFileId: ledger.id };
+    const key = await h.json('/keys', { label: 'Bank preparation denial fixture' }, s.reviewer);
+    await h.json(workpaperPath, payload, '', 401, { authorization: 'Bearer ' + key.key });
+    await h.json(workpaperPath, payload, s.other, 404);
+    await h.json(workpaperPath, payload, s.reviewer, 403);
+    await h.json(workpaperPath, { ...payload, ledgerFileId: foreignLedger.id }, s.prep, 404);
+    await h.json(workpaperPath, { ...payload, ledgerFileId: statement.id }, s.prep, 400);
+    await h.json(workpaperPath, { ...payload, ledgerCents: 8248580.5 }, s.prep, 400);
+    await h.json(workpaperPath, { ...payload, outstandingChecksCents: -1 }, s.prep, 400);
+    assert.equal((await detail()).bankReconciliation.workpaper, null);
+    await prepareBankReconciliationInBrowser(h, { jobId: work.id, prep: s.prep, statementFileId: statement.id, ledgerFileId: ledger.id });
+    await h.json(workpaperPath, payload, s.prep, 409);
+
+    const review = (revision, cookie, expected = 200, decision = 'signoff') =>
+      h.json(path + '/review', { revision, decision, note: 'Compared statement and ledger evidence and checked the adjustments' }, cookie, expected);
+    const submitted = await h.json(path + '/submit', {}, s.prep);
+    const mismatch = (await detail(s.reviewer)).bankReconciliation.workpaper;
+    assert.deepEqual([mismatch.status, mismatch.currency, mismatch.adjustedStatementCents, mismatch.differenceCents, mismatch.preparedBy],
+      ['mismatch', 'USD', 8248585, 5, people.preparerEmail]);
+    assert.equal(await (await h.request(mismatch.ledger.href, undefined, s.reviewer)).text(), ledgerText);
+    await h.json(workpaperPath, { ...payload, revision: submitted.job.revision }, s.prep, 409);
+    await review(submitted.job.revision, s.unassignedReviewer, 403);
+    assert.match((await review(submitted.job.revision, s.reviewer, 409)).error, /difference must be zero/);
+    assert.equal((await detail()).job.status, 'review');
+
+    const returned = await review(submitted.job.revision, s.reviewer, 200, 'return');
+    await h.json(workpaperPath, { ...payload, revision: returned.job.revision, ledgerCents: 8248585 }, s.prep);
+    const resubmitted = await h.json(path + '/submit', {}, s.prep);
+    const balanced = (await detail(s.reviewer)).bankReconciliation.workpaper;
+    assert.deepEqual([balanced.status, balanced.differenceCents], ['balanced', 0]);
+    for (const email of Object.values(people))
+      await h.json('/access/people', { email, readOnly: false, clientIds: [s.client.id] }, h.owner);
+    await h.json('/jobs/' + foreignJob.id, undefined, s.reviewer, 404);
+    const restrictLedger = emails => h.json(`/access/documents/${ledger.id}`, { classification: 'Bank evidence', reason: 'Restrict ledger custody', emails }, h.owner);
+    await restrictLedger([people.preparerEmail]);
+    assert.deepEqual((await detail(s.reviewer)).bankReconciliation.workpaper, { status: 'restricted' });
+    assert.match((await review(resubmitted.job.revision, s.reviewer, 409)).error, /linked bank reconciliation files/);
+    await restrictLedger([people.preparerEmail, people.reviewerEmail]);
+
+    const archive = async () => (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const before = await archive();
+    const restored = await harness(); copies.push(restored);
+    await restored.json('/restore', { archive: before, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.deepEqual((await restored.json(path, undefined, restored.owner)).bankReconciliation.workpaper, balanced);
+    await restored.json(`/files/${ledger.id}/erase`, { confirm: 'Ledger.txt', reason: 'Remove linked evidence' }, restored.owner);
+    assert.equal((await restored.json(path, undefined, restored.owner)).bankReconciliation.workpaper.status, 'evidence_unavailable');
+    assert.match((await restored.json(path + '/review', { revision: resubmitted.job.revision, decision: 'signoff', note: 'Check source gate after restore' }, restored.owner, 409)).error,
+      /linked bank reconciliation files/);
+
+    const signed = await review(resubmitted.job.revision, s.reviewer);
+    assert.equal(signed.job.status, 'signed_off');
+    assert.equal(signed.job.signed_off_by, people.reviewerEmail);
+    assert.deepEqual(signed.bankReconciliation.workpaper, balanced);
+    await h.json(workpaperPath, { ...payload, revision: signed.job.revision }, s.prep, 409);
+    await h.json('/team', { email: people.preparerEmail, name: 'Departed', role: 'preparer', active: false }, h.owner);
+    await h.json(workpaperPath, payload, s.prep, 401);
+    const preview = await h.json(`/clients/${s.client.id}/erasure/preview`, undefined, h.owner);
+    assert.ok(preview.retained.some(entry => entry.key === 'bank_reconciliations' && entry.count === 1));
+    const signedArchive = await archive();
+    const archiveRows = source => source.trim().split('\n').map(JSON.parse).filter(p => p.kind === 'part')
+      .flatMap(p => p.items).filter(item => item.kind === 'row');
+    const auditRows = archiveRows(signedArchive).filter(item => item.table === 'b_audit').map(item => item.row)
+      .filter(row => row.action === 'readiness.bank_reconciliation_saved' && row.object_id === work.id);
+    assert.deepEqual(auditRows.map(row => row.actor), [people.preparerEmail, people.preparerEmail]);
+    assert.ok(!signedArchive.includes(key.key));
+
+    const hold = await h.json(`/clients/${s.client.id}/retention`, { scope: 'job', targetId: work.id, kind: 'hold',
+      reason: 'Reconciliation under review', owner: 'owner@example.test', reviewDate: '2999-01-01' }, h.owner);
+    // Age the signed-off job. The actual hold, redaction and journal use public doors.
+    const trigger = await h.db.prepare("SELECT sql FROM sqlite_master WHERE name='b_jobs_signed_off'").first();
+    await h.db.batch([h.db.prepare('DROP TRIGGER b_jobs_signed_off'),
+      h.db.prepare("UPDATE b_jobs SET signed_off_at='2000-01-01T00:00:00Z',due_date='2000-01-01' WHERE id=?").bind(work.id),
+      h.db.prepare(trigger.sql)]);
+    const expiry = { kind: 'job', id: work.id, reason: 'Retention period ended' };
+    await h.json('/retention/ready/confirm', expiry, h.owner, 409);
+    await h.json(`/retention/${hold.id}/release`, { reason: 'Hold completed' }, h.owner);
+    const expired = await h.json('/retention/ready/confirm', expiry, h.owner);
+    assert.ok(expired.effects.some(entry => entry.table === 'b_bank_reconciliations' && entry.count === 1));
+    const expiredJob = await detail(h.owner);
+    assert.equal(expiredJob.job.status, 'signed_off');
+    assert.deepEqual(expiredJob.bankReconciliation.workpaper, { status: 'erased' });
+    const later = await archive();
+    const erased = archiveRows(later).find(item => item.table === 'b_bank_reconciliations' && item.row.job_id === work.id).row;
+    assert.deepEqual([erased.statement_cents, erased.ledger_cents, erased.outstanding_checks_cents, erased.deposits_in_transit_cents, erased.prepared_by],
+      [null, null, null, null, people.preparerEmail]);
+    const stale = await harness(); copies.push(stale);
+    await stale.json('/restore', { archive: signedArchive, journal: later, confirm: 'RESTORE' }, stale.owner, 409);
+  } finally { await h.close(); for (const copy of copies) await copy.close(); }
+});
 
 test('READY-001 / BASE-001: live native evidence map, prior answers, human-approved questions, received evidence and reviewer-only judgment without an agent verdict', async () => {
   const h = await harness(), copies = [];

@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "020d88a12b3fcc27ca6c1d4b7b0c33df9032d094adb5ce2cd998ececfaf56f4f",
+      "sha256": "070f7ae8f7d0dbb10a39e6de6c0a6bb43023cd99868e0dcb94c5e9a9004285b0",
       "executable": false
     },
     "agent-surface.json": {
@@ -132,7 +132,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "97461ae706f5f89a7fce19df4e7bddbee4c76f3ca6c47f504485372501c23c70",
+      "sha256": "649035bc4c3d06c2a82c54a93fe6ca292dbe1e2ca1e7b1e9f778a0bae346ed28",
       "executable": false
     },
     "base-copies.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "023429afa99cc3e8ad74dd01f67acde998d118a3bdd0dd505bf1716374466000",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "47cbeb770d13b31691c535bcd831f26609f708353978a9fb0287cdecb1e068b9",
+      "sha256": "9652b0bbeb493107b3b02d04a98846e324fd5938cd87a3413c98ce4800500bad",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -228,7 +228,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "d9bfd84daa05f2542b1f286796895423abd1554d4b494a278719c91d5f5fa730",
+      "sha256": "dcd7cef1c03e49156d29681b105e08b6829d75c13a720ca94dd0fbdb0080b2e2",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -693,6 +693,10 @@
     },
     "migrations/core/0123_calendar_consent.sql": {
       "sha256": "96d9742edc502e403766a6c18a3dd441638fbf2384899930d79cd9fe979a8734",
+      "executable": false
+    },
+    "migrations/core/0124_bank_reconciliation.sql": {
+      "sha256": "9f7a037ccc193eafbcc083a0ed3b12ee7b0e2e4451877352e6b8f68ef2773a7a",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1976,7 +1980,7 @@
       "executable": false
     },
     "src/blotter/api.ts": {
-      "sha256": "d2466e62b09b43308330aa55e2fbe14cb95d343a467458db069447162fd31f2f",
+      "sha256": "feb9130ce04883efaa5bf01f08ee36df894e7f62baa7880e6b6c9229ace93eb4",
       "executable": false
     },
     "src/blotter/archive-policy.d.mts": {
@@ -2212,7 +2216,7 @@
       "executable": false
     },
     "src/blotter/erasure-expiry.ts": {
-      "sha256": "b9c2faf3acdffca5d9cfb77371fe0141c99649ba1dec18d3069bbc8e4904ce88",
+      "sha256": "0789cd3ee1a0fd5a84b1a8efd686519e293a5a309d8531548d3d9f41589d65b4",
       "executable": false
     },
     "src/blotter/erasure-plan.ts": {
@@ -2220,7 +2224,7 @@
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
-      "sha256": "941deaab3888c13735cc4e904ebedba4856ec6c2bc957a94b8820d42c388acce",
+      "sha256": "4fc17103b859bfc848d33d9c25eb6339e9bdc10664c7bfa77fbecd50aad27bf8",
       "executable": false
     },
     "src/blotter/erasure-restore.ts": {
@@ -2228,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "1f1445c3e0c1fbe8ec0a6737d42f5eca9077fdff9327c6f86b91ab63a639219c",
+      "sha256": "efdc4ae289166d99d55dcfda5f43a67e0ed6797fc6e786d51ddd9046f6f6af46",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2396,7 +2400,7 @@
       "executable": false
     },
     "src/blotter/jobs.ts": {
-      "sha256": "2fefaae65858b935f01067af90c61319bb42fa3ceb0d4ad1220316cbe63fc079",
+      "sha256": "4d2b8a4aee7bdc110e0d62ae9654c04dfdc87bdda5c49c9b24a9ff31e9168a72",
       "executable": false
     },
     "src/blotter/learning-evidence.ts": {
@@ -2580,7 +2584,7 @@
       "executable": false
     },
     "src/blotter/readiness.ts": {
-      "sha256": "88f09b251eb75ee5aad902f3e7f43becf384ed62d8e7a0a5a95703c53588df46",
+      "sha256": "3b319e3655e865be6f7aeeb468da8118cc83f2e230eb1faa49a3c58b7f43adf3",
       "executable": false
     },
     "src/blotter/recurrence-imports.ts": {
@@ -5548,7 +5552,7 @@
       "executable": false
     },
     "src/ui/job.tsx": {
-      "sha256": "639a024c1748cf516c4e1c99827bc4e16b4edfcdd58dc11a14524f0af322a9ce",
+      "sha256": "14f9706bce5485d3fae119da5cabd91f7bd74eb8d4bfb4dcf22a23cbad508712",
       "executable": false
     },
     "src/ui/jobs.tsx": {
@@ -6072,11 +6076,11 @@
       "executable": false
     },
     "tests/blotter/readiness-ui.mjs": {
-      "sha256": "750b4aeaea6146ca204620be99e2755ec8bd174ffdd897e564e68b0f8dd104a9",
+      "sha256": "8df65851d370e96488ffbf8652adcbad4ffe6e2a1d9fa552adf4723b2b79d486",
       "executable": false
     },
     "tests/blotter/readiness.test.mjs": {
-      "sha256": "d78348fb505e9a32746a9aa4118a5c7fcbb0fc9ca8b4d2c25b4d6e227c555a5a",
+      "sha256": "2b0b7fc9ac549fc82db7cc6c7bd01a95359cc5dde0bdcea8cc72d0bbed9bc851",
       "executable": false
     },
     "tests/blotter/recurrence-imports-ui.mjs": {

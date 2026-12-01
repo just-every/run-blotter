@@ -34,6 +34,8 @@ function effects(record: Clocked, at: string, today: string): Effect[] {
     { table: 'b_deliverable_versions', label: 'Approved deliverable bytes', where: `job_id=${r} AND content_base64<>''`, set: `content_base64='',note='${MARK}'`, action: 'redact' },
     { table: 'b_document_annotations', label: 'Annotations', where: `file_id IN (SELECT id FROM b_files WHERE job_id=${r}) AND note<>'${MARK}'`, set: `note='${MARK}'`, action: 'redact' },
     { table: 'b_readiness_questions', label: 'Readiness decision notes', where: `job_id=${r} AND (decision_note IS NOT NULL OR resolution IS NOT NULL)`, set: 'decision_note=NULL,resolution=NULL', action: 'redact' },
+    { table: 'b_bank_reconciliations', label: 'Bank reconciliation amounts (evidence references and attribution stay)',
+      where: `job_id=${r} AND erased_at IS NULL`, set: `statement_cents=NULL,ledger_cents=NULL,outstanding_checks_cents=NULL,deposits_in_transit_cents=NULL,erased_at=${lit(at)}`, action: 'redact' },
   ];
   if (record.kind === 'engagement') return [
     { table: 'b_engagements', label: 'Signed letter bytes and signer names (title, signed date and SHA-256 stay)', where: `id=${r} AND erased_at IS NULL`, set: `content_base64=NULL,title='${MARK}',signers='["${MARK}"]',erased_at=${lit(at)}`, action: 'redact' },
