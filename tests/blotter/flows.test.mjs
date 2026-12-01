@@ -1686,11 +1686,21 @@ test('CRM-005 principal win files the original signed scope once, including on c
   const bytes = Buffer.from(await pdf.save());
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const path = `/prospects/${prospect.id}/win`;
+  const configured = await h.json('/state', undefined, h.owner);
+  const fields = configured.fields.some(f => f.key === 'service_tier') ? { service_tier: 'Plus' } : {};
+  // A practice archive can already contain merged clients whose original contact IDs stayed on the survivor.
+  const duplicate = { name: 'Existing Studio', contactName: 'Jamie Park', contactEmail: 'jamie@existing.example', fields };
+  const survivor = await h.json('/clients', duplicate, h.owner);
+  const merged = await h.json('/clients', duplicate, h.owner);
+  await h.json('/clients/merge', { survivor: survivor.id, merged: merged.id }, h.owner);
+  const contactsPath = `/clients/${survivor.id}/contacts`;
+  const contacts = await h.json(contactsPath, undefined, h.owner);
+  assert.equal(contacts.length, 2);
   const before = await h.json('/state', undefined, h.owner);
   const win = {
     templateId: onboarding.id, preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test',
     periodStart: '2031-01-01', dueDate: '2031-02-15', dueNote: 'Agreed onboarding date',
-    fields: before.fields.some(f => f.key === 'service_tier') ? { service_tier: 'Plus' } : {},
+    fields,
     signedEngagement: {
       title: 'Monthly bookkeeping engagement', signers: 'Dana Rivers\nPriya Shah', signedDate: '2030-12-15',
       file: { name: 'signed-scope.pdf', mime: 'application/octet-stream', contentBase64: bytes.toString('base64') },
@@ -1755,6 +1765,7 @@ test('CRM-005 principal win files the original signed scope once, including on c
     await copy.json(path, win, copy.owner, 404);
     assert.equal((await copy.request(filePath, undefined, copy.owner)).status, 404);
     await copy.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, copy.owner);
+    assert.deepEqual(await copy.json(contactsPath, undefined, copy.owner), contacts);
     assert.deepEqual(await copy.json(engagementPath, undefined, copy.owner), engagements);
     const restoredFile = await copy.request(filePath, undefined, copy.owner);
     assert.equal(restoredFile.status, 200);

@@ -69,10 +69,11 @@ export async function saveContact(db: D1Database, actor: Actor, clientId: string
   return (await clientContacts(db, actor, clientId)).find(c => c.id === contactId);
 }
 
-/** Convert pre-contact demo/archived data once, before admitting app requests. */
+/** Convert pre-contact demo/archived data once. Merged clients' contacts belong to their survivor. */
 export async function ensureLegacyContacts(db: D1Database) {
   await stmt(db, `INSERT INTO b_client_contacts(id,client_id,name,first_name,email,roles,authorized,portal,request_consent,email_consent,revision,created_by,created_at,updated_by,updated_at)
     SELECT 'legacy:'||c.id,c.id,c.contact_name,CASE WHEN instr(trim(c.contact_name),' ')>0 THEN substr(trim(c.contact_name),1,instr(trim(c.contact_name),' ')-1) ELSE trim(c.contact_name) END,
       lower(trim(c.contact_email)),'["primary"]',1,CASE WHEN c.contact_email<>'' THEN 1 ELSE 0 END,CASE WHEN c.contact_email<>'' THEN 1 ELSE 0 END,CASE WHEN c.contact_email<>'' THEN 1 ELSE 0 END,c.revision,'legacy conversion',c.created_at,'legacy conversion',c.created_at
-    FROM b_clients c WHERE (c.contact_name<>'' OR c.contact_email<>'') AND NOT EXISTS(SELECT 1 FROM b_client_contacts x WHERE x.client_id=c.id)`).run();
+    FROM b_clients c WHERE c.merged_into IS NULL AND (c.contact_name<>'' OR c.contact_email<>'')
+      AND NOT EXISTS(SELECT 1 FROM b_client_contacts x WHERE x.client_id=c.id)`).run();
 }

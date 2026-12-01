@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "f3c50ae3ae3d49bc1ba294a57954336a562c28c307faa29d6cf353148fd62098",
+      "sha256": "4ce070d086885143af74bb4f3bb71a65b3537251b85f9aec7e6cce79b2823b91",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "1260377289c4b8503899832549c5d2fe0f7fd3e348dd2f8dd34cad5dc7d0ebc5",
+      "sha256": "bb4d80a8b8e322381fd571512ce88c36682d832daa40cc12ed33809c43539bea",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "fa709d71766a3335d54e9fd268ca57ce11e4680b145af165283a8bdfeb536a57",
+      "sha256": "7034b500341d3dc621a69ca89b19f8e7b793f2a8b949fd9efc69b309f3fa594f",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2048,7 +2048,7 @@
       "executable": false
     },
     "src/blotter/client-contacts.ts": {
-      "sha256": "5d43dcaefac5ca808301cb0c64def5d16449f95f78479e1ed6fa2a8a06e001e2",
+      "sha256": "cc5f444a8f1a9361db74ecbd331e12b15c2ca908e0a0cf279aeb8b8147b83f12",
       "executable": false
     },
     "src/blotter/client-erasure.ts": {
@@ -5904,7 +5904,7 @@
       "executable": false
     },
     "tests/blotter/flows.test.mjs": {
-      "sha256": "212daaf8da3e8a3a637e5d68fa3416aea1e37f04a6a33a884573036d45601ad2",
+      "sha256": "feb452a501c27ba1a0e2141275ae916ecb59189590e00ef6739cbde575f2ca80",
       "executable": false
     },
     "tests/blotter/harness.mjs": {
