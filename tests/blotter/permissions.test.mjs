@@ -15,7 +15,7 @@ test('Client teams overlap; read-only and sensitive workpaper authority, revocat
  try{
   for(const [email,role] of [['a@example.test','reviewer'],['b@example.test','reviewer'],['read@example.test','reviewer'],['prep@example.test','preparer'],['outside@example.test','reviewer']]){await h.json('/team',{email,name:email,role},h.owner);await h.json('/team/invite',{email},h.owner);}
   const a=await h.login('a@example.test'),b=await h.login('b@example.test'),read=await h.login('read@example.test');
-  const clients=[];for(const name of ['Cedar Lane LLC','Harbor Studio LLC','Maple Partners LLC'])clients.push(await h.json('/clients',{name,ein:'123456789',contacts:[{name:'Alex Client',email:`client${clients.length}@example.test`,authorized:true,portal:true,requestConsent:true,emailConsent:true,roles:['primary']}]},h.owner));
+  const clients=[];for(const name of ['Cedar Lane LLC','Harbor Studio LLC','Maple Partners LLC'])clients.push(await h.json('/clients',{name,ein:'123456789',tags:['monthly'],contacts:[{name:'Alex Client',email:`client${clients.length}@example.test`,authorized:true,portal:true,requestConsent:true,emailConsent:true,roles:['primary']}]},h.owner));
   const spare=await h.json('/clients',{name:'Juniper Archive LLC'},h.owner);
   const t=await h.json('/templates',{name:'Monthly close',recurrence:'monthly',steps:'Review ledger',requests:'Workpaper',feeCents:12000},h.owner);
   const jobs=[];for(const client of clients)jobs.push(await h.json('/jobs',{clientId:client.id,templateId:t.id,periodStart:'2026-10-01',dueDate:'2026-10-28',dueNote:'Client schedule',preparerEmail:'prep@example.test',reviewerEmail:'a@example.test'},h.owner));
@@ -38,6 +38,12 @@ test('Client teams overlap; read-only and sensitive workpaper authority, revocat
   await h.json('/access/people',{email:'prep@example.test',readOnly:false,clientIds:clients.map(c=>c.id)},h.owner);
   assert.deepEqual((await h.json('/state',undefined,a)).clients.map(c=>c.name).sort(),[clients[0].name,clients[1].name].sort());
   assert.deepEqual((await h.json('/v1/clients',undefined,b)).items.map(c=>c.id).sort(),[clients[1].id,clients[2].id].sort());
+  const segment = '/clients/segment?tag=monthly';
+  assert.deepEqual((await h.json(segment,undefined,h.owner)).map(c=>c.id).sort(),clients.map(c=>c.id).sort());
+  assert.deepEqual((await h.json(segment,undefined,a)).map(c=>c.id).sort(),[clients[0].id,clients[1].id].sort());
+  assert.deepEqual((await h.json(segment,undefined,read)).map(c=>c.id),[clients[0].id]);
+  const preparer = await h.login('prep@example.test');
+  await h.json(segment,undefined,preparer,403);
   await h.json('/jobs/'+jobs[2].id,undefined,a,404);
   assert.equal((await h.json(`/clients/${clients[0].id}/detail`,undefined,a)).abn,'123456789','Authorized reviewers retain entity-edit data');
   assert.deepEqual((await h.json('/v1/work',undefined,read)).items.map(j=>j.id),[jobs[0].id]);
@@ -58,6 +64,7 @@ test('Client teams overlap; read-only and sensitive workpaper authority, revocat
   await h.json('/files/'+fileId,undefined,a,404);
   assert.equal((await h.json('/state',undefined,a)).jobs.length,0);
   assert.equal((await h.json('/search?q=Cedar',undefined,a)).results.length,0);
+  assert.deepEqual(await h.json(segment,undefined,a),[]);
   // A background task rechecks recipient authority before provider submission.
   const at=new Date().toISOString();
   await h.db.prepare("INSERT INTO b_notifications(id,to_email,kind,job_id,summary,delivery,created_at) VALUES('synthetic-blotter-1','a@example.test','mention',?,'synthetic-blotter-1 private notification','deferred: outside firm notification hours',?)").bind(jobs[0].id,at).run();

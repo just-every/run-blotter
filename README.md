@@ -50,16 +50,8 @@ Stop Blotter with `rer dev --stop`.
 
 ### Try the other roles locally
 
-Local mail is suppressed, so team members sign in as local personas instead of
-by email. In **Team & safety**, save `reviewer@dev.localhost` as a reviewer and
-`preparer@dev.localhost` as a preparer. Then stop the app and restart as one of them:
-
-```sh
-rer dev --stop
-rer dev --as reviewer      # or: rer dev --as preparer
-```
-
-Open the new `RER_OPEN` link. `rer dev` with no `--as` returns to the principal.
+Local mail is suppressed. Use a [local staff persona](docs/getting-started.md#try-reviewer-and-preparer-roles-locally)
+to verify an assignment and its visibility as a preparer.
 
 The run site is live at [https://run-blotter.com](https://run-blotter.com), and
 its run page is [https://run-blotter.com/run](https://run-blotter.com/run). The
@@ -110,34 +102,19 @@ If your business has adapted this seed, see [Upgrade an adapted Blotter copy](do
    untouched imported clients/contacts while keeping native work and edited
    records. Native matches add source provenance without changing permissions. See
    [IMPORTING.md](IMPORTING.md) for the CSV shape.
-9. **Team & safety:** **Download practice archive**, and **Erase a client file**
+9. **Team & safety:** **Practice archives → Create practice archive**, and **Erase a client file**
    by typing its name and a reason.
 
 The exact first-release scope is in [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## Backup and restore
 
-The archive holds clients, templates, jobs, document requests and files, time,
-exports, imports and the audit log. Sign-in accounts, sessions, agent keys and
-client upload links are not included: create new keys and send new reminders
-after a move. Restore only into an empty installation, from **Team & safety** or
-the command line:
-
-```sh
-rer export --output exports/practice.rer
-# In a new, empty checkout: copy the archive into its exports/ folder first;
-# --input must be a path inside the checkout.
-rer import --input exports/practice.rer --yes
-rer dev
-```
-
-The restored checkout gets a new local owner; your practice data, exports and
-history come back unchanged.
-
-After erasing a file, make a new archive and retire older ones. An older
-archive is refused unless you also supply the newer archive that carries the
-erasure journal (`--journal exports/newer.rer`, or the second file field in
-**Restore**). `rer reset --yes` deletes local data; export first.
+In **Team & safety → Practice archives**, create and download a complete
+archive. For a local CLI backup, stop the server and run
+`rer export --output exports/practice.rer`. Keep the archive private and
+record the exact Git revision alongside it. Follow [Backup and restore](docs/backup-and-restore.md)
+to recover into an empty checkout, re-establish staff sign-in and review paused
+rules before bringing the copy into use.
 
 ## Deploy your installation
 

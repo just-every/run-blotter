@@ -46,14 +46,32 @@ If someone loses their authenticator and recovery codes, open **Reset someone's 
 
 ## Try reviewer and preparer roles locally
 
-Save `reviewer@dev.localhost` as a reviewer and `preparer@dev.localhost` as a preparer in **Team & safety**. Stop the app, then start as the role you want:
+As principal, enroll an authenticator under **Team & safety → Sign-in
+security**. When you first save a person, confirm sensitive access with a
+current authenticator code or an unused recovery code. The confirmation lasts
+five minutes in that session. Sign-in verification and sensitive-access
+confirmation are separate steps.
+
+Save `preparer@dev.localhost` as a preparer and optionally
+`reviewer@dev.localhost` as a reviewer. Start one job assigned to the preparer
+and another assigned to someone else. Stop the app, then start as the preparer:
 
 ```sh
 rer dev --stop
-rer dev --as reviewer
+rer dev --as preparer
 ```
 
-Use `rer dev --as preparer` to try the preparer. Open the new sign-in link it prints each time. Starting `rer dev` without `--as` returns to the principal.
+Open the new private sign-in link in a separate browser profile so the
+principal's session stays separate. In **Jobs**, open the assigned job, tick a
+checklist item and submit for review when the checklist is complete. Check that
+the other job is absent from Jobs and Search. The principal or assigned
+reviewer signs off. The preparer can see their own rate and sign-in settings
+under **Team & safety**. Practice archives and staff management are principal
+actions.
+
+Use `rer dev --as reviewer` to try the reviewer after stopping the app again.
+Starting `rer dev` without `--as` returns to the principal. On a hosted
+installation, invite the staff address through Team & safety instead.
 
 ## Start the first client
 

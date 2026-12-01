@@ -112,7 +112,7 @@
       "executable": false
     },
     ".gitignore": {
-      "sha256": "64ea6bf8dc75dc168d56c1643abb184937284274d2c3fca97af002316da20365",
+      "sha256": "161a3e8c905fca5cfaa08463d103a60246676a4e4af96c169f6ea4fc47b2a63d",
       "executable": false
     },
     ".node-version": {
@@ -176,7 +176,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "064a64eb08557c9477a7fe7a81fcce5d7770c710a0eba59009d027f716f78bc2",
+      "sha256": "2ad398a9c6950b8f66e18dd22e4cfe4fbdc598cb33a38e3eebdeaf3674a31f4f",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -192,7 +192,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "738bd3eb299dff2713cc01481db74d078bd64202d83d831d4f30e5bd78dff6e1",
+      "sha256": "3579bfc207f5604516a7ba0194c15085f9a504b653e299f7f921ccc7f17258be",
       "executable": false
     },
     "docs/jobs.md": {
@@ -204,15 +204,27 @@
       "executable": false
     },
     "docs/README.md": {
-      "sha256": "abafa09466f684a34728a2334366879a38c794f8725b661890c93649148c74f0",
+      "sha256": "4c52f8224df369426882c5448ffef8a0a77cab9beb118e323ac59f55a29cfdbd",
       "executable": false
     },
     "docs/time-and-billing.md": {
       "sha256": "483fb21fd6f7f66b3415aed4d99ee05ba2e6efa37394e6830257a0852eced16a",
       "executable": false
     },
+    "docs/upgrading-an-adapted-copy.md": {
+      "sha256": "7bd153c9bd53c616f2f99522480ce69f89bd7b3b0ed946e39f7ee40bdc4f1bff",
+      "executable": false
+    },
     "edition.json": {
       "sha256": "9701dd6104858d805ce65f4d9123604a4a4a12be3be96c5133027bb776118c53",
+      "executable": false
+    },
+    "examples/saltmarsh-outdoor/branding.json": {
+      "sha256": "fa2e756b35dbf15f7605c06c1592df8c3f6a7b756295a9bf638dfbad34132217",
+      "executable": false
+    },
+    "examples/saltmarsh-outdoor/README.md": {
+      "sha256": "a489613329bb97437ec4ce88f33f31cad234ff65672a8a27979a1269269567dc",
       "executable": false
     },
     "fixtures/client-list.csv": {
@@ -972,7 +984,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "1d73b4152d465ee498559af325d3c474383f0fb3f27d2d348172aea8c4fffddb",
+      "sha256": "94bba81009180f006f7452cfecc2f441389d94f0e956947aefe4eb9426e87798",
       "executable": false
     },
     "RELEASE.json": {
@@ -2556,7 +2568,7 @@
       "executable": false
     },
     "src/blotter/profiles.ts": {
-      "sha256": "62eb2fc0627cd0e6de4f90bef1b625eaf19888b0b49cce1a890692a2575441e6",
+      "sha256": "cfb2ebfa68e1ac54700ef0ce248b0af0cac5c9f291c379a051e0f72859704d39",
       "executable": false
     },
     "src/blotter/proposals.ts": {
@@ -5204,7 +5216,7 @@
       "executable": false
     },
     "src/site/docs/content.ts": {
-      "sha256": "804a56ff7265812983b09721213b031b4429ae221bc60e5771ad628bf770c0b1",
+      "sha256": "41bb67630e0dd28609c1d063238d819b7b80f9597beb888d3acc6f98e0546748",
       "executable": false
     },
     "src/site/docs/DocsPage.tsx": {
@@ -5388,7 +5400,7 @@
       "executable": false
     },
     "src/ui/archive-transfers.tsx": {
-      "sha256": "0cdb7ad50ebe3ece21966e77f871231d235042c259fb6dbffd6e83b54f551394",
+      "sha256": "05e6d46d5f2aa71c4d898919a39e72d5f0a32b2982584a4e89f4fd5e7485cf70",
       "executable": false
     },
     "src/ui/authorization-prepare.tsx": {
@@ -6040,7 +6052,7 @@
       "executable": false
     },
     "tests/blotter/permissions.test.mjs": {
-      "sha256": "930b12f70a60c1192e962bfb1d5d2633a905396cbbfe08e4e6a56d9be00c169e",
+      "sha256": "59834faf1bae8d22e2bedfa487155f7ff4f8e95c401ae3c66f026601666c7208",
       "executable": false
     },
     "tests/blotter/pipeline-forecast.test.mjs": {
