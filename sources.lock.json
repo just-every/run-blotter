@@ -2228,7 +2228,7 @@
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
-      "sha256": "941deaab3888c13735cc4e904ebedba4856ec6c2bc957a94b8820d42c388acce",
+      "sha256": "67b8968e2e83d88f134779521bd69d486532e66454ce8d388aab394416fa9be9",
       "executable": false
     },
     "src/blotter/erasure-restore.ts": {
