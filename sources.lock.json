@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "85dadc57443dd532ffd7b8376656316232b8a64a7341a7abafaf475957ab8201",
+      "sha256": "80e66eed358a0e97ba3ed0c10f7b12f1cd36567e59076ff2c0c98911215c0335",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "a20a9ec86e6995a814f6cd406109433a043356d585a8829ed6a54cccf161d206",
+      "sha256": "38d8fb0d4a2ccab9076c2f91fb84ad648126b3160a8802a62a2f004aa4a3e006",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "e4315470d529304a4d32293c79c5b831861ba27a0332db5008378bd87a34581c",
+      "sha256": "6829bad066092b609d341e67529d9fb615c37f2a19fe1623783247e720fd8ef9",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -2240,7 +2240,7 @@
       "executable": false
     },
     "src/blotter/filing-status.ts": {
-      "sha256": "b0e7317e53f0f173815eea823d6bc10aba8f145696ba5264e165db61bad6553a",
+      "sha256": "d955f8f6fe9fa194c8e024acef2c2ca5042d137c2347284dd0137059f4e44270",
       "executable": false
     },
     "src/blotter/filters.ts": {
@@ -5840,7 +5840,7 @@
       "executable": false
     },
     "tests/blotter/deadlines.test.mjs": {
-      "sha256": "8755d041e1f21154bfaf30a0bb05450389316278c10a2f46a5260cc4a5b748a0",
+      "sha256": "d596e60b07eefe3d4a036f8f4dd04d981d82a29c7e014ba1df6b146f01cda2a6",
       "executable": false
     },
     "tests/blotter/demo.test.mjs": {

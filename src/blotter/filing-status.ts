@@ -52,13 +52,13 @@ type ReturnContext = Awaited<ReturnType<typeof returnFor>>;
 
 // Recheck the actor and exact return inside the write batch.
 function returnGuard(db: D1Database, actor: Actor, { j, d, identity }: ReturnContext) {
-  return guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND ${visibleJobSql})
+  return guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND client_id=? AND ${visibleJobSql})
     AND EXISTS(SELECT 1 FROM b_clients WHERE id=? AND erased_at IS NULL AND merged_into IS NULL)
     AND EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id=s.operator_id WHERE s.id=? AND s.operator_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.operator_version=o.version)
     AND EXISTS(SELECT 1 FROM b_job_deadlines d JOIN b_deadline_rules r ON r.key=d.rule_key WHERE d.job_id=? AND d.rule_key=? AND d.period_end=?
       AND json_extract(r.definition,'$.form')=? AND json_extract(r.definition,'$.jurisdiction')=?)
     AND NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind='job' AND record_id=?)`,
-    j.id, j.revision, ...visibleJobParams(actor), j.client_id, actor.sessionId, actor.id, Date.now(),
+    j.id, j.revision, j.client_id, ...visibleJobParams(actor), j.client_id, actor.sessionId, actor.id, Date.now(),
     j.id, d.rule_key, d.period_end, identity.form, identity.jurisdiction, j.id);
 }
 
@@ -97,11 +97,12 @@ async function recordRejection(db: D1Database, actor: Actor, context: ReturnCont
   const { j, d, identity } = context;
   const submission = text(body.submissionId, 'Submission ID', 60);
   const rejected = date(body.rejectedOn, 'Rejected on'), code = text(body.rejectCode, 'Reject code', 80);
-  const fingerprint = (file: Data) => digest(JSON.stringify([identity, stack, declaration, file.id, file.sha256, submission, rejected, code]));
-  const bySubmission = () => stmt(db, 'SELECT file_id,intent_sha256,erased_at FROM b_filing_rejections WHERE job_id=? AND submission_id=?', j.id, submission).first<Data>();
+  const fingerprint = (file: Data, clientId = identity.clientId) =>
+    digest(JSON.stringify([{ ...identity, clientId }, stack, declaration, file.id, file.sha256, submission, rejected, code]));
+  const bySubmission = () => stmt(db, 'SELECT client_id,file_id,intent_sha256,erased_at FROM b_filing_rejections WHERE job_id=? AND submission_id=?', j.id, submission).first<Data>();
   const replay = async (saved: Data) => {
     const { file } = await acknowledgmentFile(db, actor, j.id, body, saved.file_id);
-    insist(!saved.erased_at && saved.intent_sha256 === await fingerprint(file), 'This submission already has a different rejected acknowledgment', 409);
+    insist(!saved.erased_at && saved.intent_sha256 === await fingerprint(file, saved.client_id), 'This submission already has a different rejected acknowledgment', 409);
     return filingStatus(db, actor, j.id);
   };
   const saved = await bySubmission();
@@ -155,11 +156,11 @@ export async function recordFallback(db: D1Database, actor: Actor, jobId: string
   insist(body.noStatus === true, 'Explicitly confirm this stack exposes no status for this return');
   if (status === 'rejected') return recordRejection(db, actor, context, body, stack, declaration);
   const prepare = async (fileId?: string) => prepareFiling(db, actor, jobId, body, await acknowledgmentFile(db, actor, jobId, body, fileId));
-  const fingerprint = ({ file, submission, accepted }: Awaited<ReturnType<typeof prepareFiling>>) =>
-    digest(JSON.stringify([identity, stack, declaration, file.id, file.sha256, submission, accepted]));
+  const fingerprint = ({ file, submission, accepted }: Awaited<ReturnType<typeof prepareFiling>>, clientId = identity.clientId) =>
+    digest(JSON.stringify([{ ...identity, clientId }, stack, declaration, file.id, file.sha256, submission, accepted]));
   const replay = async (saved: Data) => {
     const prepared = await prepare(saved.file_id);
-    insist(!saved.erased_at && saved.intent_sha256 === await fingerprint(prepared), 'This return already has a different practitioner source mapping', 409);
+    insist(!saved.erased_at && saved.intent_sha256 === await fingerprint(prepared, saved.client_id), 'This return already has a different practitioner source mapping', 409);
     return filingStatus(db, actor, jobId);
   };
   const saved = await savedFor(db, jobId);

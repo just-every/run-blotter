@@ -289,6 +289,14 @@ test('Practitioner rejection reopens a signed-off return once and preserves both
       assert.deepEqual(reopened.deadline, before.deadline);
       assert.equal(reopened.statusHistory.filter(e => e.from_stage === 'completed' && e.to_sub_status_id === rework.id).length, 1);
       assert.deepEqual((await detail(previous)).job, prior);
+      const survivor = await h.json('/clients', { name: client.name, entityType: 'individual' }, h.owner);
+      const merge = await h.json('/clients/merge', { survivor: survivor.id, merged: client.id }, h.owner);
+      const merged = await read();
+      assert.equal(merged.return.clientId, survivor.id);
+      assert.deepEqual(merged.source, first.source, 'An authorized merge keeps the recorded return identity');
+      assert.deepEqual(await h.json(filingDoor(target), { ...rejection, clientId: survivor.id }, prep), merged);
+      await h.json(`/clients/merges/${merge.id}/undo`, {}, h.owner);
+      assert.deepEqual(await read(), first);
     } });
     const current = await read();
     assert.equal(current.status, 'accepted');
@@ -311,8 +319,14 @@ test('Practitioner rejection reopens a signed-off return once and preserves both
     const copy = await harness(); copies.push(copy);
     await copy.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, copy.owner);
     assert.deepEqual(await read(copy), current);
+    assert.deepEqual(await copy.json(filingDoor(target), rejection, copy.owner), current);
     assert.equal(await (await copy.request('/api/blotter/files/' + rejectionFile, undefined, copy.owner)).text(), 'Synthetic agency rejection');
     assert.equal(await (await copy.request('/api/blotter/files/' + current.source.fileId, undefined, copy.owner)).text(), 'Synthetic agency acceptance');
+    const filingRows = source => source.trim().split('\n').map(line => JSON.parse(line)).filter(part => part.kind === 'part')
+      .flatMap(part => part.items).filter(item => item.kind === 'row' && ['b_filing_status', 'b_filing_rejections'].includes(item.table));
+    const restored = await (await copy.request('/api/blotter/backup', undefined, copy.owner)).text();
+    assert.equal(filingRows(archive).length, 2);
+    assert.deepEqual(filingRows(restored), filingRows(archive), 'Every filing field survives native restore');
     await h.json(`/clients/${client.id}/lifecycle`, { lifecycle: 'archived', revision: (await h.json(`/clients/${client.id}/detail`, undefined, h.owner)).revision }, h.owner);
     const preview = await h.json(`/clients/${client.id}/erasure/preview`, undefined, h.owner);
     assert.deepEqual(preview.blockers, []);
