@@ -98,7 +98,10 @@ export async function handwrittenEfileJourney(h, s) {
     await s.submit();
     await open();
     await panel.getByLabel('Filing review note').fill('Compared the returned form with the reviewed return and checked both required signatures.');
+    const reviewed = page.waitForResponse(r => r.url().endsWith(`/jobs/${s.job.id}/review`) && r.request().method() === 'POST');
     await panel.getByRole('button', { name: 'Approve filing review' }).click();
+    const review = await reviewed;
+    assert.equal(review.status(), 200, review.ok() ? undefined : await review.text());
     await panel.getByText('Filing review recorded. The job can move to Ready to file.').waitFor();
     const move = page.locator('select[aria-label^="Move "]');
     const moved = page.waitForResponse(r => r.url().endsWith(`/jobs/${s.job.id}/status`) && r.request().method() === 'POST');

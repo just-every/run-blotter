@@ -138,6 +138,20 @@ test('Unsigned 8879 intake through HTTP and browser: immutable original and revi
     assert.equal((await read()).record.signers[0].currentAuthority,false);
     await h.json(door(j),j.body,s.prep,409);
     assert.equal((await h.request('/api/blotter'+door(j)+'/original',undefined,s.prep)).status,409);
+    const originalHistory = await h.json(`/clients/${s.client.id}/history?kind=documents`, undefined, s.reviewer);
+    assert.ok(originalHistory.history.some(event => event.object_id === j.id && event.action === 'efile.unsigned_recorded'));
+    const comparison = await h.json(`/clients/compare?a=${s.foreign.id}&b=${s.client.id}`, undefined, h.owner);
+    const merge = await h.json('/clients/merge', {
+      survivor: s.foreign.id, merged: s.client.id, authority: 'Confirmed duplicate synthetic filings',
+      keep: Object.fromEntries(comparison.fields.filter(f => f.key !== 'source' && !f.same).map(f => [f.key, 'survivor'])),
+      contactAuthority: Object.fromEntries([...comparison.a.contacts, ...comparison.b.contacts].map(c => [c.id, 'Confirmed authority on the merged synthetic client'])),
+    }, h.owner);
+    await h.json('/access/people', { email: reviewerEmail, readOnly: false, clientIds: [s.foreign.id] }, h.owner);
+    assert.equal((await detail(h, j, s.reviewer)).job.client_id, s.foreign.id);
+    await h.json(door(j), undefined, s.reviewer, 404);
+    const mergedHistory = await h.json(`/clients/${s.foreign.id}/history?kind=documents`, undefined, s.reviewer);
+    assert.ok(mergedHistory.history.every(event => !event.action.startsWith('efile.')));
+    await h.json(`/clients/merges/${merge.id}/undo`, {}, h.owner);
     const codes=await enroll(h,h.owner),fresh=await h.login(owner);
     const refused=await h.send('/api/blotter'+door(uiJob),uiJob.body,fresh);
     assert.equal(refused.status,403);assert.equal((await refused.json()).mfa,'verify');
@@ -279,6 +293,20 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     assert.equal(signed.reviewedBy, reviewerEmail);
     assert.equal((await detail(h, j)).job.sub_status_id, protectedStatus.id);
     assert.equal((await detail(h, j)).deadline.filing_recorded_at, null);
+    const signedPath = id => '/api/blotter' + path + '/signed/' + id;
+    assert.equal((await h.request(signedPath(signed.id), undefined, s.outside)).status, 404);
+    const earlier = await h.request(signedPath(first.id), undefined, s.reviewer);
+    assert.equal(earlier.status, 200);
+    assert.equal(Buffer.from(await earlier.arrayBuffer()).toString('base64'), partial.contentBase64);
+    await h.json(`/jobs/${j.id}/steps`, { ordinal: 1, done: false }, s.prep);
+    const reopened = await detail(h, j);
+    assert.equal(reopened.job.sub_status_id, null);
+    assert.ok(reopened.statusHistory.some(e => e.from_sub_status_id === protectedStatus.id && e.to_sub_status_id === null));
+    await h.json(`/jobs/${j.id}/steps`, { ordinal: 1, done: true }, s.prep);
+    await s.move(j, protectedStatus.id, s.prep, 409);
+    work = await submit(s.prep);
+    await review({ ...decision, revision: work.job.revision, signedId: signed.id }, s.reviewer);
+    await s.move(j, protectedStatus.id);
     const alerts = await signatureAlerts();
     assert.equal(alerts.length, 1);
     assert.match(alerts[0].delivery, /in-app only/);
@@ -290,20 +318,42 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     await expire(signed.id, 409);
     await h.json('/retention/periods', { class: 'efile_auth', years: 3, reason: 'Use the recorded return retention floor' }, h.owner);
 
+    const ordinaryJob = await s.start(2024);
+    const ordinary = await h.json('/sub-statuses', { stage: 'in_progress', name: 'Preparing a return' }, h.owner);
+    await s.move(ordinaryJob, ordinary.id);
     const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    assert.equal(snapshotRows(archive, 'b_jobs').find(row => row.id === j.id).sub_status_id, protectedStatus.id);
     const restored = await harness();
     copies.push(restored);
-    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    const restoredImport = await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.deepEqual(restoredImport.safetyChanges.find(c => c.table === 'b_jobs' && c.column === 'sub_status_id'),
+      { table: 'b_jobs', column: 'sub_status_id', value: null, rows: 1 });
     const history = await restored.json(path, undefined, restored.owner);
     assert.deepEqual([history.record.restored, history.readyToFile, history.record.signed.sha256], [true, false, signed.sha256]);
     assert.equal((await detail(restored, j)).job.sub_status_id, null);
+    assert.equal((await detail(restored, ordinaryJob)).job.sub_status_id, ordinary.id);
+    assert.ok((await detail(restored, j)).statusHistory.some(e => e.to_sub_status_id === protectedStatus.id));
     await restored.json(`/jobs/${j.id}/status`, { stage: 'in_progress', subStatusId: protectedStatus.id }, restored.owner, 409);
-    assert.equal((await restored.request('/api/blotter' + path + '/signed/' + signed.id, undefined, restored.owner)).status, 409);
+    for (const [recordId, file] of [[signed.id, complete], [first.id, partial]]) {
+      const response = await restored.request(signedPath(recordId), undefined, restored.owner);
+      assert.equal(response.status, 200);
+      assert.equal(Buffer.from(await response.arrayBuffer()).toString('base64'), file.contentBase64);
+    }
+    await restored.json(path + '/verify', { ...attest, signedId: signed.id }, restored.owner, 403);
+    const contact = s.client.contacts[0];
+    await h.json(`/clients/${s.client.id}/contacts`, { id: contact.id, revision: contact.revision, signer: false }, h.owner);
+    assert.equal((await detail(h, j)).job.sub_status_id, null);
+    await s.move(j, protectedStatus.id, s.prep, 409);
 
     const ack = await h.json(`/requests/${requestId}/files`, { name: 'irs-acknowledgment.txt', mime: 'text/plain', contentBase64: Buffer.from('Synthetic IRS acknowledgment').toString('base64') }, s.prep);
     await h.json(`/jobs/${j.id}/deadline/filing`, { fileId: ack.id, submissionId: 'synthetic-8879-return', acceptedOn: '2026-07-02' }, s.prep);
     work = await submit(s.prep);
     await review({ revision: work.job.revision, decision: 'signoff', note: 'Independent final sign-off' }, s.reviewer);
+    const otherWork = await detail(h, ordinaryJob, s.prep);
+    await h.json(`/requests/${otherWork.requests[0].id}/decide`, { decision: 'accept' }, s.prep);
+    await h.json(`/jobs/${ordinaryJob.id}/steps`, { ordinal: 1, done: true }, s.prep);
+    const otherSubmission = await h.json(`/jobs/${ordinaryJob.id}/submit`, {}, s.prep);
+    await h.json(`/jobs/${ordinaryJob.id}/review`, { revision: otherSubmission.job.revision, decision: 'signoff', note: 'Independent final sign-off' }, s.reviewer);
     const client = await h.json(`/clients/${s.client.id}/detail`, undefined, h.owner);
     await h.json(`/clients/${s.client.id}/lifecycle`, { lifecycle: 'archived', revision: client.revision }, h.owner);
     const preview = await h.json(`/clients/${s.client.id}/erasure/preview`, undefined, h.owner);
@@ -327,6 +377,8 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     assert.equal(archivedPdf.reviewed_by, reviewerEmail);
     assert.equal(JSON.parse(archivedPdf.verifications).length, 2);
     assert.ok(snapshotRows(later, 'b_efile_signed_pdfs').some(row => row.id === first.id && row.signed_base64 === partial.contentBase64));
+    assert.equal((await h.request(signedPath(signed.id), undefined, s.reviewer)).status, 404);
+    assert.equal((await h.request(signedPath(signed.id), undefined, h.owner)).status, 200);
     await expire(signed.id, 409);
 
     // Move only the source dates into the past to exercise confirmation without advancing the Worker clock.
@@ -349,5 +401,9 @@ test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spous
     const erasedPdf = snapshotRows(expired, 'b_efile_signed_pdfs').find(row => row.id === signed.id);
     assert.deepEqual([erasedPdf.signed_base64, erasedPdf.verifications, erasedPdf.sha256, erasedPdf.reviewed_by], [null, '[]', signed.sha256, reviewerEmail]);
     assert.ok(erasedPdf.erased_at);
+    assert.equal((await h.request(signedPath(signed.id), undefined, h.owner)).status, 404);
+    const fenced = await harness();
+    copies.push(fenced);
+    await fenced.json('/restore', { archive: later, journal: expired, confirm: 'RESTORE' }, fenced.owner, 409);
   } finally { await h.close(); for (const copy of copies) await copy.close(); }
 });

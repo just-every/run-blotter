@@ -199,7 +199,8 @@ export async function submitJob(env: Bindings, actor: Actor, jobId: string, body
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?) AND NOT EXISTS(SELECT 1 FROM b_job_steps s WHERE s.job_id=? AND ${pendingStep('s')})
     AND NOT EXISTS(SELECT 1 FROM b_requests WHERE job_id=? AND organizer_active=1 AND status<>'accepted')`, j.id, j.revision, j.id, j.id);
   await atomic(db, actor, [check,
-    stmt(db, "UPDATE b_jobs SET status='review',sub_status_id=NULL,submitted_by=?,submitted_at=?,revision=? WHERE id=?", actor.email, at, id(), j.id), release,
+    stmt(db, `UPDATE b_jobs SET status='review',sub_status_id=NULL,efile_ready_sub_status=NULL,efile_reviewed_revision=NULL,
+      submitted_by=?,submitted_at=?,revision=? WHERE id=?`, actor.email, at, id(), j.id), release,
     historyWhen(db, j, 'in_review', actor.email, at, 'submitted_at'), audit(db, actor, 'job.submitted', j.id)]);
   await reviewRequested(env, j.id, actor.name || actor.email);
   await advance(env, await dependents(db, j), actor.email);
@@ -232,8 +233,10 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
   if (body.decision === 'efile_ready') {
     const evidence = await efileReviewStatements(db, actor, j, body.signedId, note);
     const [resolved, resolvedDone] = guard(db, "NOT EXISTS(SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved')", j.id);
+    const revision = id();
     await atomic(db, actor, [check, resolved, ...evidence,
-      stmt(db, "UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=NULL,revision=? WHERE id=?", id(), j.id),
+      stmt(db, `UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=NULL,revision=?,efile_reviewed_revision=?
+        WHERE id=?`, revision, revision, j.id),
       release, resolvedDone, historyRow(db, j.id, from, { stage: 'in_progress', sub: null }, actor.email)]);
     await advance(env, await dependents(db, j), actor.email);
     return jobDetail(db, actor, j.id);

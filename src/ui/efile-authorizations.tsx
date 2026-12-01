@@ -20,9 +20,15 @@ export function EfileAuthorizations({ detail, actor, run, tick }: { detail: Row;
       <p>{view.record.restored ? 'Restored historical authorization' : <a href={`/api/blotter${path}/original`}>Download unsigned original</a>} · {view.record.fileName}</p>
       <details><summary>Original digest and attribution</summary><p style={{ overflowWrap: 'anywhere' }}>SHA-256 {view.record.sha256}</p><p>Recorded by {view.record.recordedBy} · {when(view.record.recordedAt)}</p></details>
       {signed && <details><summary>Returned PDF and attribution</summary>
-        <p>{view.record.restored ? signed.fileName : <a href={`/api/blotter${path}/signed/${signed.id}`}>Download returned signed PDF</a>}</p>
+        <p>{view.record.canDownloadSigned ? <a href={`/api/blotter${path}/signed/${signed.id}`}>Download returned signed PDF</a> : signed.fileName}</p>
         <p style={{ overflowWrap: 'anywhere' }}>SHA-256 {signed.sha256}</p><p>Attached by {signed.attachedBy} · {when(signed.attachedAt)}</p>
         {signed.reviewedAt && <p>Filing review by {signed.reviewedBy} · {when(signed.reviewedAt)}</p>}
+      </details>}
+      {view.record.earlierSigned.length > 0 && <details><summary>Earlier returned PDFs</summary>
+        <ul>{view.record.earlierSigned.map((pdf: Row) => <li key={pdf.id}>
+          {view.record.canDownloadSigned ? <a href={`/api/blotter${path}/signed/${pdf.id}`}>Download version {pdf.version} · {pdf.fileName}</a> : `Version ${pdf.version} · ${pdf.fileName}`}
+          <p style={{ overflowWrap: 'anywhere' }}>SHA-256 {pdf.sha256}</p><p>Attached by {pdf.attachedBy} · {when(pdf.attachedAt)}</p>
+        </li>)}</ul>
       </details>}
       {view.canCollect && <details><summary>{signed ? 'Replace returned signed PDF' : 'Attach returned signed PDF'}</summary>
         <p>Download the unsigned original and have both spouses sign it by hand. Verify each spouse on the returned PDF. A replacement PDF needs both verifications again.</p>

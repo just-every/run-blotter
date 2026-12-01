@@ -9,7 +9,7 @@ import { tr, type Key, type Language } from '../i18n/catalog';
 // a sub-status jobs still use is deleted only by a previewed move of those jobs.
 import { atomic, audit, digest, guard, human, id, insist, integer, need, now, optional, readableJob, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
 import { listJobs, parseFilters } from './filters';
-import { canEnterEfileReady, EFILE_BLOCKED } from './efile-authorizations';
+import { canEnterEfileReady, efileSessionGuard, EFILE_BLOCKED } from './efile-authorizations';
 
 export const STAGES = ['planned', 'ready', 'in_progress', 'waiting', 'in_review', 'completed'] as const;
 export const STAGE_LABELS: Record<string, string> = { planned: 'Planned', ready: 'Ready to start', in_progress: 'In progress', waiting: 'Waiting', in_review: 'In review', completed: 'Completed' };
@@ -124,11 +124,15 @@ export async function moveJob(db: D1Database, actor: Actor, jobId: string, body:
   } else insist(j.status === 'open', 'A job in review or completed moves only by review', 409);
   const to = await target(db, j, body.stage, body.subStatusId, actor);
   insist(to.stage !== from.stage || to.sub !== from.sub, 'The job is already there', 409);
-  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?)', j.id, j.revision);
-  await atomic(db, actor, [check,
-    stmt(db, `UPDATE b_jobs SET open_stage=CASE WHEN status='open' THEN ? ELSE open_stage END,sub_status_id=?,revision=?,efile_ready_sub_status=? WHERE id=?`,
-      OPEN_STAGES.includes(to.stage) ? to.stage : j.open_stage, to.sub, id(), to.efileReady ? to.sub : null, j.id),
-    release, historyRow(db, j.id, from, to, actor.email), audit(db, actor, 'job.status', j.id, `${await label(db, from)} → ${await label(db, to)}`)]);
+  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND sub_status_id IS ?)', j.id, j.revision, j.sub_status_id);
+  const [session, sessionDone] = to.efileReady ? efileSessionGuard(db, actor) : [null, null];
+  const revision = id();
+  await atomic(db, actor, [...(session ? [session] : []), check,
+    stmt(db, `UPDATE b_jobs SET open_stage=CASE WHEN status='open' THEN ? ELSE open_stage END,sub_status_id=?,revision=?,
+      efile_ready_sub_status=?,efile_reviewed_revision=CASE WHEN efile_reviewed_revision=b_jobs.revision THEN ? END WHERE id=?`,
+      OPEN_STAGES.includes(to.stage) ? to.stage : j.open_stage, to.sub, revision, to.efileReady ? to.sub : null, revision, j.id),
+    release, historyRow(db, j.id, from, to, actor.email), audit(db, actor, 'job.status', j.id, `${await label(db, from)} → ${await label(db, to)}`),
+    ...(sessionDone ? [sessionDone] : [])]);
   return { stage: to.stage, subStatusId: to.sub };
 }
 

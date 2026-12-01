@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "33da69a890449e8aa83011f933d6c819467f4909ddf58e4a19b1d09ca5172ac2",
+      "sha256": "b091e8ff31c88df7fdad8cb6dece8d324278d0b5c29efcb91523a43d1aaa1af0",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "455d5543266bc3888e0c023ed206862d60c210dee2d6de59fc7655cc5a36b963",
+      "sha256": "5828eb31f81eefd527d071fd009a59a023c38b3fa5b9d2ada477bc758b94c7b8",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "c730c1dbc8a41bc19e6c958f43771cf6111310771a07de38865ec528fa6ca522",
+      "sha256": "62c9d5f47f46fa7d01b7619c0eff9259322a5916c3ae751f82768ce271a566c5",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -228,7 +228,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "85817bf135a46169822fbbb58c812dbaf0378e4a2012d97821de81ae73d545dc",
+      "sha256": "3952485ae6770269b06cbd3cbd492c77ad52e9380d90220c29ef3fb63f0775df",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -697,6 +697,10 @@
     },
     "migrations/core/0124_efile_handwritten.sql": {
       "sha256": "ec30b2f64c0bc51a501e3d4665e3b4c3c8f243c675409798107cab09025e4191",
+      "executable": false
+    },
+    "migrations/core/0125_efile_clearance.sql": {
+      "sha256": "bb90896e195270b5dfb9ec7278aabf2ba1fa772975291ce29019d150aa8ee102",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1988,7 +1992,7 @@
       "executable": false
     },
     "src/blotter/archive-policy.mjs": {
-      "sha256": "b5e01bfdef53f3455519fceaf84d87c612332f4cf9475e7bbf69595b9be41233",
+      "sha256": "38146247cf45e5eb19e4d3d388378340b5c4a3a958d61f5ea0848d49b0704d6a",
       "executable": false
     },
     "src/blotter/archive-transfers.ts": {
@@ -2172,7 +2176,7 @@
       "executable": false
     },
     "src/blotter/efile-authorizations.ts": {
-      "sha256": "dcc53b0bf954f8eb18dc92cba3e2ce8bb02c04aa8a7f48ea7f8ca253d1a26fa4",
+      "sha256": "0d0a1ea1cfb904c93a70ea919a1e56ff72e24fdf063897564ff3f31d2899d3c8",
       "executable": false
     },
     "src/blotter/engagement-proposal-pdf.ts": {
@@ -2284,7 +2288,7 @@
       "executable": false
     },
     "src/blotter/history.ts": {
-      "sha256": "9e975de72e33a20848204a607d0ca266dfad4a24b46a303830c3e16705668f88",
+      "sha256": "e4657de05ad4f998833d6fdeb031399fa2a4cc8cec5181ef634eb41fa34979a7",
       "executable": false
     },
     "src/blotter/imports.ts": {
@@ -2400,7 +2404,7 @@
       "executable": false
     },
     "src/blotter/jobs.ts": {
-      "sha256": "2eb0940c5825f54d9df20d1fc93e5916fae8b2b744167d551c54ff849d1a2f70",
+      "sha256": "da7dc2c8fed96c6e9c8d5820043b9b6dcf74db627ccfd8c7b7f6ba66db14e68b",
       "executable": false
     },
     "src/blotter/learning-evidence.ts": {
@@ -2728,7 +2732,7 @@
       "executable": false
     },
     "src/blotter/statuses.ts": {
-      "sha256": "7d5b876ff30202bbfcd2b957614d562a4f9e8472f8969047bac1a6535a6f6851",
+      "sha256": "abd1790664768da88942c7212cc86c5233ce469676fc611eceea65478a39125f",
       "executable": false
     },
     "src/blotter/stripe-provider.ts": {
@@ -5484,7 +5488,7 @@
       "executable": false
     },
     "src/ui/efile-authorizations.tsx": {
-      "sha256": "786d378eba3bbdd2c4a780abe8734d6c69a9ed4df467403b1e61bed619d8346a",
+      "sha256": "caa938144e9f616c492043963e382cc6808ca775e021a74eb8912f856f1b629f",
       "executable": false
     },
     "src/ui/engagement-proposals.tsx": {
@@ -5860,11 +5864,11 @@
       "executable": false
     },
     "tests/blotter/efile-authorizations-ui.mjs": {
-      "sha256": "392bdb2fe301d40fe453a4db20b50f543cabb4ca8d402d608ece664d1df3c2ec",
+      "sha256": "872a858e8a7c5ed0955958505a1d48785b24ac2380a14f56e029cfecbc3cdf47",
       "executable": false
     },
     "tests/blotter/efile-authorizations.test.mjs": {
-      "sha256": "5511d48cce9db99e5da75b761e7ee060e3e813e3610818f7080f3adc16aac39c",
+      "sha256": "5ec9f19fe9dfee3b9f88570b6cf8135c9de1241875ee60d98add110414fb5cd0",
       "executable": false
     },
     "tests/blotter/engagement-proposals-ui.mjs": {
