@@ -6,7 +6,8 @@ import { clientListSource, importTargetId, MAPPING_VERSION, NAMESPACE } from './
 import { survivorOf } from './merges';
 import { clientTargets } from './imports/target';
 import { fieldDefs } from './profiles';
-import { importColumns, MAPPED_VERSION } from './imports/mapped-source';
+import { importColumns, KARBON_VERSION, MAPPED_VERSION } from './imports/mapped-source';
+import { KARBON_FORMAT } from './imports/karbon';
 import { prepareMapped } from './imports/mapped-matching';
 import { MARKETING_ATTESTATION } from './imports/marketing';
 import { mappedTargets } from './imports/mapped-target';
@@ -19,7 +20,7 @@ function context(db: D1Database, actor: Actor, version = MAPPING_VERSION): D1Imp
   const guard = authority(actor);
   return {
     destination: 'main', namespace: NAMESPACE, mappingVersion: version, reversalPolicy: 'preserve-conflicts',
-    storage: { database: db, targets: version === MAPPED_VERSION ? mappedTargets : clientTargets },
+    storage: { database: db, targets: version === MAPPING_VERSION ? clientTargets : mappedTargets },
     // Role custody survives installation export/restore; each operation still
     // checks the current native owner row inside Base's atomic transaction.
     authorization: { principalId: 'role:owner', predicate: () => guard }, batchSize: 20, maxBatches: 2,
@@ -44,14 +45,17 @@ async function action(db: D1Database, actor: Actor, op: string, body: Data) {
   insist(body && typeof body === 'object' && !Array.isArray(body), 'Supply an import JSON object');
   if (op === 'columns') return importColumns(body.csv, await fieldDefs(db));
   if (op === 'preview' || op === 'commit') {
-    const mapped = body.mapping !== undefined, ctx = context(db,actor,mapped ? MAPPED_VERSION : MAPPING_VERSION);
-    const { source, mapping, summary, clients, ...extra } = mapped ? await prepareMapped(db,body,await fieldDefs(db),actor.email) : clientListSource(body.csv, body.filename, await fieldDefs(db));
+    insist(body.format === undefined || body.format === KARBON_FORMAT, 'Choose a supported import format');
+    const mapped = body.format === KARBON_FORMAT || body.mapping !== undefined;
+    const defs = await fieldDefs(db);
+    const { source, mapping, summary, clients, ...extra } = mapped ? await prepareMapped(db,body,defs,actor.email) : clientListSource(body.csv, body.filename, defs);
+    const ctx = context(db, actor, mapping.version);
     const plan = await planD1Import(source, mapping, ctx);
     // Each row shows the client it already matches: the one it created, or that client's merge survivor.
-    const matched = body.mapping !== undefined ? clients : await Promise.all(clients.map(async c => ({ ...c, matches: await survivorOf(db, importTargetId(c.sourceId)) ?? null })));
+    const matched = mapped ? clients : await Promise.all(clients.map(async c => ({ ...c, matches: await survivorOf(db, importTargetId(c.sourceId)) ?? null })));
     const review = { fingerprint: plan.fingerprint, mappingVersion: mapping.version, counts: plan.counts, summary, clients: matched, diagnostics: plan.diagnostics, marketing: 'marketing' in extra ? extra.marketing : [], marketingAttestation: MARKETING_ATTESTATION };
     if (op === 'preview') return review;
-    insist(summary.errors.length === 0 && plan.counts.rejected === 0, 'Resolve the CSV errors before importing', 409);
+    insist(summary.errors.length === 0 && plan.counts.rejected === 0, 'Resolve the import errors before importing', 409);
     insist(body.fingerprint === plan.fingerprint, 'The file changed since preview; preview it again before committing', 409);
     insist(!('marketing' in extra && (extra.marketing as Data[]).some(e => e.kind === 'grant')) || body.marketingAttested === true, 'The principal must attest to the separately previewed marketing opt-ins at commit', 409);
     // Keep an undone job and its evidence; a deliberate later re-import is a
@@ -63,7 +67,7 @@ async function action(db: D1Database, actor: Actor, op: string, body: Data) {
   insist(['status', 'resume', 'undo'].includes(op), 'Unknown import action', 404);
   const id = text(body.id, 'Import job ID', 100);
   const stored = await stmt(db, "SELECT mapping_version FROM ik_jobs WHERE id=? AND destination='main' AND namespace=? AND principal_id='role:owner'",id,NAMESPACE).first<{mapping_version:string}>();
-  insist(stored && [MAPPING_VERSION,MAPPED_VERSION].includes(stored.mapping_version),'Import job not found',404);
+  insist(stored && [MAPPING_VERSION,MAPPED_VERSION,KARBON_VERSION].includes(stored.mapping_version),'Import job not found',404);
   if(body.mappingVersion !== undefined) insist(body.mappingVersion===stored.mapping_version,'Import mapping version does not match',409);
   const ctx=context(db,actor,stored.mapping_version);
   if (op === 'resume') return { job: await resumeD1Import(id, ctx) };

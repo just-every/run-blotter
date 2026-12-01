@@ -1,13 +1,17 @@
-# Move in: reviewed client and contact CSV
+# Move in: reviewed client and contact import
 
 Blotter's first move-in kit brings a practice's client list across from a
 spreadsheet or a previous practice tool. It runs on Base's import-kit: a dry run
-first, an exact reviewed commit, a durable journal with the original file, resume
-for large files, and undo.
+first, an exact reviewed commit, a durable journal, resume for large files, and
+undo. Generic CSV imports keep their original file in the journal.
 
-This is Blotter's own documented shape. It makes no claim to read any vendor's
-export directly: most practice tools can export a client list to CSV, and you
-map source columns to the fields below in Move in, without rewriting the original file. The authenticated API also retains the original v1 fixed-column door for existing imports.
+For a generic client-list CSV, map source columns to the fields below in Move in without rewriting the file. The authenticated API also retains the original v1 fixed-column door for existing imports.
+
+## Import from Karbon
+
+In Karbon, open **Contacts → Export** and download the contact details `.xlsx` workbook. In Blotter, sign in as principal, open **Move in**, select **Karbon contact details (.xlsx)**, and upload the workbook as downloaded. Run **Preview (dry run)**, review the warnings and duplicate decisions, then choose **Import these clients**. [Karbon export help](https://help.karbonhq.com/s/articles/1524449-export-download-and-edit-contact-data)
+
+Blotter reads up to 2,000 rows across **Organizations** and **People** in a 1 MB workbook. It creates business and individual clients by Karbon Client Key and carries their own email and phone cards without granting access or consent. Repeated cards are grouped by key. Conflicts report the sheet and row. Groups, membership links, other columns such as birth dates, and separate work exports are outside this import. The journal keeps the workbook name and SHA-256 digest. Keep the workbook in your own records. [Example workbook](fixtures/karbon-contacts.xlsx)
 
 ## The shape
 
@@ -72,4 +76,4 @@ Review the separate Imported marketing consent list. The principal must check th
 
 Grants belong to their contact relationship; withdrawals apply to that address across the firm. Neither grants nor withdrawals change ordinary email consent or portal access. A provenance-only match cannot add marketing grants: record the contact's evidence through the existing native consent door instead. Source withdrawals may apply to an exactly matched native contact without changing its permissions.
 
-Consent and attributed client history share the import's atomic owner-guarded commit. Replay and resume add no duplicate consent. Undo retains append-only consent and the contact/entity it depends on, with a retained disposition in the journal. Practice archives retain consent and originals, exclude unsubscribe tokens, and hold marketing until the principal confirms the log—even when an import is resumed after restoring an empty log. Client-wide erasure, hashed suppression on erasure and incumbent-specific migration remain unfinished carriers; this is a native CSV import.
+Consent and attributed client history share the import's atomic owner-guarded commit. Replay and resume add no duplicate consent. Undo retains append-only consent and the contact/entity it depends on, with a retained disposition in the journal. Practice archives retain consent and originals, exclude unsubscribe tokens, and hold marketing until the principal confirms the log—even when an import is resumed after restoring an empty log. Client-wide erasure, hashed suppression on erasure and full incumbent migration remain unfinished carriers for this consent mapping.

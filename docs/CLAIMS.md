@@ -122,6 +122,14 @@ Evidence: `src/blotter/billing.ts`; `src/blotter/timers.ts`; `src/blotter/sugges
 
 Gap:
 
+## MIGRATE-001 — Karbon migration
+
+Status: **partial**.
+
+Evidence: `src/blotter/imports/karbon.ts`; `tests/blotter/karbon-import.test.mjs`; `docs/move-in.md`
+
+Gap: The principal can review and import client and contact cards from Karbon's Organizations and People workbook sheets. Group membership, broader extraction, work/history mapping and reconciled cutover remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

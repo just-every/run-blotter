@@ -35,7 +35,7 @@ async function sheetsFrom(bytes: Uint8Array): Promise<Sheet[]> {
     }
     insist(rowTags <= (MAX_SOURCE_ROWS + 1) * 4, 'The Karbon workbook has too many worksheet rows');
     // A stored ZIP uses no decompression workers in the Workers runtime.
-    return await readWorkbook(zipSync(files, { level: 0 }), { parseNumber: Number });
+    return await readWorkbook(zipSync(files, { level: 0 }));
   } catch (error) {
     if (error instanceof Fault) throw error;
     throw new Fault('Could not read this Excel workbook. Choose the .xlsx contact details export from Karbon.');
@@ -84,11 +84,13 @@ export async function readKarbonContacts(base64: unknown, filename: unknown) {
       }
       const clientName = text(cells[entity]) || [first, middle, last].map(column => text(cells[column])).filter(Boolean).join(' ');
       const address = text(cells[email]), number = text(cells[phone]);
+      if (/^\(?0/.test(number)) {
+        diagnostics.push({ severity: 'error', code: 'KARBON_PHONE_COUNTRY', message: `${sheet} row ${line}: use an international phone number with a + country code.`, location: { artifact: name, row: line } });
+      }
       rows.push({ line, sheet, value: {
         client_id: `karbon:${people ? 'person' : 'organization'}:${clientKey}`,
         client_name: clientName,
         entity_type: people ? 'individual' : 'business',
-        contact_id: address.toLowerCase() || number,
         contact_name: address || number ? clientName : '',
         contact_email: address,
         contact_phone: number,

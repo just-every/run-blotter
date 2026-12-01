@@ -2,8 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { ImportContacts, ImportEntityDecision, ImportMapping, type ImportColumns, type ImportDecisions } from './import-mapping';
 import { Blotter, api, taxId, Empty, type Row, type Run } from './common';
 
+function workbookBase64(file: File): Promise<string> {
+  if (file.size > 1_000_000) throw new Error('Choose a Karbon .xlsx workbook of at most 1 MB');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(',', 2)[1]);
+    reader.onerror = () => reject(new Error('Could not read the workbook. Choose the file again.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function MoveIn({ run, tick }: { run: Run; tick: number }) {
   const [csv, setCsv] = useState(''), [filename, setFilename] = useState('clients.csv'), [preview, setPreview] = useState<Row>();
+  const [format, setFormat] = useState('csv'), [workbook, setWorkbook] = useState('');
   const [review, setReview] = useState<Row>(), [columns, setColumns] = useState<ImportColumns>();
   const [columnError, setColumnError] = useState(''), [mappedCsv, setMappedCsv] = useState('');
   const [mapping, setMapping] = useState<Record<string, string>>({}), [decisions, setDecisions] = useState<ImportDecisions>({});
@@ -27,24 +38,43 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
   const changeCsv = (value: string) => {
     invalidate(); setReview(undefined); setDecisions({}); if (value !== csv) setMapping({}); setCsv(value);
   };
+  const isKarbon = format === 'karbon-contacts';
+  const source = isKarbon ? { format, workbook } : { csv, mapping };
+  const request = { ...source, filename, decisions };
+  const chooseFile = (file: File) => {
+    changeCsv(''); setWorkbook('');
+    const current = revision.current;
+    run(async () => {
+      const value = await (isKarbon ? workbookBase64(file) : file.text());
+      if (revision.current !== current) return;
+      setFilename(file.name);
+      if (isKarbon) setWorkbook(value); else changeCsv(value);
+    });
+  };
   const unresolved = review?.clients.some((client: Row) => client.candidates?.length && !decisions[client.sourceId]);
   const dryRun = () => run(async () => {
     const current = revision.current;
-    const result = await api('/import/preview', { csv, filename, mapping, decisions });
+    const result = await api('/import/preview', request);
     if (revision.current === current) { setPreview(result); setReview(result); }
   }, 'Dry run complete; nothing was changed');
   return <div className="grid">
     <Blotter className="wide"><section className="panel">
-      <h2>Client list CSV</h2>
-      <p className="muted">Bring your client and contact list across from a spreadsheet or your previous practice tool. Map its columns, review entity matches and contact permissions, then commit the exact preview. See IMPORTING.md.</p>
-      <label>Client list file<input type="file" accept=".csv,text/csv" onChange={e => { const file = e.target.files?.[0]; if (file) { invalidate(); const current = revision.current; run(async () => { const value = await file.text(); if (revision.current === current) { setFilename(file.name); changeCsv(value); } }); } }} /></label>
-      <label>CSV contents<textarea rows={7} value={csv} onChange={e => changeCsv(e.target.value)} /></label>
-      {columnError && <p className="error" role="alert">{columnError}</p>}
-      {csv && !columns && !columnError && <p role="status">Reading CSV columns…</p>}
-      {columns && mappedCsv === csv && <ImportMapping columns={columns} mapping={mapping} change={(field, source) => {
+      <h2>Client and contact import</h2>
+      <label>Import format<select value={format} onChange={event => {
+        changeCsv(''); setWorkbook(''); setFilename('clients.csv'); setFormat(event.target.value);
+      }}>
+        <option value="csv">Client list CSV</option>
+        <option value="karbon-contacts">Karbon contact details (.xlsx)</option>
+      </select></label>
+      {isKarbon && <p className="muted">In Karbon, open Contacts and use Export to download the contact details workbook. Upload that file here.</p>}
+      <label>{isKarbon ? 'Karbon workbook' : 'Client list file'}<input key={format} type="file" accept={isKarbon ? '.xlsx' : '.csv,text/csv'} onChange={e => { const file = e.target.files?.[0]; if (file) chooseFile(file); }} /></label>
+      {!isKarbon && <label>CSV contents<textarea rows={7} value={csv} onChange={e => changeCsv(e.target.value)} /></label>}
+      {!isKarbon && columnError && <p className="error" role="alert">{columnError}</p>}
+      {!isKarbon && csv && !columns && !columnError && <p role="status">Reading CSV columns…</p>}
+      {!isKarbon && columns && mappedCsv === csv && <ImportMapping columns={columns} mapping={mapping} change={(field, source) => {
         invalidate(); setReview(undefined); setDecisions({}); setMapping(previous => ({ ...previous, [field]: source }));
       }} />}
-      <button disabled={!csv || !columns || mappedCsv !== csv} onClick={dryRun}>Preview (dry run)</button>
+      <button disabled={isKarbon ? !workbook : !csv || !columns || mappedCsv !== csv} onClick={dryRun}>Preview (dry run)</button>
       {review && <div className="review">
         <h3>Dry run</h3>
         {!preview && <p role="status">Import decisions changed. Preview again before committing.</p>}
@@ -65,21 +95,21 @@ export function MoveIn({ run, tick }: { run: Run; tick: number }) {
           <ul className="list">{review.marketing.map((m: Row, i: number) => <li key={i}><strong>{m.client} · {m.contact}</strong><p>{m.address}</p><p>{m.kind === 'grant' ? 'Explicit opt-in' : m.kind === 'withdraw' ? `Withdrawal (${m.status})` : 'Not granted'}{m.actedAt && ` · ${m.actedAt}`}</p>{m.wording && <p>{m.wording} · {m.version} · {m.language}</p>}{m.evidence && <p>Evidence: {m.evidence}</p>}{m.reason && <p>{m.reason}</p>}</li>)}</ul>
           {review.marketing.some((m: Row) => m.kind === 'grant') && <label><input type="checkbox" checked={marketingAttested} onChange={e => setMarketingAttested(e.target.checked)} />{review.marketingAttestation}</label>}
         </section>}
-        <button disabled={!preview || (review.marketing?.some((m: Row) => m.kind === 'grant') && !marketingAttested) || review.summary.errors.length > 0 || unresolved} onClick={() => run(() => api('/import/commit', { csv, filename, mapping, decisions, fingerprint: preview!.fingerprint, marketingAttested }), 'Import committed. The journal below shows its progress.')}>Import these clients</button>
+        <button disabled={!preview || (review.marketing?.some((m: Row) => m.kind === 'grant') && !marketingAttested) || review.summary.errors.length > 0 || unresolved} onClick={() => run(() => api('/import/commit', { ...request, fingerprint: preview!.fingerprint, marketingAttested }), 'Import committed. The journal below shows its progress.')}>Import these clients</button>
       </div>}
     </section></Blotter>
     <section className="panel">
       <h2>Import journal</h2>
       {!jobs.length && <Empty>No imports yet.</Empty>}
       {jobs.map(j => <article key={j.id} className="record">
-        <strong>{j.state}</strong> <small className="muted">{j.checkpoint} / {j.total} entries · {j.id}</small>
+        <strong>{j.state}</strong> <small className="muted">{j.mappingVersion === 'karbon-contacts-v1' && 'Karbon · '}{j.checkpoint} / {j.total} entries · {j.id}</small>
         <div className="actions">
           <button className="quiet" onClick={() => run(async () => setJournal(await api('/import/status', { id: j.id })), 'Journal opened')}>View journal</button>
           {!['completed', 'undone', 'undoing'].includes(j.state) && <button onClick={() => run(() => api('/import/resume', { id: j.id }), 'Import resumed')}>Resume</button>}
           {['completed', 'undoing'].includes(j.state) && <button className="quiet" onClick={() => run(() => api('/import/undo', { id: j.id }), 'Undo processed. Clients that already have jobs are kept.')}>Undo import</button>}
         </div>
       </article>)}
-      {journal && <details open><summary>Journal and undo report</summary><pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256 })) }, null, 2)}</pre></details>}
+      {journal && <details open><summary>Journal and undo report</summary><pre>{JSON.stringify({ job: journal.job, undo: journal.undo, originals: journal.originals?.map?.((o: Row) => ({ name: o.name, sha256: o.sha256, status: o.original?.status })) }, null, 2)}</pre></details>}
     </section>
   </div>;
 }
