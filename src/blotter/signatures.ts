@@ -5,11 +5,11 @@ import { recipientFor, contactGuard } from './client-recipients';
 import { decodeFile, issueLink, sendMail } from './documents';
 import { base64, preparePdf } from './signatures-pdf';
 import { openSignatureJob, sameRequest, signatureDetail, signatureEvent, signerRows, staffSignature, voidSignature } from './signatures-store';
-import { canAccessClient } from './permissions';
+import { accessActor, canAccessClient } from './permissions';
 import { classifyForm } from './signatures-forms';
 import { staffRef } from './signatures-staff';
 import { isLanguage, tr, type Key } from '../i18n/catalog';
-import { atomic, audit, digest, human, id, insist, job, need, now, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, digest, Fault, guard, human, id, insist, integer, job, need, now, rows, stmt, text, type Actor, type Data, type Role } from './model';
 export { signatureDetail, pendingSignatures, transferSignatures } from './signatures-store';
 
 export async function jobSignatures(db:D1Database,actor:Actor,jobId:string) {
@@ -77,7 +77,7 @@ export async function sendSignature(env:Bindings,actor:Actor,requestId:string,bo
   // signing door itself; the invitation plainly describes whose turn it is.
   const deliveries=contacts.map((c,i)=>({id:id(),contact:c,url:links[i].url,ordinal:people.indexOf(c)+1}));
   await atomic(db,actor,[same,open,...guards.map(g=>g[0]),...(resend?people.map((c,i)=>stmt(db,'INSERT INTO b_signature_signers(request_id,attempt,contact_id,ordinal,contact_revision,name,email,signer_kind) VALUES(?,?,?,?,?,?,?,?)',r.id,attempt,c.id,i+1,c.revision,c.name,c.email,c.staff?'staff':'contact')):contacts.map(c=>stmt(db,'UPDATE b_signature_signers SET contact_revision=?,name=?,email=? WHERE request_id=? AND attempt=? AND contact_id=?',c.revision,c.name,c.email,r.id,attempt,c.id))),
-    stmt(db,"UPDATE b_signatures SET status='pending',attempt=?,sent_at=?,revision=? WHERE id=?",attempt,at,id(),r.id),...links.flatMap(l=>l.statements),
+    stmt(db,"UPDATE b_signatures SET status='pending',attempt=?,sent_at=?,revision=?,reminder_hours=NULL,reminder_set_at=NULL,reminder_set_by=NULL WHERE id=?",attempt,at,id(),r.id),...links.flatMap(l=>l.statements),
     ...deliveries.map(d=>stmt(db,"INSERT INTO b_signature_deliveries(id,request_id,attempt,contact_id,sent_by,sent_at,delivery) VALUES(?,?,?,?,?,?,'uncertain: provider outcome not recorded')",d.id,r.id,attempt,d.contact.id,actor.email,at)),
     ...signatureEvent(db,next,resend?'resent':'sent',actor.email,resend?'Fresh attempt; previous signatures and decline remain in timeline':'Signer invitations issued'),...guards.map(g=>g[1]),closed,done]);
   const result=[];
@@ -91,4 +91,78 @@ export async function sendSignature(env:Bindings,actor:Actor,requestId:string,bo
 }
 export async function cancelSignature(db:D1Database,actor:Actor,requestId:string,body:Data) {
   return voidSignature(db,actor,requestId,text(body.reason,'Void reason',1000),text(body.revision,'Revision'));
+}
+
+/** Scheduling authorizes one reminder for each signer who reaches their turn on this attempt. */
+export async function setSignatureReminders(db:D1Database,actor:Actor,requestId:string,body:Data) {
+  const r=await staffSignature(db,actor,requestId,true);
+  insist(!actor.readOnly,'Read-only staff cannot schedule reminders',403);
+  insist(body.revision===r.revision,'Request changed; refresh',409);
+  insist(r.status==='pending'&&r.retention_class==='signed_documents','Reminders are available for pending document signature requests',409);
+  const hours=body.hours===null?null:integer(body.hours,'Hours before each signer is reminded',1,168);
+  if(hours!==null) {
+    insist(await stmt(db,"SELECT 1 FROM b_signature_signers WHERE request_id=? AND attempt=? AND signer_kind='contact' AND status='pending'",r.id,r.attempt).first(),'There are no unsigned portal signers on this attempt',409);
+  }
+  const [same,done]=sameRequest(db,r,actor),[open,closed]=openSignatureJob(db,r.job_id,actor),at=now();
+  await atomic(db,actor,[same,open,
+    stmt(db,'UPDATE b_signatures SET reminder_hours=?,reminder_set_at=?,reminder_set_by=?,revision=? WHERE id=?',
+      hours,hours===null?null:at,hours===null?null:actor.id,id(),r.id),
+    ...signatureEvent(db,r,hours===null?'reminders_disabled':'reminders_scheduled',actor.email,
+      hours===null?'Signature reminders turned off':`One portal reminder per signer after ${hours} hours of waiting`,null,at),
+    closed,done]);
+  return signatureDetail(db,actor,r.id);
+}
+
+// The same eligibility predicate selects due work and fences the external-mail claim.
+// A sequential signer waits for all predecessors, including staff representatives.
+const dueSignatureReminders = `
+  FROM b_signatures r JOIN b_jobs j ON j.id=r.job_id JOIN b_clients client ON client.id=j.client_id
+  JOIN b_signature_signers s ON s.request_id=r.id AND s.attempt=r.attempt
+  JOIN b_client_contacts c ON c.id=s.contact_id AND c.client_id=j.client_id AND c.revision=s.contact_revision
+  LEFT JOIN b_signature_attestations a ON a.request_id=r.id AND a.attempt=r.attempt AND a.contact_id=c.id
+  WHERE r.status='pending' AND r.retention_class='signed_documents' AND r.erased_at IS NULL AND r.reminder_hours IS NOT NULL
+    AND j.status<>'signed_off' AND client.lifecycle='active' AND client.merged_into IS NULL AND client.erased_at IS NULL
+    AND s.status='pending' AND s.signer_kind='contact' AND c.active=1 AND c.authorized=1 AND c.signer=1
+    AND c.portal=1 AND c.request_consent=1 AND c.email_consent=1 AND c.email<>''
+    AND EXISTS (SELECT 1 FROM b_portal_links l WHERE l.job_id=j.id AND l.contact_id=c.id AND l.revoked_at IS NULL)
+    AND (r.attestation_required=0 OR a.recorded_at IS NOT NULL)
+    AND (r.mode='parallel' OR NOT EXISTS (SELECT 1 FROM b_signature_signers prior
+      WHERE prior.request_id=r.id AND prior.attempt=r.attempt AND prior.ordinal<s.ordinal AND prior.status<>'signed'))
+    AND unixepoch(max(r.reminder_set_at,coalesce(a.recorded_at,r.reminder_set_at),
+      coalesce((SELECT max(prior.signed_at) FROM b_signature_signers prior
+        WHERE r.mode='sequential' AND prior.request_id=r.id AND prior.attempt=r.attempt AND prior.ordinal<s.ordinal),r.reminder_set_at)))
+      + r.reminder_hours*3600 <= unixepoch(?)
+    AND NOT EXISTS (SELECT 1 FROM b_signature_events e WHERE e.id='signature-reminder:'||r.id||':'||r.attempt||':'||s.ordinal)`;
+
+const reminderClaimed='Portal reminder claimed; provider outcome not recorded';
+
+export async function runSignatureReminders(env:Bindings,at:Date) {
+  const bindings=runtimeBindings(env),db=bindings.DB,dueAt=at.toISOString();
+  const due=await rows(db,`SELECT r.id,r.job_id,r.attempt,r.revision,r.reminder_set_by,s.ordinal,c.id contact_id,c.email,c.language
+    ${dueSignatureReminders} ORDER BY r.reminder_set_at,r.id,s.ordinal LIMIT 100`,dueAt);
+  for(const r of due) {
+    const staff=await stmt(db,`SELECT o.id,o.email,o.display_name,CASE WHEN o.role='owner' THEN 'owner' ELSE m.role END role
+      FROM oa_operators o LEFT JOIN b_members m ON m.email=o.email AND m.active=1 WHERE o.id=? AND o.status='active'`,r.reminder_set_by)
+      .first<{id:string;email:string;display_name:string;role:Role|null}>();
+    if(!staff?.role)continue;
+    const actor=await accessActor(db,{id:staff.id,email:staff.email,name:staff.display_name,role:staff.role,channel:'person'});
+    if(actor.readOnly)continue;
+    const deliveryId=`signature-reminder:${r.id}:${r.attempt}:${r.ordinal}`;
+    try {
+      await job(db,actor,r.job_id);
+      const link=await issueLink(db,actor,r.job_id,bindings.AUTH_ORIGIN,r.contact_id,{replaceExisting:false});
+      const [stillDue,release]=guard(db,`EXISTS (SELECT 1 ${dueSignatureReminders} AND r.id=? AND r.revision=? AND c.id=? AND c.email=? AND c.language IS ?)`,
+        dueAt,r.id,r.revision,r.contact_id,r.email,r.language);
+      const [open,closed]=openSignatureJob(db,r.job_id,actor);
+      await atomic(db,actor,[stillDue,open,...link.statements,
+        ...signatureEvent(db,r,'reminder',actor.email,reminderClaimed,r.contact_id,dueAt,deliveryId),closed,release]);
+      const language=isLanguage(r.language)?r.language:'en';
+      const delivery=await sendMail(bindings,deliveryId,r.email,tr(language,'mail.signature.reminder.subject'),
+        [tr(language,'mail.signature.reminder.body'),link.url,tr(language,'mail.signature.optional')].join('\n'));
+      await stmt(db,'UPDATE b_signature_events SET detail=? WHERE id=? AND detail=?',delivery,deliveryId,reminderClaimed).run();
+    } catch(error) {
+      // A changed request or authority, or another scheduler's claim, leaves no mail to send.
+      if(!(error instanceof Fault)||![403,404,409].includes(error.status))throw error;
+    }
+  }
 }

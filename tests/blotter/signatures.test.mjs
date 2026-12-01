@@ -29,6 +29,58 @@ async function sent(h,f,extra={}){const d=await draft(h,f,extra);return h.json(`
 async function complete(h,r){for(const i of r.invitations){const t=token(i),v=await open(h,t,r.id);await sign(h,t,r.id,v);}return h.json(`/signatures/${r.id}`,undefined,h.owner);}
 async function finishJob(h,f){let d=await h.json(`/jobs/${f.job.id}`,undefined,f.prep);for(const r of d.requests){await h.json(`/requests/${r.id}/files`,{name:'synthetic-blotter-11.txt',mime:'text/plain',contentBase64:Buffer.from('Evidence').toString('base64')},f.prep);await h.json(`/requests/${r.id}/decide`,{decision:'accept'},f.prep);}for(const s of d.steps)await h.json(`/jobs/${f.job.id}/steps`,{ordinal:s.ordinal,done:true},f.prep);d=await h.json(`/jobs/${f.job.id}/submit`,{revision:(await h.json(`/jobs/${f.job.id}`,undefined,f.prep)).job.revision},f.prep);await h.json(`/jobs/${f.job.id}/review`,{revision:d.job.revision,decision:'signoff',note:'Inspected the evidence'},h.owner);}
 
+test('SIGN-002: scheduled portal reminders follow signing order, send once per step and stop when voided',async()=>{
+ const h=await harness();try{
+  const f=await fixture(h),r=await sent(h,f),path=`/signatures/${r.id}/reminders`;
+  const reminders=()=>h.mails.filter(m=>m.subject==='Reminder to sign a document');
+  await h.json(path,{revision:r.revision,hours:1},f.outside,404);
+  await h.json(path,{revision:r.revision,hours:0},f.prep,400);
+  await h.scheduled(new Date(Date.now()+2*3_600_000));
+  assert.equal(reminders().length,0,'Automatic reminders require staff approval');
+  const scheduled=await h.json(path,{revision:r.revision,hours:1},f.prep);
+  assert.equal(scheduled.reminder_hours,1);
+  assert.ok(scheduled.events.some(e=>e.action==='reminders_scheduled'&&e.actor===prepEmail));
+  await h.json(path,{revision:r.revision,hours:null},f.prep,409);
+  const start=Date.parse(scheduled.reminder_set_at),firstDue=start+3_600_000;
+  await h.scheduled(firstDue-1_000);
+  assert.equal(reminders().length,0);
+  await Promise.all([h.scheduled(firstDue),h.scheduled(firstDue)]);
+  await h.scheduled(firstDue+3_600_000);
+  assert.deepEqual(reminders().map(m=>m.to),[[r.signers[0].email]]);
+  const firstToken=token(r.invitations[0]),secondToken=token(r.invitations[1]);
+  const reminderToken=m=>m.text.match(/\/portal\/(up_[a-f0-9]+)/)[1];
+  assert.equal((await open(h,reminderToken(reminders()[0]),r.id)).contactId,r.invitations[0].contactId);
+  assert.equal((await open(h,secondToken,r.id)).canSign,false);
+  await sign(h,firstToken,r.id,await open(h,firstToken,r.id));
+  const afterFirst=await h.json(`/signatures/${r.id}`,undefined,f.prep);
+  const secondDue=Date.parse(afterFirst.signers[0].signed_at)+3_600_000;
+  await h.scheduled(secondDue-1_000);
+  assert.equal(reminders().length,1);
+  await h.restart();
+  await h.scheduled(secondDue);
+  await h.scheduled(secondDue+3_600_000);
+  assert.deepEqual(reminders().map(m=>m.to),r.signers.map(s=>[s.email]));
+  const second=await open(h,reminderToken(reminders()[1]),r.id);
+  assert.equal(second.contactId,r.invitations[1].contactId);
+  assert.equal(second.canSign,true);
+  const result=await h.json(`/signatures/${r.id}`,undefined,f.prep);
+  assert.deepEqual(result.events.filter(e=>e.action==='reminder').map(e=>[e.contact_id,e.detail]),
+    r.invitations.map(i=>[i.contactId,'accepted by resend']));
+  await sign(h,reminderToken(reminders()[1]),r.id,second);
+  await h.scheduled(secondDue+2*3_600_000);
+  assert.equal(reminders().length,2);
+
+  const other=await sent(h,f);
+  await h.json(`/signatures/${other.id}/reminders`,{revision:other.revision,hours:1},f.prep);
+  const otherFirst=token(other.invitations[0]);
+  await sign(h,otherFirst,other.id,await open(h,otherFirst,other.id));
+  const pending=await h.json(`/signatures/${other.id}`,undefined,f.prep);
+  await h.json(`/signatures/${other.id}/void`,{revision:pending.revision,reason:'Replaced with an updated document'},f.prep);
+  await h.scheduled(Date.parse(pending.signers[0].signed_at)+2*3_600_000);
+  assert.equal(reminders().length,2,'Voiding cancels a reminder still due for the next signer');
+ }finally{await h.close();}
+});
+
 test('SIGN-002 / BASE-001 / NOTIFY-001: real PDF fields, consent, authorized sequential and parallel signers, decline/resend, void, filed certificate/timeline, notification preferences and atomic offboarding',async()=>{
  const h=await harness();let copy;try{
   const f=await fixture(h),key=await h.json('/keys',{label:'synthetic-blotter-12'},h.owner);

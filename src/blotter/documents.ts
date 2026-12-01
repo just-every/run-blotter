@@ -78,15 +78,15 @@ export async function decideRequest(env: Bindings, actor: Actor, requestId: stri
 
 export const downloadFile = (db: D1Database, actor: Actor, fileId: string) => staffDownload(db,actor,fileId);
 
-/** A fresh client link for a job. Earlier links for that contact stop working; only the secret's digest is stored. */
-export async function issueLink(db: D1Database, actor: Actor, jobId: string, origin: string, contactId?: string) {
+/** A fresh client link for a job. Only the secret's digest is stored. Reminders may preserve earlier links. */
+export async function issueLink(db: D1Database, actor: Actor, jobId: string, origin: string, contactId?: string, { replaceExisting = true } = {}) {
   const j = await stmt(db,'SELECT client_id FROM b_jobs WHERE id=?',jobId).first<Data>();
   insist(j, 'Job not found',404);
   const contact = await recipientFor(db,j.client_id,'request',contactId);
   const token = secret('up_'), at = now();
   const expiresAt = new Date(Date.now() + LINK_DAYS * 86_400_000).toISOString();
   return { url: `${origin}/portal/${token}`, expiresAt, statements: [
-    stmt(db, 'UPDATE b_portal_links SET revoked_at=? WHERE job_id=? AND contact_id=? AND revoked_at IS NULL', at, jobId,contact.id),
+    ...(replaceExisting ? [stmt(db, 'UPDATE b_portal_links SET revoked_at=? WHERE job_id=? AND contact_id=? AND revoked_at IS NULL', at, jobId,contact.id)] : []),
     stmt(db, 'INSERT INTO b_portal_links(id,job_id,digest,created_by,created_at,expires_at,contact_id) VALUES(?,?,?,?,?,?,?)', id(), jobId, await digest(token), actor.email, at, expiresAt, contact.id),
   ] };
 }

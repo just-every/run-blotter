@@ -34,6 +34,24 @@ export function SignatureRequests({detail,clientId,people=[],run,tick=0,readOnly
         </Form>;})()}</li>)}</ol>
       {!readOnly&&['draft','declined','held'].includes(selected.status)&&<button onClick={()=>run(async()=>{await api(`/signatures/${selected.id}/send`,{revision:selected.revision});await refreshSelected()},'Signature invitations sent')}>{selected.status==='draft'?'Send signature request':'Resend as a fresh signing attempt'}</button>}
       {['declined','held'].includes(selected.status)&&<p className="muted">Resending keeps the same document and fields, creates a new attempt and asks every signer to consent and sign again. Earlier attempts remain in the timeline.</p>}
+      {selected.status==='pending'&&selected.retention_class==='signed_documents'&&
+        (selected.reminder_hours||selected.signers.some((s:Row)=>s.signer_kind==='contact'&&s.status==='pending'))&&
+        <details key={selected.id} open={!!selected.reminder_hours}>
+          <summary>Automatic signature reminders</summary>
+          <p>{selected.reminder_hours?`On · one portal reminder per signer after ${selected.reminder_hours} hours of waiting`:'Off'}</p>
+          {!readOnly&&<>
+            <Form key={`${selected.attempt}:${selected.reminder_hours}`} label="Schedule portal reminders" submit={async data=>run(async()=>{
+              setSelected(await api(`/signatures/${selected.id}/reminders`,{hours:data.hours,revision:selected.revision}));
+            },'Signature reminder schedule saved')}>
+              <Field label="Hours before each signer is reminded" name="hours" hint="The wait starts when you save the schedule or when the signer’s turn begins, whichever is later.">
+                <input type="number" name="hours" defaultValue={selected.reminder_hours??24} min={1} max={168} step={1} required/>
+              </Field>
+            </Form>
+            {selected.reminder_hours&&<button onClick={()=>run(async()=>{
+              setSelected(await api(`/signatures/${selected.id}/reminders`,{hours:null,revision:selected.revision}));
+            },'Signature reminders turned off')}>Turn off reminders</button>}
+          </>}
+        </details>}
       {!readOnly&&!['completed','voided'].includes(selected.status)&&<Form label="Void signature request" danger submit={async data=>run(async()=>{await api(`/signatures/${selected.id}/void`,{reason:data.reason,revision:selected.revision});await refreshSelected()},'Request voided; further signing refused')}><Field label="Reason for voiding" name="reason"/></Form>}
       <details><summary>Placed PDF fields ({selected.fields.length})</summary><ul>{selected.fields.map((f:Row)=><li key={f.id}>{f.label} · {name(f.contactId)} · page {f.page} · left {f.x}, top {f.y}, {f.width} × {f.height} points</li>)}</ul></details>
       <details open><summary>Signature timeline</summary><ol className="list">{selected.events.map((e:Row)=><li key={e.id}>{when(e.at)} · {e.action} · {e.actor} · {e.detail}</li>)}</ol></details>

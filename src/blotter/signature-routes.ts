@@ -2,7 +2,7 @@
 // the shared session/scope gate; contact writes require the same-origin door.
 import type {Hono} from 'hono';
 import type {Bindings} from '../auth.server';
-import {jobSignatures,clientSignatures,createSignature,signatureDetail,sendSignature,cancelSignature} from './signatures';
+import {jobSignatures,clientSignatures,createSignature,signatureDetail,sendSignature,cancelSignature,setSignatureReminders} from './signatures';
 import {portalSignatures,portalSignatureDetail,signSignature,declineSignature,signatureDownload,portalSignatureDownload,connectionOf} from './signatures-portal';
 import {awaitingSignatures,recordAttestation,staffSign,staffSigningView} from './signatures-staff';
 export function signatureRoutes(api:Hono<{Bindings:Bindings}>,{as,body,db,param,sameOrigin}:any){
@@ -16,6 +16,7 @@ export function signatureRoutes(api:Hono<{Bindings:Bindings}>,{as,body,db,param,
  api.post(`${P}/signatures/:id/staff-sign`,as(async(a:any,c:any)=>staffSign(db(c),a,param(c),await body(c),connectionOf(c.req.raw.headers))));
  api.post(`${P}/signatures/:id/attestations`,as(async(a:any,c:any)=>recordAttestation(db(c),a,param(c),await body(c))));
  api.post(`${P}/signatures/:id/send`,as(async(a:any,c:any)=>sendSignature(c.env,a,param(c),await body(c),new URL(c.req.url).origin)));
+ api.post(`${P}/signatures/:id/reminders`,as(async(a:any,c:any)=>setSignatureReminders(db(c),a,param(c),await body(c))));
  api.post(`${P}/signatures/:id/void`,as(async(a:any,c:any)=>cancelSignature(db(c),a,param(c),await body(c))));
  api.get(`${P}/signatures/:id/files/:kind`,as((a:any,c:any)=>signatureDownload(db(c),a,param(c),param(c,'kind'))));
  api.get(`${P}/portal/:token/signatures`,async c=>c.json(await portalSignatures(db(c),param(c,'token'))));

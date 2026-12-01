@@ -145,6 +145,8 @@ const C = {
   'mail.signature.review': { en: 'Please review and sign {title}.', es: 'Por favor, revise y firme {title}.' },
   'mail.signature.sequential': { en: 'Sequential signing: you are signer {n} of {total}. You may review now and sign when all earlier signers finish.', es: 'Firma en orden: usted es el firmante {n} de {total}. Puede revisar ahora y firmar cuando terminen todos los anteriores.' },
   'mail.signature.parallel': { en: 'Parallel signing: you may sign now.', es: 'Firma en cualquier orden: puede firmar ahora.' },
+  'mail.signature.reminder.subject': { en: 'Reminder to sign a document', es: 'Recordatorio para firmar un documento' },
+  'mail.signature.reminder.body': { en: 'A document is waiting for your signature. Open the portal to review and sign it.', es: 'Hay un documento pendiente de su firma. Abra el portal para revisarlo y firmarlo.' },
   'mail.signature.optional': { en: 'Electronic signing is optional. You may decline with a reason and ask for paper signing.', es: 'La firma electrónica es opcional. Puede rechazarla con un motivo y pedir firmar en papel.' },
   'mail.invoice.body': { en: 'Please find {number} attached. Amount due: {amount}. Due date: {due}.', es: 'Adjuntamos la factura {number}. Importe a pagar: {amount}. Fecha de vencimiento: {due}.' },
   'mail.invoice.portal': { en: 'Invoice portal: {url}', es: 'Portal de facturas: {url}' },

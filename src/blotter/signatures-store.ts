@@ -19,8 +19,7 @@ export function sameRequest(db:D1Database,r:Data,actor?:Actor) {
 export function openSignatureJob(db:D1Database,jobId:string,actor:Actor) {
   return guard(db,`EXISTS(SELECT 1 FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id WHERE b_jobs.id=? AND b_jobs.status<>'signed_off' AND c.lifecycle='active' AND c.merged_into IS NULL AND c.erased_at IS NULL AND ${visibleJobSql})`,jobId,...visibleJobParams(actor));
 }
-export function signatureEvent(db:D1Database,r:Data,action:string,actor:string,detail:string,contactId:string|null=null,at=now()) {
-  const eventId=id();
+export function signatureEvent(db:D1Database,r:Data,action:string,actor:string,detail:string,contactId:string|null=null,at=now(),eventId:string=id()) {
   return [stmt(db,'INSERT INTO b_signature_events(id,request_id,attempt,action,actor,contact_id,detail,at) VALUES(?,?,?,?,?,?,?,?)',eventId,r.id,r.attempt,action,actor,contactId,detail,at),
     stmt(db,'INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,?,?)',id(),actor,'signature.'+action,r.job_id,JSON.stringify({requestId:r.id,attempt:r.attempt,contactId,detail,source:`/api/blotter/signatures/${r.id}/files/${action==='completed'?'signed':'original'}`}),at),
     // The established notification dispatcher applies live job authority, event
