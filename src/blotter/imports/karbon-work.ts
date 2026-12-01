@@ -7,19 +7,19 @@ import { historyRow, STAGE_LABELS, stageSql } from '../statuses';
 import { parseCsv } from './csv';
 
 const columns = {
-  sourceId: ['Work Item Key', 'Work Key', 'Work Item ID', 'Work ID', 'WorkItemKey'],
-  title: ['Work Title', 'Work Item Title', 'Title', 'Work Item'],
+  sourceId: ['Work Item Key', 'Work Key', 'Work Item ID', 'Work ID'],
+  title: ['Work Title', 'Work Item Title', 'Title', 'Work Item', 'Work Name', 'Work'],
   client: ['Client Name', 'Client'],
-  workType: ['Work Type', 'Work Item Type', 'WorkType'],
+  workType: ['Work Type', 'Work Item Type'],
   status: ['Primary Status', 'Status', 'Work Status'],
-  subStatus: ['Sub-status', 'Sub Status', 'Secondary Status'],
-  preparer: ['Assignee Email', 'Assignee', 'Assigned To', 'Preparer'],
+  subStatus: ['Sub-status', 'Secondary Status'],
+  preparer: ['Assignee Email', 'Assignee Email Address', 'Assignee', 'Assigned To', 'Preparer'],
   reviewer: ['Reviewer Email', 'Reviewer'],
   manager: ['Manager Email', 'Manager'],
   partner: ['Partner Email', 'Partner'],
   periodStart: ['Period Start', 'Start Date'],
   dueDate: ['Due Date'],
-  repeating: ['Repeating', 'Repeating Schedule', 'Repeat Frequency', 'Series ID'],
+  repeating: ['Work Schedule Key', 'Series ID', 'Repeating Schedule', 'Repeat Frequency', 'Repeating'],
 } as const;
 type Field = keyof typeof columns;
 const fields = Object.keys(columns) as Field[];
@@ -30,7 +30,9 @@ const stageAliases = new Map([
   ...Object.entries(STAGE_LABELS).flatMap(([key, label]) => [[key, key], [label.toLowerCase(), key]] as [string, string][]),
   ['ready to start', 'ready'], ['ready', 'ready'],
 ]);
-const normalized = (value: string) => value.trim().toLowerCase();
+// Match SQLite's built-in lower() so exact non-ASCII names also reach the resolver.
+const normalized = (value: string) => value.replace(/[A-Z]/g, letter => letter.toLowerCase());
+const headerKey = (value: string) => normalized(value).replace(/[\s_-]+/g, '');
 const hash = (value: unknown) => sha256(canonicalJson(value));
 const MAX_ROWS = 100;
 const MAX_BYTES = 250_000;
@@ -40,15 +42,18 @@ function workCsv(raw: unknown) {
   insist(!raw.includes('\0'), 'The CSV contains a NUL character');
   const { headers, rows } = parseCsv(raw);
   insist(rows.length > 0 && rows.length <= MAX_ROWS, 'Choose a CSV with 1 to 100 work rows');
-  const byName = new Map(headers.map(header => [normalized(header), header]));
+  const byName = new Map(headers.map(header => [headerKey(header), header]));
   insist(byName.size === headers.length, 'The CSV needs unique column names');
-  const selected = Object.fromEntries(fields.map(field => [field, columns[field].map(normalized).map(name => byName.get(name)).find(Boolean)])) as Record<Field, string | undefined>;
+  const available = (field: Field) => columns[field].map(headerKey).flatMap(key => byName.get(key) ?? []);
+  const selected = Object.fromEntries(fields.map(field => [field, available(field)[0]])) as Record<Field, string | undefined>;
   for (const field of required) insist(selected[field], `Karbon work CSV needs a ${columns[field][0]} column`);
+  const repeatHeaders = available('repeating');
   return {
     csv: raw,
-    ignoredColumns: headers.filter(header => !Object.values(selected).includes(header)),
+    ignoredColumns: headers.filter(header => !Object.values(selected).includes(header) && !repeatHeaders.includes(header)),
     rows: rows.map(({ line, value }) => {
       const values = Object.fromEntries(fields.map(field => [field, value[selected[field] ?? '']?.trim() ?? ''])) as Record<Field, string>;
+      values.repeating = repeatHeaders.map(header => value[header].trim()).find(flag => !['', 'no', 'false', 'none', '0'].includes(normalized(flag))) ?? '';
       return { line, ...values, sourceDigest: sha256(values.sourceId), rowDigest: hash(values) };
     }),
   };
@@ -71,7 +76,8 @@ async function snapshot(db: D1Database, query: string, ...args: unknown[]) {
   return { sql, args, value, rows: JSON.parse(value) as Data[] };
 }
 const inputValues = (rows: WorkRow[], field: Field) => JSON.stringify([...new Set(rows.map(row => normalized(row[field])))]);
-const keyOf = (job: Data) => JSON.stringify([job.clientId, job.templateId, job.periodStart]);
+const destination = (job: Data) => [job.clientId, job.templateId, job.periodStart];
+const keyOf = (job: Data) => JSON.stringify(destination(job));
 const matchesName = (records: Data[], value: string) => records.filter(record => normalized(record.name) === normalized(value));
 
 async function catalog(db: D1Database, rows: WorkRow[]) {
@@ -133,7 +139,7 @@ function resolveRow(row: WorkRow, practice: Awaited<ReturnType<typeof catalog>>,
   if (!dueDate) reasons.push('Missing or invalid due date');
   if (!row.sourceId || row.sourceId.length > 200) reasons.push('A work item key of 1–200 characters is required');
   if (!row.title || row.title.length > 200) reasons.push('A work title of 1–200 characters is required');
-  if (row.repeating && !['no', 'false', 'none', '0'].includes(normalized(row.repeating))) reasons.push('Repeating work needs a separate schedule migration');
+  if (row.repeating) reasons.push('Repeating work needs a separate schedule migration');
 
   const mapping = { client: client?.name ?? null, workType: type?.name ?? null, template: type?.template?.name ?? null, stage, subStatus: sub?.name ?? null, ...people, periodStart, dueDate };
   const values = { clientId: client?.id ?? null, templateId: type?.template?.id ?? null, workTypeId: type?.id ?? null, subStatusId: sub?.id ?? null, stage, periodStart, dueDate, ...people };
@@ -161,7 +167,7 @@ async function prepare(db: D1Database, actor: Actor, raw: unknown) {
   const [conflicts, excluded] = await Promise.all([
     snapshot(db, `SELECT json_object('clientId',j.client_id,'templateId',j.template_id,'periodStart',j.period_start) row_json FROM b_jobs j
       WHERE (j.client_id,j.template_id,j.period_start) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]') FROM json_each(?))
-      ORDER BY j.id`, JSON.stringify(candidates.map(item => JSON.parse(keyOf(item.values))))),
+      ORDER BY j.id`, JSON.stringify(candidates.map(item => destination(item.values)))),
     snapshot(db, `SELECT json_object('clientId',pairs.client_id,'email',pairs.email) row_json FROM (
       SELECT DISTINCT json_extract(value,'$[0]') client_id,json_extract(value,'$[1]') email FROM json_each(?)
       ) pairs WHERE NOT ${clientGrantSql('pairs.client_id', 'pairs.email', 'pairs.email=?')} ORDER BY pairs.client_id,pairs.email`,

@@ -5,9 +5,7 @@ spreadsheet or a previous practice tool. It runs on Base's import-kit: a dry run
 first, an exact reviewed commit, a durable journal with the original file, resume
 for large files, and undo.
 
-This is Blotter's own documented shape. It makes no claim to read any vendor's
-export directly: most practice tools can export a client list to CSV, and you
-map source columns to the fields below in Move in, without rewriting the original file. The authenticated API also retains the original v1 fixed-column door for existing imports.
+For client lists, map the source columns from your practice tool to the fields below in Move in. The authenticated API also retains the original v1 fixed-column door for existing imports.
 
 ## The shape
 

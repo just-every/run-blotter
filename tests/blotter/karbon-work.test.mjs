@@ -15,7 +15,7 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
     }
     const preparer = await h.login('prep@example.test');
     const reviewer = await h.login('reviewer@example.test');
-    const client = await h.json('/clients', { name: 'Cedar Lane LLC' }, h.owner);
+    const client = await h.json('/clients', { name: 'Élan Cedar LLC' }, h.owner);
     const template = await h.json('/templates', { name: 'Individual return', recurrence: 'annual', steps: 'Prepare', requests: 'Collect W-2', feeCents: 10000 }, h.owner);
     const type = await h.json('/work-types', { name: '1040', templateId: template.id, roles: ['partner'] }, h.owner);
     const sub = await h.json('/sub-statuses', { name: 'On client documents', stage: 'waiting', workTypeIds: [type.id] }, h.owner);
@@ -26,8 +26,8 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
 
     const csv = [
       'Work Item Key,Work Title,Client Name,Work Type,Status,Sub-status,Assignee,Reviewer,Partner,Start Date,Due Date,Planned Week',
-      'karbon-test-work-A,"Tax, 2027",Cedar Lane LLC,1040,Waiting,On client documents,Blair Preparer,reviewer@example.test,owner@example.test,1/1/2027,4/15/2028,',
-      'karbon-test-work-B,Tax 2028,Cedar Lane LLC,1040,Needs specialist,,Blair Preparer,reviewer@example.test,owner@example.test,2028-01-01,2029-04-15,',
+      'karbon-test-work-A,"Tax, 2027",Élan CEDAR LLC,1040,Waiting,On client documents,Blair Preparer,reviewer@example.test,owner@example.test,1/1/2027,4/15/2028,',
+      'karbon-test-work-B,Tax 2028,Élan Cedar LLC,1040,Needs specialist,,Blair Preparer,reviewer@example.test,owner@example.test,2028-01-01,2029-04-15,',
     ].join('\r\n');
     const input = { csv };
     const preview = () => h.json('/import/karbon-preview', input, h.owner);
@@ -39,7 +39,7 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
     assert.deepEqual(reviewed.counts, { input: 2, ready: 1, imported: 0, alreadyImported: 0, held: 1 });
     assert.deepEqual(reviewed.ignoredColumns, ['Planned Week']);
     assert.deepEqual(reviewed.rows[0].mapping, {
-      client: 'Cedar Lane LLC', workType: '1040', template: 'Individual return', stage: 'waiting', stageLabel: 'Waiting',
+      client: 'Élan Cedar LLC', workType: '1040', template: 'Individual return', stage: 'waiting', stageLabel: 'Waiting',
       subStatus: 'On client documents', preparer: 'prep@example.test', reviewer: 'reviewer@example.test', manager: null,
       partner: 'owner@example.test', periodStart: '2027-01-01', dueDate: '2028-04-15',
     });
@@ -47,11 +47,18 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
     assert.deepEqual((await state()).jobs, before.jobs);
     assert.deepEqual(await history(), historyBefore);
     assert.equal(h.mails.length, mailBefore);
+    const repeating = csv.split('\r\n').map((line, index) => line + (index ? ',,Yes' : ',WorkScheduleKey,Repeating')).join('\r\n');
+    const recurring = await h.json('/import/karbon-preview', { csv: repeating }, h.owner);
+    assert.equal(recurring.counts.held, 2);
+    assert.match(recurring.rows[0].reasons.join(' '), /Repeating work/);
     await h.json('/import/karbon-preview', input, reviewer, 403);
     await h.json('/import/karbon-preview', input, '', 401);
     await commit(reviewed.fingerprint, preparer, 403);
     await commit('stale', h.owner, 409);
     await h.json('/import/karbon-commit', { csv: csv.replace('Tax 2028', 'Changed after preview'), fingerprint: reviewed.fingerprint }, h.owner, 409);
+    await h.json(`/sub-statuses/${sub.id}`, { name: 'Awaiting files', workTypeIds: [type.id] }, h.owner);
+    await commit(reviewed.fingerprint, h.owner, 409);
+    await h.json(`/sub-statuses/${sub.id}`, { name: 'On client documents', workTypeIds: [type.id] }, h.owner);
     assert.deepEqual((await state()).jobs, before.jobs);
 
     const commits = await Promise.all([commit(reviewed.fingerprint), commit(reviewed.fingerprint)]);

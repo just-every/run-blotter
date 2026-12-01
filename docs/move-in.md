@@ -1,10 +1,16 @@
 # Move in
 
-Bring your client list from a spreadsheet or another practice tool, with a preview before anything is imported.
+The principal can bring in a client list or one-off Karbon work. Both imports offer a preview before writing records.
 
-Only the principal can import. Blotter accepts its documented CSV shape; rename your previous tool's columns to match it before importing. It does not read a vendor-specific export directly.
+## Import Karbon work
 
-## Prepare your CSV
+1. Export one-off work from Karbon and save the worksheet as a UTF-8 CSV. Include a stable **Work Item Key**, the work title, client name, work type, status, assignee, start date, and due date. Include the sub-status or the reviewer, manager, and partner when applicable.
+2. Open **Move in → Karbon work import**, choose the CSV, and select **Preview Karbon work**. Blotter matches existing active clients, work types, open statuses, and staff. Check the mapping and reasons for every held row.
+3. Import the mapped jobs. The result shows how many jobs were created, how many already existed, and which rows are still held. Open an imported job to see its Karbon key. Upload the same export again to reconcile it without creating duplicates.
+
+The work import accepts up to 100 rows and 250 KB per file. Fix missing mappings in Blotter or correct the export before previewing again. Keep your source export for later reconciliation.
+
+## Prepare a client list CSV
 
 Use UTF-8 CSV with one header row, 1–2,000 client rows and a maximum file size of 1 MB. Quoted fields may contain commas, quotes and new lines.
 
