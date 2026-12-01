@@ -695,6 +695,10 @@
       "sha256": "96d9742edc502e403766a6c18a3dd441638fbf2384899930d79cd9fe979a8734",
       "executable": false
     },
+    "migrations/core/0124_resolution_collection_forms.sql": {
+      "sha256": "ec7246ff33b29bc22945e08b3a6d45c207c7394a81f75a65100cfedc6067e3d3",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "0c6494a4aba09099ce7b2fc37b145c3e917dad82ee47934b6a6205d37a454632",
       "executable": false
@@ -2704,7 +2708,7 @@
       "executable": false
     },
     "src/blotter/starter-content.ts": {
-      "sha256": "a9516a305075f4561f6fd44e0d3c576f56197dfd94118f3fa7b534ab69753b25",
+      "sha256": "a4ebe5f4f214021087343e367de494ca0364bddc2856424da9dcc126f486e63a",
       "executable": false
     },
     "src/blotter/starter-diff.ts": {
