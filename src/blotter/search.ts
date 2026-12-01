@@ -10,7 +10,7 @@ import { documentBytes } from './document-packets';
 // that match, then by recency. A client's tax id matches only a query of four
 // or more digits from a principal or reviewer, and is only ever shown masked.
 import { documentText } from './pdf-text';
-import { insist, now, optional, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
+import { insist, now, optional, readableJobParams, readableJobSql, rows, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
 export const TYPES = ['client', 'contact', 'job', 'task', 'portal message', 'note', 'document','invoice'] as const;
 const LIMIT = 50, INDEX_PER_SEARCH = 40;
@@ -69,7 +69,8 @@ async function candidates(db: D1Database, actor: Actor): Promise<Hit[]> {
     rows(db, `SELECT p.*,c.name entity FROM b_client_contacts p JOIN b_clients c ON c.id=p.client_id WHERE c.merged_into IS NULL AND p.active=1 AND ${clientSql}`, ...(lead ? [] : job)),
     rows(db, `SELECT b_jobs.*,c.name client FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id WHERE ${readableJobSql}`, ...job),
     rows(db, `SELECT s.job_id,s.ordinal,s.label,s.instructions,s.done_at,b_jobs.title,b_jobs.period_label,b_jobs.client_id,b_jobs.created_at,c.name client FROM b_job_steps s JOIN b_jobs ON b_jobs.id=s.job_id JOIN b_clients c ON c.id=b_jobs.client_id WHERE ${readableJobSql}`, ...job),
-    rows(db, `SELECT p.*,b_jobs.title,b_jobs.client_id,c.name client FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id JOIN b_clients c ON c.id=b_jobs.client_id WHERE ${readableJobSql}`, ...job),
+    rows(db, `SELECT p.*,b_jobs.title,b_jobs.client_id,c.name client FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id JOIN b_clients c ON c.id=b_jobs.client_id WHERE ${readableJobSql}
+      AND (p.ai_reply_review_id IS NULL OR ${visibleJobSql})`, ...job, ...visibleJobParams(actor)),
     rows(db, `SELECT m.id,m.body,m.created_at,t.id thread_id,t.title,t.job_id,t.client_id,c.name client FROM b_thread_messages m JOIN b_threads t ON t.id=m.thread_id JOIN b_clients c ON c.id=t.client_id WHERE ${threadSql}`, ...(lead ? [] : [actor.email])),
     rows(db, `SELECT f.id,f.name,f.job_id,f.uploaded_at,x.text,b_jobs.title,b_jobs.client_id,c.name client FROM b_files f JOIN b_jobs ON b_jobs.id=f.job_id JOIN b_clients c ON c.id=b_jobs.client_id
       LEFT JOIN b_file_text x ON x.file_id=f.id WHERE f.erased_at IS NULL AND ${readableJobSql} AND ${documentAuthority(actor,'f.id')}`, ...job),

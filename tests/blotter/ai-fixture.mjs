@@ -11,9 +11,9 @@ export const aiEdge = payload => {
  return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(output)}}]});
 };
 export const aiBindings = {AI_API_KEY:'synthetic-blotter-1',AI_MODEL:'gpt-5-nano'};
-export async function aiFixture(h) {
+export async function aiFixture(h, taskAssignee) {
  const s=await automationFixture(h);
- const template=await h.json('/templates',{name:'Evidence review',recurrence:'annual',steps:'Review evidence',requests:'Invoice'},h.owner);
+ const template=await h.json('/templates',{name:'Evidence review',recurrence:'annual',steps:'Review evidence',requests:'Invoice',...(taskAssignee ? {tasks:[{label:'Review evidence',assignee:taskAssignee}]} : {})},h.owner);
  const j=await h.json('/jobs',{clientId:s.client.id,templateId:template.id,periodStart:'2026-01-01',dueDate:'2027-04-15',dueNote:'Recorded evidence-review engagement',preparerEmail:'prep@example.test',reviewerEmail:'reviewer@example.test'},h.owner),d=await s.detail(j.id);
  const file=await h.json(`/requests/${d.requests[0].id}/files`,{name:'synthetic-blotter-notice.txt',mime:'text/plain',contentBase64:Buffer.from(noticeText).toString('base64')},s.prep);
  const request=(purpose='summary',who=s.prep,extra={},status=200)=>h.json(`/jobs/${j.id}/ai`,{purpose,sourceKind:'document',sourceId:file.id,confirm:true,...extra},who,status);

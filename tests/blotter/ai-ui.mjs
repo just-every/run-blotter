@@ -44,12 +44,12 @@ export async function aiJourney(h,s) {
    await review.getByLabel('Reply draft',{exact:true}).fill(wording);await capture('ai-summary-unsaved',review);
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    const reply=review.getByRole('group',{name:'Review reply recipients and attachments',exact:true});
-   const primary=reply.getByRole('radio',{name:new RegExp(f.primary.name)});
-   const second=reply.getByRole('radio',{name:/Second intended contact.*Needs a job portal link/});
+   const primary=reply.getByRole('checkbox',{name:new RegExp(f.primary.name)});
+   const second=reply.getByRole('checkbox',{name:/Second intended contact.*Needs a job portal link/});
    const attachment=reply.getByRole('checkbox',{name:/synthetic-blotter-attachment.txt/});
    await primary.check();await attachment.check();
-   await second.check();assert.equal(await primary.isChecked(),false);assert.equal(await attachment.count(),0);
-   await primary.check();assert.equal(await attachment.isChecked(),false);await attachment.check();
+   await second.check();assert.equal(await primary.isChecked(),true);assert.equal(await attachment.count(),0);
+   await second.uncheck();assert.equal(await attachment.isChecked(),false);await attachment.check();
    assert.equal(await reply.getByRole('button',{name:'Accept reply draft',exact:true}).isEnabled(),false);
    await reply.getByRole('checkbox',{name:/I reviewed this exact wording/}).focus();await page.keyboard.press('Space');
    await reply.getByRole('button',{name:'Accept reply draft',exact:true}).click();await reply.getByText('Accepted',{exact:true}).waitFor();
@@ -61,6 +61,7 @@ export async function aiJourney(h,s) {
    await reply.getByRole('button',{name:'Send to portal',exact:true}).click();
    await reply.getByRole('status').getByText('Sent to portal',{exact:true}).waitFor();
    assert.equal(await reply.getByRole('button',{name:'Send to portal',exact:true}).count(),0);
+   await page.locator('article').filter({hasText:`sent to ${f.primary.name}`}).getByText('Reviewed attachments · synthetic-blotter-attachment.txt',{exact:true}).waitFor();
    await confirmation.check();await ai.getByRole('button',{name:'Process selected source',exact:true}).click();await review.getByRole('heading',{name:'Unsaved proposals'}).waitFor();
    await review.getByRole('button',{name:'Save draft',exact:true}).click();await review.getByRole('heading',{name:'Saved draft',exact:true}).waitFor();
    const rejectedReply=review.getByRole('group',{name:'Review reply recipients and attachments',exact:true});

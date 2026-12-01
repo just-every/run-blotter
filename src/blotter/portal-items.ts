@@ -19,10 +19,11 @@ import { portalJob } from './documents';
 import { contactDownload, visibleReviewedFiles } from './document-downloads';
 import { flowSteps } from './flow';
 import { notify } from './notifications';
+import { documentAuthority } from './permissions';
 import { clientStatus } from './statuses';
 import { engagementOnly, localize, render, templateFiles, translationWarning, usable, valuesFor } from './messages';
 import { recipientFor } from './client-recipients';
-import { atomic, audit, date, guard, human, id, insist, now, optional, readableJob, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, guard, human, id, insist, now, optional, readableJob, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
 
 const CLIENT = 'client (portal link)';
 const MAX_OPEN_QUESTIONS = 20;
@@ -73,14 +74,22 @@ const reviewedFile = (item: Data, file: Data) => ({
   jobId: item.job_id, contactRevision: item.recipient_contact_revision, sha256: file.sha256, accessRevision: file.accessRevision,
 });
 
-async function items(db: D1Database, jobId: string, portal?: { contactId: string; linkId: string }) {
-  const all = !portal
-    ? await rows(db, 'SELECT * FROM b_portal_items WHERE job_id=? ORDER BY created_at,id', jobId)
-    : await rows(db, `SELECT *,CASE WHEN ai_reply_review_id IS NULL THEN attachments ELSE ${visibleReviewedFiles} END visible_files
-        FROM b_portal_items WHERE job_id=? AND ${messageAudience} ORDER BY created_at,id`, jobId, portal.contactId, portal.linkId);
+async function items(db: D1Database, jobId: string, viewer: Actor | { contactId: string; linkId: string }) {
+  const portal = 'contactId' in viewer;
+  const all = portal
+    ? await rows(db, `SELECT *,CASE WHEN ai_reply_review_id IS NULL THEN attachments ELSE ${visibleReviewedFiles} END visible_files
+        FROM b_portal_items WHERE job_id=? AND ${messageAudience} ORDER BY created_at,id`, jobId, viewer.contactId, viewer.linkId)
+    : await rows(db, `SELECT b_portal_items.*,CASE WHEN ai_reply_review_id IS NULL THEN attachments ELSE (
+        SELECT json_group_array(json(x.value)) FROM json_each(b_portal_items.attachments) x
+        JOIN b_document_sources f ON f.file_key=json_extract(x.value,'$.id') AND f.kind='file' AND f.content_base64 IS NOT NULL
+        JOIN b_jobs ON b_jobs.id=f.job_id
+        WHERE f.client_id=(SELECT client_id FROM b_jobs WHERE id=b_portal_items.job_id)
+          AND f.sha256=json_extract(x.value,'$.sha256') AND ${readableJobSql} AND ${documentAuthority(viewer, 'f.file_key')}
+      ) END visible_files FROM b_portal_items WHERE job_id=? ORDER BY created_at,id`, ...readableJobParams(viewer), jobId);
   const shown = (i: Data) => {
-    if (!portal) return i;
-    const files: Data[] = JSON.parse(i.visible_files);
+    const { visible_files, ...item } = i;
+    if (!portal) return { ...item, attachments: visible_files };
+    const files: Data[] = JSON.parse(visible_files);
     return { id: i.id, kind: i.kind, replyTo: i.reply_to, body: i.body, from: i.author === 'client' ? 'you' : 'your accountant',
       status: i.status, dueDate: i.due_date, response: i.response, closedAt: i.closed_at, createdAt: i.created_at,
       ...(i.subject ? { subject: i.subject } : {}), files: files.map(f => ({ ordinal: f.ordinal, name: f.name, mime: f.mime, size: f.size })) };
@@ -91,7 +100,7 @@ async function items(db: D1Database, jobId: string, portal?: { contactId: string
 export async function portalItems(db: D1Database, j: Data, contactId: string, linkId: string, language: Language = 'en') {
   return { progress: await clientProgress(db, j, contactId, language), ...await items(db, j.id, { contactId, linkId }) };
 }
-export async function staffPortal(db: D1Database, j: Data) { return { progress: await clientProgress(db, j), ...await items(db, j.id) }; }
+export async function staffPortal(db: D1Database, actor: Actor, j: Data) { return { progress: await clientProgress(db, j), ...await items(db, j.id, actor) }; }
 
 const linkGuard = (db: D1Database, linkId: string) => guard(db, "EXISTS(SELECT 1 FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id WHERE l.id=? AND l.revoked_at IS NULL AND l.expires_at>? AND j.status<>'signed_off' AND EXISTS(SELECT 1 FROM b_client_contacts c JOIN b_clients e ON e.id=c.client_id WHERE c.id=l.contact_id AND c.client_id=j.client_id AND c.authorized=1 AND c.active=1 AND c.portal=1 AND c.request_consent=1 AND e.lifecycle='active'))", linkId, now());
 const clientAudit = (db: D1Database, action: string, objectId: string, detail: string) =>
@@ -188,7 +197,7 @@ export async function staffMessage(env: Bindings, actor: Actor, jobId: string, b
     stmt(db, "INSERT INTO b_portal_items(id,job_id,kind,reply_to,body,author,status,created_at,subject,template_id,template_version,template_edited,attachments) VALUES(?,?,'message',?,?,?,'sent',?,?,?,?,?,?)",
       itemId, j.id, replyTo, message, actor.email, now(), subject, template?.templateId ?? null, template?.version ?? null, template?.edited ? 1 : 0, JSON.stringify(files)),
     ...statements, audit(db, actor, 'portal.message', itemId, short(message))]);
-  return staffPortal(db, j);
+  return staffPortal(db, actor, j);
 }
 
 /** The review's caller commits these statements together with its live authority and evidence checks. */
@@ -228,5 +237,5 @@ export async function staffTodo(env: Bindings, actor: Actor, jobId: string, body
   await atomic(db, actor, [
     stmt(db, "INSERT INTO b_portal_items(id,job_id,kind,body,author,owner_email,due_date,status,created_at) VALUES(?,?,'todo',?,?,?,?,'open',?)", itemId, j.id, todo, actor.email, actor.email, due, now()),
     audit(db, actor, 'portal.todo_set', itemId, short(todo))]);
-  return staffPortal(db, j);
+  return staffPortal(db, actor, j);
 }

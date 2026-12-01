@@ -38,7 +38,7 @@ test('AI assistance requires owner enablement, an authorized explicit click and 
 
 test('AI-001: a separate portal send delivers the exact reviewed reply once to its contact under live access',async()=>{
  const h=await harness({bindings:aiBindings,aiResponse:aiEdge});try{
-  const s=await aiFixture(h);await s.enable(true,10);
+  const s=await aiFixture(h,'other@example.test');await s.enable(true,10);
   const f=await replyFixture(h,s);
   await h.json(`/requests/${s.d.requests[0].id}/decide`,{decision:'return',note:'Please provide the requested-period original.'},s.prep);
   const linkFor=async (contactId,jobId=s.j.id)=>new URL((await h.json(`/jobs/${jobId}/reminders`,{contactId,message:'Open this job in the portal.'},s.prep)).portalUrl).pathname;
@@ -90,6 +90,19 @@ test('AI-001: a separate portal send delivers the exact reviewed reply once to i
   assert.deepEqual(history.filter(e=>e.action==='ai.reply_sent').map(e=>[e.actor,e.job_id,e.object_id]),[['prep@example.test',s.j.id,delivered.id]]);
   assert.equal((await h.json(`/ai/drafts/${draft.id}`,undefined,s.prep)).source.text,draft.source.text);
 
+  const colleague=await h.login('other@example.test');
+  const colleagueJob=await h.json(`/jobs/${s.j.id}`,undefined,colleague);
+  assert.equal(colleagueJob.job.access,'task');
+  assert.equal(colleagueJob.portal,null);
+  const searchPath='/search?type=portal%20message&q=Keep%20the%20original%20for%20your%20records';
+  assert.ok((await h.json(searchPath,undefined,s.prep)).results.some(r=>r.id===delivered.id));
+  assert.ok(!(await h.json(searchPath,undefined,colleague)).results.some(r=>r.id===delivered.id));
+  assert.ok(!(await h.json(`/clients/${s.client.id}/history?kind=messages`,undefined,colleague)).history.some(e=>e.object_id===delivered.id));
+
+  const multiple=await f.prepare();
+  const multiReview=(await f.review(multiple,await f.intent(multiple))).review;
+  assert.equal(multiReview.recipients.length,2);
+  await send(multiple,multiReview,s.prep,409);
   const rejected=await f.prepare();
   const rejection=await f.intent(rejected,{decision:'reject',recipients:[],attachments:[]});
   await send(rejected,(await f.review(rejected,rejection)).review,s.prep,409);
@@ -110,6 +123,16 @@ test('AI-001: a separate portal send delivers the exact reviewed reply once to i
   assert.deepEqual((await view(renewed)).messages.map(m=>m.body),[noticeText]);
   assert.deepEqual((await view(second)).messages.map(m=>m.body),[noticeText]);
   assert.equal((await h.json('/team',undefined,h.owner)).audit.filter(a=>a.action==='ai.reply_sent').length,1);
+  const handover={jobIds:[s.j.id],preparerEmail:'other@example.test'};
+  const preview=await h.json('/bulk/reassign/preview',handover,h.owner);
+  await h.json('/bulk/reassign',{...handover,fingerprint:preview.fingerprint},h.owner);
+  await h.json(`/jobs/${otherJob.id}`,undefined,colleague,404);
+  const staffAttachments=async who=>{
+   const {portal}=await h.json(`/jobs/${s.j.id}`,undefined,who);
+   return JSON.parse(portal.messages.find(m=>m.id===delivered.id).attachments);
+  };
+  assert.deepEqual((await staffAttachments(h.owner)).map(file=>file.name),['Shared original.txt']);
+  assert.deepEqual(await staffAttachments(colleague),[]);
  }finally{await h.close();}
 });
 

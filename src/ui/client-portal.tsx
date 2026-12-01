@@ -60,11 +60,11 @@ export function ClientLink({ detail, run }: { detail: Row; run: Run }) {
   const questions = thread(portal.messages, m => m.reply_to);
   return <section className="panel">
     <h2>Client link</h2>
-    <p className="muted">The client sees this progress, these messages and to-dos, request labels and return notes, and client-facing tasks. Internal discussion and other tasks stay hidden. Messages appear on the client's link; no email is sent.</p>
+    <p className="muted">Client links show job progress, requests, client-facing tasks and portal messages. Reviewed replies go to the contact named on the message.</p>
     <PortalProgress progress={portal.progress} title="Client's progress view" />
     {questions.filter(m => !m.reply_to).map(m => <article key={m.id} className="record">
-      <p><strong>{m.author === 'client' ? 'Client' : m.author}</strong> <small className="muted">{when(m.created_at)}{m.kind === 'question' && ` · owner ${m.owner_email}`}</small>{m.kind === 'question' && <> <Status value={m.status} /></>}<br />{m.subject && <strong>{m.subject}<br /></strong>}{m.body}</p>
-      {JSON.parse(m.attachments ?? '[]').length > 0 && <p className="muted">Client can download: {JSON.parse(m.attachments).map((f: Row) => f.name).join(', ')}</p>}
+      <p><strong>{m.author === 'client' ? 'Client' : m.author}</strong> <small className="muted">{when(m.created_at)}{m.kind === 'question' && ` · owner ${m.owner_email}`}{m.ai_reply_review_id && ` · sent to ${detail.contacts.find((c: Row) => c.id === m.recipient_contact_id && c.revision === m.recipient_contact_revision)?.name ?? 'the reviewed contact'}`}</small>{m.kind === 'question' && <> <Status value={m.status} /></>}<br />{m.subject && <strong>{m.subject}<br /></strong>}{m.body}</p>
+      {JSON.parse(m.attachments ?? '[]').length > 0 && <p className="muted">{m.ai_reply_review_id ? 'Reviewed attachments' : 'Client can download'} · {JSON.parse(m.attachments).map((f: Row) => f.name).join(', ')}</p>}
       {m.answer.map((r: Row) => <p key={r.id}><strong>{r.author}</strong> <small className="muted">{when(r.created_at)}</small><br />{r.subject && <strong>{r.subject}<br /></strong>}{r.body}{JSON.parse(r.attachments ?? '[]').length > 0 && <small className="muted"> · client can download {JSON.parse(r.attachments).map((f: Row) => f.name).join(', ')}</small>}</p>)}
       {writable && m.kind === 'question' && m.status === 'open' && <Form label="Answer the client" submit={async (data, form) => run(async () => { await api(`/jobs/${job.id}/portal/messages`, { body: data.body, replyTo: m.id }); form.reset(); }, 'Answer shown on the client link')}>
         <Field label="Answer" name="body"><textarea name="body" required rows={2} /></Field>
