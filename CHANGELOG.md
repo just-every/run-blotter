@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 — 2026-12-01
+
+rer 0.2.163: setup finishes inside an agent sandbox that refuses ps.
+
+The agent door and Business settings move to Base 729ab12a: no Business token is admitted before a signed policy envelope binds the Business, and two additive migrations (0124 retired policy references and relay privacy, 0125 value-free roster tombstones) bring the schema up from 0.2.96.
+
 ## 0.1.2 — 2026-12-01
 
 Firm owners can save their default currency, time zone and locale independently.
