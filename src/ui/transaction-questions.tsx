@@ -20,6 +20,7 @@ export function TransactionQuestions({ detail, actor, run, tick }: { detail: Row
   return <section className="panel" aria-labelledby="transaction-questions-heading">
     <h2 id="transaction-questions-heading">Transaction questions</h2>
     {error && <p className="error" role="alert">{error}</p>}
+    {!view && !error && <p>Loading transaction questions…</p>}
     {view?.outstanding && <p className="notice">Outstanding transaction questions block sign-off.</p>}
     {prepare && job.status === 'open' && view && (view.statements.length ? <details>
       <summary>Record a statement transaction</summary>
@@ -49,7 +50,8 @@ export function TransactionQuestions({ detail, actor, run, tick }: { detail: Row
         {q.declined_by && <p>Declined by {q.declined_by} · {when(q.declined_at)}{q.decline_note && <> · {q.decline_note}</>}</p>}
         {prepare && q.status === 'draft' && job.status !== 'signed_off' && <>
           <Form label="Approve for client portal" disabled={!recipients.length} submit={data => decision({ ...data, decision: 'approve' })}>
-            <Field label="Client recipient" name="contactId"><select name="contactId" required>
+            <Field label="Client recipient" name="contactId"><select name="contactId" defaultValue={recipients.length === 1 ? recipients[0].id : ''} required>
+              <option value="" disabled>Choose an authorized contact</option>
               {recipients.map((c: Row) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}
             </select></Field>
           </Form>
@@ -81,9 +83,10 @@ export function TransactionQuestions({ detail, actor, run, tick }: { detail: Row
             <Field label="Transaction review note" name="note" />
           </Form>
           <details><summary>Request more evidence</summary>
-            <Form label="Send follow-up question" submit={data => decision({ ...data, decision: 'more' })}>
+            <Form label="Send follow-up question" disabled={!recipients.length} submit={data => decision({ ...data, decision: 'more' })}>
               <Field label="What should the client send?" name="note"><textarea name="note" rows={2} maxLength={2000} required /></Field>
-              <Field label="Client recipient" name="contactId"><select name="contactId" defaultValue={latest.contact_id} required>
+              <Field label="Client recipient" name="contactId"><select name="contactId" defaultValue={recipients.some((c: Row) => c.id === latest.contact_id) ? latest.contact_id : ''} required>
+                <option value="" disabled>Choose an authorized contact</option>
                 {recipients.map((c: Row) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}
               </select></Field>
             </Form>
