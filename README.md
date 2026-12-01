@@ -35,6 +35,7 @@ rer dev just-every/run-blotter
 
 Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-blotter`
 does both steps in one line. To start it again later, run `cd run-blotter && rer dev`.
+If you already cloned the repository, run `rer dev` inside that checkout.
 
 `rer dev` installs the locked dependencies, selects pinned Node 22.20.0 and
 pnpm 10.12.4, prepares a local D1 database and starts the app on a free port.
@@ -43,6 +44,9 @@ It prints `RER_READY` with the address and `RER_OPEN` with a sign-in link.
 Open the `RER_OPEN` link on this computer: you are signed in as the principal.
 Confirm **Finish setup**, then open the workspace at `/app`.
 The link is a local credential; keep it private.
+
+If the runner cannot download its pinned pnpm or Node in your environment,
+see [first-run toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery).
 
 If `rer dev` says the server limit is reached, stop a server you no longer need
 with the command it prints, or start with `RER_SERVER_LIMIT=8 rer dev`.
