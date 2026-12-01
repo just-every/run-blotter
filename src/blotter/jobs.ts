@@ -16,6 +16,7 @@ import { historyRow, historyWhen, PARTNER_SIGN_OFF, stageOf, statusHistory, subO
 import { clientContacts } from './client-contacts';
 import { deadlineFor, jobDeadline } from './deadlines';
 import { bankReconciliation, bankReconciliationReviewGuard } from './readiness';
+import { efileReviewStatements } from './efile-authorizations';
 import { atomic, audit, date, guard, human, id, insist, integer, job, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -216,7 +217,8 @@ export async function submitJob(env: Bindings, actor: Actor, jobId: string, body
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?) AND NOT EXISTS(SELECT 1 FROM b_job_steps s WHERE s.job_id=? AND ${pendingStep('s')})
     AND NOT EXISTS(SELECT 1 FROM b_requests WHERE job_id=? AND organizer_active=1 AND status<>'accepted')`, j.id, j.revision, j.id, j.id);
   await atomic(db, actor, [check,
-    stmt(db, "UPDATE b_jobs SET status='review',sub_status_id=NULL,submitted_by=?,submitted_at=?,revision=? WHERE id=?", actor.email, at, id(), j.id), release,
+    stmt(db, `UPDATE b_jobs SET status='review',sub_status_id=NULL,efile_ready_sub_status=NULL,efile_reviewed_revision=NULL,
+      submitted_by=?,submitted_at=?,revision=? WHERE id=?`, actor.email, at, id(), j.id), release,
     historyWhen(db, j, 'in_review', actor.email, at, 'submitted_at'), audit(db, actor, 'job.submitted', j.id)]);
   await reviewRequested(env, j.id, actor.name || actor.email);
   await advance(env, await dependents(db, j), actor.email);
@@ -243,9 +245,20 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
     await advance(env, await dependents(db, j), actor.email);
     return jobDetail(db, actor, j.id);
   }
-  insist(body.decision === 'signoff', 'Choose sign off or return');
+  insist(body.decision === 'signoff' || body.decision === 'efile_ready', 'Choose sign off, filing review or return');
   insist(!await stmt(db, "SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved'", j.id).first(),
-    'Resolve approved readiness questions with reviewer judgment before signing off', 409);
+    'Resolve approved readiness questions with reviewer judgment before approving the job', 409);
+  if (body.decision === 'efile_ready') {
+    const evidence = await efileReviewStatements(db, actor, j, body.signedId, note);
+    const [resolved, resolvedDone] = guard(db, "NOT EXISTS(SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved')", j.id);
+    const revision = id();
+    await atomic(db, actor, [check, resolved, ...evidence,
+      stmt(db, `UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=NULL,revision=?,efile_reviewed_revision=?
+        WHERE id=?`, revision, revision, j.id),
+      release, resolvedDone, historyRow(db, j.id, from, { stage: 'in_progress', sub: null }, actor.email)]);
+    await advance(env, await dependents(db, j), actor.email);
+    return jobDetail(db, actor, j.id);
+  }
   await requireTransactionEvidence(db, j.id);
   // Extension work stays open until the agency's acknowledgment is recorded (DUE-001); a checklist never implies filing.
   insist(!await stmt(db, 'SELECT 1 FROM b_job_deadlines WHERE job_id=? AND extension_recorded_at IS NOT NULL AND filing_recorded_at IS NULL', j.id).first(),

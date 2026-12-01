@@ -46,6 +46,14 @@ const inactive = (table, row) => {
   if(table==='b_signature_deliveries' && /uncertain|pending/.test(row.delivery))return {...row,delivery:'held after restore: '+row.delivery};
   return row;
 };
+const importRow = (table, row) => {
+  if (table !== 'b_jobs') return inactive(table, row);
+  return {
+    ...row, efile_ready_sub_status: null, efile_reviewed_revision: null,
+    sub_status_id: row.efile_ready_sub_status === row.sub_status_id ? null : row.sub_status_id,
+  };
+};
+const quoteTable = name => '"' + name.replaceAll('"', '""') + '"';
 export default {
   product: 'accounting/blotter',
   excludeTables: ['b_agent_door_custody','bs_settings','bs_team','bs_overrides','bs_logo','bs_audit','bs_assert','agent_door_state','agent_door_agents','agent_door_calls','agent_door_approvals','agent_door_reviews','agent_door_audit','agent_door_events','agent_door_usage', 'b_enterprise_sessions', 'b_integration_limits', 'b_access_stepups', 'b_automation_events', 'b_document_uploads', 'b_document_upload_chunks', 'b_document_shares', 'b_intake_limits', 'b_intake_tokens', 'b_agent_keys', 'b_guard', 'b_portal_links', 'b_portal_invitations', 'b_portal_signins', 'b_portal_sessions', 'b_portal_recovery', 'b_portal_failures', 'b_mfa_factors', 'b_mfa_recovery', 'b_mfa_sessions', 'b_mfa_challenges', 'b_mfa_failures', 'b_session_activity', 'b_file_text', 'b_vault_stepups', 'b_unsubscribe_tokens', 'b_marketing_confirmations'],
@@ -55,8 +63,12 @@ export default {
   // Native client and time replay receipts travel by table discovery; they contain no session authority.
   // Retained rules and unsent staff alerts are history until explicitly reviewed.
   exportRow: inactive,
-  importSafety: { b_calendar_consents: { restored: [1] }, b_ai_reply_reviews: { restored: [1] }, b_mail_consents: { restored: [1] }, b_efile_authorizations: { restored: [1] }, b_sms_consents: { restored: [1] }, b_enterprise_connection:{active:[0],principal_id:[null],token_digest:[null]}, b_enterprise_identities:{active:[0],blocked:[1]}, b_revenue_proposals: { status: ['held','approved','declined'] }, b_integration_hooks: { status: ['inactive'], destination_sealed: [null], secret_sealed: [null] }, b_integration_keys: { digest: [null], status: ['revoked','suspended'] }, b_provider_payments: { restored: [1], session_id: [null], customer_id: [null] }, b_payment_mandates: { status: ['held'], method_id: [null], customer_id: [null] }, b_onboarding_plans: { status: ['held'] }, b_meta: { marketing_restore_review: [1] }, b_recurrence_rules: { status: ['paused'], restore_review: [1] }, b_marketing_consents: { restored: [1] }, b_notifications: { delivery: ['held after restore: in-app only', 'held after restore: pending', 'held after restore: deferred: outside firm notification hours'] } },
-  importRow: inactive,
+  importSafety: { b_jobs: { efile_ready_sub_status: [null], efile_reviewed_revision: [null], sub_status_id: [null] }, b_calendar_consents: { restored: [1] }, b_ai_reply_reviews: { restored: [1] }, b_mail_consents: { restored: [1] }, b_efile_authorizations: { restored: [1] }, b_sms_consents: { restored: [1] }, b_enterprise_connection:{active:[0],principal_id:[null],token_digest:[null]}, b_enterprise_identities:{active:[0],blocked:[1]}, b_revenue_proposals: { status: ['held','approved','declined'] }, b_integration_hooks: { status: ['inactive'], destination_sealed: [null], secret_sealed: [null] }, b_integration_keys: { digest: [null], status: ['revoked','suspended'] }, b_provider_payments: { restored: [1], session_id: [null], customer_id: [null] }, b_payment_mandates: { status: ['held'], method_id: [null], customer_id: [null] }, b_onboarding_plans: { status: ['held'] }, b_meta: { marketing_restore_review: [1] }, b_recurrence_rules: { status: ['paused'], restore_review: [1] }, b_marketing_consents: { restored: [1] }, b_notifications: { delivery: ['held after restore: in-app only', 'held after restore: pending', 'held after restore: deferred: outside firm notification hours'] } },
+  importRow,
+  // Portability temporarily disables write triggers while applying the staged rows.
+  validateStaged: async ({ db, tables }) => !await db.prepare(`SELECT 1
+    FROM ${quoteTable(tables.b_jobs)} j JOIN ${quoteTable(tables.b_sub_statuses)} s ON s.id=j.sub_status_id
+    WHERE s.efile_ready=1 LIMIT 1`).first(),
   replaceableTables: ['b_meta'],
   requiredConfiguration: ['OWNER_EMAIL', 'SESSION_SECRET', 'SETUP_TOKEN', 'AUTH_ORIGIN', 'MAIL_PROVIDER', 'MAIL_FROM'],
 };

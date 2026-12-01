@@ -73,7 +73,7 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     AND (json_extract(definition,'$.clientIds[0]')=${s.c} OR json_extract(definition,'$.action.jobId') IN ${s.JALL})`;
   const all: Step[] = [
     {cls:'efile_auth',table:'b_efile_authorizations',action:'redact',label:'Unsigned 8879 originals and reviewed spouse roster (digest and attribution stay; no signed-record clock)',
-      where:`job_id IN ${s.JE} AND file_id NOT IN ${s.HF} AND erased_at IS NULL`,
+      where:`job_id IN ${s.JE} AND file_id NOT IN ${s.HF} AND erased_at IS NULL AND id NOT IN (SELECT authorization_id FROM b_efile_pdf_retention)`,
       set:`original_base64=NULL,roster='[]',file_name='${MARK}',intent_sha256=NULL,erased_at=${at}`},
     {cls:'derived_ai',table:'b_revenue_proposals',action:'delete',label:'Revenue findings and amendment drafts',where:`client_id=${s.c} AND job_id IN ${s.JE}`},
     {cls:'link',table:'b_integration_deliveries',action:'redact',label:'Pending integration deliveries cancelled as record_erased',where:`client_id IN ${integrationFamily} AND status IN ('pending','dispatching','held','failed')`,set:`status='record_erased',outcome='record_erased',next_action='Never replay erased records'`},
@@ -200,6 +200,7 @@ export function retained(x: Context): { key: string; cls: ClientClass; label: st
   const s = selectors(x), keep = x.held.client ? '0' : '1';
   const principal = 'Principal';
   return [...signatureRetained(x),...invoiceRetainedRows(x.client,principal),
+    { key: 'signed_efile_pdfs', cls: 'efile_auth', label: 'Returned Form 8879 PDFs and signature evidence', reason: 'Kept pending IRS receipt evidence and through the return retention period.', owner: principal, sql: `SELECT count(*) n FROM b_efile_pdf_retention WHERE client_id=${s.c}` },
     { key: 'signed_off_jobs', cls: 'signed_work', label: 'Signed-off jobs (status history, checklist outcomes, reviewer and partner notes, sign-off)', reason: 'Signed-off work is kept whole until its clock expires.', owner: principal, sql: `SELECT count(*) n FROM b_jobs WHERE client_id=${s.c} AND status='signed_off' AND ${keep} AND id IN ${s.JE}` },
     { key: 'filing_sources', cls: 'signed_work', label: 'Practitioner filing source mappings and acknowledgment references', reason: 'Part of signed-off work; shares its clock, job and file holds.', owner: principal, sql: `SELECT count(*) n FROM b_filing_status WHERE job_id IN ${s.JE} AND erased_at IS NULL AND ${keep}` },
     { key: 'filing_rejections', cls: 'signed_work', label: 'Practitioner rejection acknowledgments', reason: 'Part of signed-off work; shares its clock, job and file holds.', owner: principal, sql: `SELECT count(*) n FROM b_filing_rejections WHERE job_id IN ${s.JE} AND erased_at IS NULL AND ${keep}` },

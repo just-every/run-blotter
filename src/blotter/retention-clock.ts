@@ -66,7 +66,7 @@ export function addYears(day: string, years: number) {
 }
 const latest = (days: (string | null | undefined)[]) => days.filter((d): d is string => !!d).sort().at(-1) ?? null;
 
-export type Clocked = { jobId?:string; familyCompletedAt?:string; kind: 'job' | 'engagement' | 'export' | 'invoice' | 'signature'; id: string; cls: RetainedClass; clientIds: string[]; label: string; clock: string; years: number; expiry: string };
+export type Clocked = { jobId?:string; fileId?: string; familyCompletedAt?: string; kind: 'job' | 'engagement' | 'export' | 'invoice' | 'signature' | 'efile_auth'; id: string; cls: RetainedClass; clientIds: string[]; label: string; clock: string; years: number; expiry: string };
 
 /** Every retained record with its computed clock and expiry. Records past their date are listed by the expiry module, never erased here. */
 export async function clocks(db: D1Database): Promise<Clocked[]> {
@@ -83,6 +83,10 @@ export async function clocks(db: D1Database): Promise<Clocked[]> {
     const after = signOffs.filter(j => j.client_id === e.client_id).map(j => localDate(j.signed_off_at, tz)).filter(d => d >= e.signed_date);
     const clock = latest([e.signed_date, ...after])!;
     out.push({ kind: 'engagement', id: e.id, cls: 'engagement', clientIds: [e.client_id], label: e.title, clock, years: years.engagement, expiry: addYears(clock, years.engagement) });
+  }
+  for (const e of await rows(db, 'SELECT * FROM b_efile_pdf_retention WHERE clock IS NOT NULL')) {
+    out.push({ kind: 'efile_auth', id: e.id, jobId: e.job_id, fileId: e.file_id, cls: 'efile_auth', clientIds: [e.client_id],
+      label: `Returned Form 8879 · ${e.tax_year}`, clock: e.clock, years: years.efile_auth, expiry: addYears(e.clock, years.efile_auth) });
   }
   for (const x of await rows(db, "SELECT id,title,approved_at FROM b_exports WHERE status='approved'")) {
     const events: (string | null)[] = [localDate(x.approved_at, tz)];

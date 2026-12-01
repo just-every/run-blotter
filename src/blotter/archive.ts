@@ -64,6 +64,8 @@ export async function eraseFile(db: D1Database, actor: Actor, fileId: string, bo
   insist(!await agentCustodyHeld(db),'Agent evidence is retained: file erasure is held until retained decision evidence can be redacted atomically',409);
   const letter = await stmt(db, 'SELECT * FROM b_engagements WHERE id=?', fileId).first<Data>();
   if (letter) return eraseLetter(db, actor, letter, body);
+  insist(!await stmt(db, 'SELECT 1 FROM b_efile_pdf_retention WHERE id=? OR file_id=?', fileId, fileId).first(),
+    'Returned Form 8879 evidence is retained. Use retention expiry after the retention period ends.', 409);
   const intake = await stmt(db, 'SELECT * FROM b_prospect_files WHERE id=?', fileId).first<Data>();
   const regular = await stmt(db, 'SELECT * FROM b_files WHERE id=?', intake?.job_file_id ?? fileId).first<Data>();
   const file = regular ?? intake;
@@ -82,7 +84,7 @@ export async function eraseFile(db: D1Database, actor: Actor, fileId: string, bo
   insist(!heldDrafts.length, `Erasing this file is refused: derived AI evidence is inside ERASURE-002 ${heldDrafts.map(m => `hold ${String(m.id).slice(0,8)} (${m.reason}; owner ${m.owner})`).join('; ')}. Release the hold first.`, 409);
   insist(body.confirm === file.name, 'Type the file name to confirm erasing its bytes');
   const reason = text(body.reason, 'Erasure reason', 1000), service = await createPortability({ db, policy });
-  const [unheld, release] = guard(db, `NOT EXISTS(${heldSourceDrafts})`, file.id);
+  const [unheld, release] = guard(db, `NOT EXISTS(${heldSourceDrafts}) AND NOT EXISTS(SELECT 1 FROM b_efile_pdf_retention WHERE file_id=?)`, file.id, file.id);
   await atomic(db, actor, [
     unheld,
     regular ? stmt(db, 'UPDATE b_files SET content_base64=NULL,erased_at=?,erased_by=?,erase_reason=? WHERE id=? AND erased_at IS NULL', now(), actor.email, reason, file.id)
