@@ -6,7 +6,7 @@ import { rows, type Data } from './model';
 
 /** Classes that hold client data. A hold may name any of them; the first five are retained and have clocks. */
 export const CLIENT_CLASSES = {
-  signed_work: 'Signed-off work: job, status history, checklist outcomes, accepted documents, reviewer and partner notes, sign-off, consumed organizer originals and readiness decisions',
+  signed_work: 'Signed-off work: job, status history, checklist outcomes, accepted documents, reviewer and partner notes, sign-off, consumed organizer originals, readiness decisions and transaction evidence',
   engagement: 'Signed engagements',
   efile_auth: 'IRS e-file authorizations (SIGN-001)',
   signed_documents: 'Signed documents (SIGN-002)',
@@ -33,7 +33,7 @@ const REGISTRY = new Map<string, TableClass>([
   ...by('structure', 'b_ai_requests', 'b_resolution_cases'),
   ...by('firm', 'b_ai_settings'),
   ...by('billing',...INVOICE_BILLING_TABLES),...by('link',...INVOICE_LINK_TABLES),...by('firm',...INVOICE_FIRM_TABLES),
-  ...by('signed_work', 'b_filing_status', 'b_files', 'b_document_chunks', 'b_document_packets', 'b_document_annotations', 'b_deliverables', 'b_deliverable_versions', 'b_job_answers', 'b_job_steps'),
+  ...by('signed_work', 'b_filing_status', 'b_files', 'b_document_chunks', 'b_document_packets', 'b_document_annotations', 'b_deliverables', 'b_deliverable_versions', 'b_job_answers', 'b_job_steps', 'b_transaction_questions', 'b_transaction_rounds'),
   ...by('signed_documents','b_signatures','b_signature_signers','b_signature_attestations','b_signature_events','b_signature_deliveries','b_authorizations'),
   ...by('engagement', 'b_engagements','b_engagement_proposals'),
   ...by('efile_auth', 'b_efile_authorizations'),
@@ -69,7 +69,7 @@ const REGISTRY = new Map<string, TableClass>([
 /** Columns that hold bytes or ciphertext, per table. A column of that kind not named here stops the preview. */
 const BYTES: Record<string, string[]> = {bs_logo:['bytes'],b_efile_authorizations:['original_base64'],b_integration_hooks:['destination_sealed','secret_sealed'],b_signatures:['source_base64','signed_base64','certificate_base64'],...INVOICE_BYTE_COLUMNS,
   b_files: ['content_base64'], b_document_chunks: ['content_base64'], b_document_upload_chunks: ['content_base64'], b_job_steps: ['attachment_base64'], b_deliverable_versions: ['content_base64'],
-  b_notice_events: ['file_base64'], b_expenses: ['receipt_base64'], b_exports: ['csv'], b_prospect_files: ['content_base64'], b_vault_credentials: ['sealed'], b_engagements: ['content_base64'],
+  b_notice_events: ['file_base64'], b_expenses: ['receipt_base64'], b_transaction_rounds: ['receipt_base64'], b_exports: ['csv'], b_prospect_files: ['content_base64'], b_vault_credentials: ['sealed'], b_engagements: ['content_base64'],
   b_msg_template_files: ['content_base64'], b_portal_accounts: ['totp_sealed', 'totp_pending_sealed'], b_portal_branding: ['logo_base64'], b_mfa_factors: ['sealed_secret'], b_retained_identity: ['sealed'],
 };
 const BYTE_LIKE = /base64|sealed|csv|ciphertext|blob|bytes/i, DIGEST = /sha256/i;

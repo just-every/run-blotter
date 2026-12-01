@@ -33,6 +33,8 @@ function effects(record: Clocked, at: string, today: string): Effect[] {
     { table: 'b_job_steps', label: 'Checklist attachment bytes', where: `job_id=${r} AND attachment_base64 IS NOT NULL`, set: 'attachment_base64=NULL', action: 'redact' },
     { table: 'b_deliverable_versions', label: 'Approved deliverable bytes', where: `job_id=${r} AND content_base64<>''`, set: `content_base64='',note='${MARK}'`, action: 'redact' },
     { table: 'b_document_annotations', label: 'Annotations', where: `file_id IN (SELECT id FROM b_files WHERE job_id=${r}) AND note<>'${MARK}'`, set: `note='${MARK}'`, action: 'redact' },
+    { table: 'b_transaction_rounds', label: 'Transaction answers, reviewer notes and receipt bytes (attribution and hashes stay)', where: `question_id IN (SELECT id FROM b_transaction_questions WHERE job_id=${r} AND erased_at IS NULL)`, set: 'prompt=NULL,answer=NULL,decision_note=NULL,receipt_name=NULL,receipt_mime=NULL,receipt_base64=NULL', action: 'redact' },
+    { table: 'b_transaction_questions', label: 'Statement line details and transaction drafts (source reference and amount stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `line_ref=NULL,description=NULL,draft=NULL,decline_note=NULL,erased_at=${lit(at)}`, action: 'redact' },
     { table: 'b_readiness_questions', label: 'Readiness decision notes', where: `job_id=${r} AND (decision_note IS NOT NULL OR resolution IS NOT NULL)`, set: 'decision_note=NULL,resolution=NULL', action: 'redact' },
   ];
   if (record.kind === 'engagement') return [

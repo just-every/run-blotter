@@ -25,7 +25,7 @@ import { recurrenceImports, previewRecurrenceImport, commitRecurrenceImport } fr
 import { billingExportPage } from './billing-read';
 import { createClientOnce } from './client-writes';
 import { createTimeOnce } from './time-writes';
-import { readiness, prepareReadiness, decideReadiness } from './readiness';
+import { readiness, prepareReadiness, decideReadiness, transactionReadiness, recordTransactionQuestion, decideTransactionQuestion, transactionClientLink, transactionReceipt } from './readiness';
 import { rescueContext } from './rescue-context';
 import { readinessScope } from './readiness-scope';
 import { approveBatch, batchDetail, batches, markMisclassified, previewBatch, reviewList, runBatch, scheduleBatch } from './bulk-messages';
@@ -100,7 +100,7 @@ import { confirmExpiry, readyToErase } from './erasure-expiry';
 import { downloadEngagement, engagements, recordEngagement } from './engagements';
 import { retainedRecords } from './retained-records';
 import { readPeriods, setPeriod } from './retention-clock';
-import { clientQuestion, completeTodo, portalMessageFile, previewPortalMessage, staffMessage, staffTodo } from './portal-items';
+import { answerTransactionQuestion, clientQuestion, completeTodo, portalMessageFile, previewPortalMessage, staffMessage, staffTodo } from './portal-items';
 import { approveCoverage, coveragePlans, previewCoverage, resolveConflict } from './coverage';
 import { addBlock, capacity, removeBlock, setCapacity, setEstimate } from './capacity';
 import { forecast, saveScenario, scenarios } from './forecast';
@@ -316,6 +316,11 @@ api.post(`${P}/templates`, as(async (a, c) => saveTemplate(db(c), a, await body(
 api.post(`${P}/jobs`, as(async (a, c) => startJob(c.env, a, await body(c))));
 api.get(`${P}/jobs/:id`, as((a, c) => jobDetail(db(c), a, param(c))));
 api.get(`${P}/jobs/:id/readiness`, as((a,c)=>readiness(db(c),a,param(c))));
+api.get(`${P}/jobs/:id/readiness/transactions`, as((a,c)=>transactionReadiness(db(c),a,param(c))));
+api.post(`${P}/jobs/:id/readiness/transactions`, as(async(a,c)=>recordTransactionQuestion(db(c),a,param(c),await body(c,8000))));
+api.post(`${P}/jobs/:id/readiness/transactions/:question/decide`, as(async(a,c)=>decideTransactionQuestion(db(c),a,param(c),param(c,'question'),await body(c,8000))));
+api.post(`${P}/jobs/:id/readiness/transactions/:question/link`, as((a,c)=>transactionClientLink(db(c),a,param(c),param(c,'question'),runtimeBindings(c.env).AUTH_ORIGIN)));
+api.get(`${P}/jobs/:id/readiness/transactions/receipts/:round`, as((a,c)=>transactionReceipt(db(c),a,param(c),param(c,'round'))));
 api.get(`${P}/jobs/:id/readiness/scope`, as((a,c)=>readinessScope(db(c),a,param(c),c.req.query('planId'))));
 api.post(`${P}/jobs/:id/readiness/questions`, as(async(a,c)=>prepareReadiness(db(c),a,param(c),await body(c))));
 api.post(`${P}/jobs/:id/readiness/questions/:question/decide`, as(async(a,c)=>decideReadiness(db(c),a,param(c),param(c,'question'),await body(c))));
@@ -566,6 +571,10 @@ api.get(`${P}/portal/:token/messages/:item/files/:ordinal`, async c => portalMes
 api.post(`${P}/portal/:token/messages`, async c => {
   sameOrigin(c);
   return c.json(await clientQuestion(c.env, param(c, 'token'), await body(c)));
+});
+api.post(`${P}/portal/:token/transaction-questions/:round`, async c => {
+  sameOrigin(c);
+  return c.json(await answerTransactionQuestion(c.env, param(c, 'token'), param(c, 'round'), await body(c, 1_420_000)));
 });
 api.post(`${P}/portal/:token/todos/:todo`, async c => {
   sameOrigin(c);
