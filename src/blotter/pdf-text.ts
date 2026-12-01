@@ -33,7 +33,7 @@ function shown(content: string) {
   for (const block of content.match(/BT[\s\S]*?ET/g) ?? []) {
     for (let i = 0; i < block.length; i++) {
       if (block[i] === '(') { const [text, end] = literal(block, i); parts.push(text); i = end - 1; }
-      else if (block[i] === '<' && block[i + 1] !== '<') { const end = block.indexOf('>', i); const hex = block.slice(i + 1, end).replace(/\s/g, ''); parts.push(hex.match(/../g)?.map(h => String.fromCharCode(parseInt(h, 16))).join('') ?? ''); i = end; }
+      else if (block[i] === '<' && block[i + 1] !== '<') { const end = block.indexOf('>', i); if (end < 0) break; const hex = block.slice(i + 1, end).replace(/\s/g, ''); parts.push(hex.match(/../g)?.map(h => String.fromCharCode(parseInt(h, 16))).join('') ?? ''); i = end; }
       else if (block[i] === 'T' && (block[i + 1] === '*' || block[i + 1] === 'd' || block[i + 1] === 'D')) parts.push(' ');
       // Inside a TJ array, a kerning adjustment of more than 150 thousandths of a unit stands for a word space.
       else if (block[i] === '-' && /^-\d/.test(block.slice(i, i + 2))) { const n = block.slice(i).match(/^-\d+(\.\d+)?/)![0]; if (Number(n) < -150) parts.push(' '); i += n.length - 1; }

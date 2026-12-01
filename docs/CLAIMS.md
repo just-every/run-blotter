@@ -106,6 +106,14 @@ Evidence: `tests/blotter/ai.test.mjs`: “AI assistance requires owner enablemen
 
 Gap: MAIL-001 real Google and Microsoft mailbox grants and ENGAGE-001 signed-scope links remain unavailable. Acceptance records review and never sends a message. Native saved-reply review additionally binds exact intended contacts and existing document grants to reviewed wording, source fingerprint and original attachment digests; it remains inert and never sends or grants reusable authority. Complete connected-provider and provider-copy activation evidence remains unproved.
 
+## AI-002 — Document validation naming and routing
+
+Status: **done**.
+
+Evidence: `tests/blotter/statement-review.test.mjs` proves portal and staff uploads, the wrong-month flag and its clearance, manual review of an ambiguous period and an unreadable scan, unchanged original bytes, staff decisions, and scoped access through the job route and built Client documents panel. `tests/blotter/ai.test.mjs`: “Document proposals require individual review, retain the source, copy only to an authorized same-job request and name unreadable sources” (wrong period, unreadable scan, correct invoice with embedded instructions, sourced extraction, thresholds, independent decisions, original bytes and authorized copies); “AI assistance requires owner enablement, an authorized explicit click and masked selected source, retaining metadata and only human-saved output” (shared processing boundary); “Revoking firm enablement during a provider request discards its result and retains one attributed failed attempt without retry”; “AI drafts travel with attributed history, restore disabled, honor holds and erasure, and fence stale restores” (inherited gates); “Staff AI settings, selected-source proposals, saved decisions and portal disclosure work at desktop and phone widths” (1440 and 390, original and copy download, disclosure and tooltips).  `tests/blotter/ai-live.mjs`, document slice (26 Oct 2026, request req_e34668161da74f0fb582f132281b90da): real OpenAI response passed native source-quote validation, validation and filename proposals, and literal client and period extraction assertions; masked payload and disabled or missing-click refusals captured. This slice passed before the separate notice assertion failed; it does not claim a passing three-task run.
+
+Gap:
+
 ## INTEGRATE-005 — Calendars and client appointment booking
 
 Status: **partial**.

@@ -89,6 +89,11 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
           {r.files.map((f: Row) => <div key={f.id} className="file">
             {f.erased_at ? <span>{f.name} — erased {when(f.erased_at)}</span> : <a href={`/api/blotter/files/${f.id}`}>{f.name}</a>}
             <small className="muted"> {Math.ceil(f.size / 1024)} KB · {f.channel === 'portal' ? 'client upload' : who(people, f.uploaded_by)} · {when(f.uploaded_at)}</small>
+            {r.statementReview?.fileId === f.id && <p className="notice" role="status">
+              {r.statementReview.kind === 'wrong_month'
+                ? <><strong>Wrong month.</strong> The statement shows {r.statementReview.printed}. This request is for {r.statementReview.expected}.</>
+                : <><strong>Manual review needed.</strong> Check whether this statement covers {r.statementReview.expected}.</>}
+            </p>}
             {lead && !f.erased_at && <OpenNotice fileId={f.id} people={people} run={run} />}
           </div>)}
           {isOpen && r.organizer_active === 1 && <div className="actions">

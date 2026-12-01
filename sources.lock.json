@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "020d88a12b3fcc27ca6c1d4b7b0c33df9032d094adb5ce2cd998ececfaf56f4f",
+      "sha256": "b9cb1b216bb14e8fb4875a13b6cca26c43c41dad76364cb85420ffe54dd3b6c5",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "fb1a0e4c3c5fccfa2fb3c1f186e3e938b5078127f451558e93257f8c2329ff85",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "47cbeb770d13b31691c535bcd831f26609f708353978a9fb0287cdecb1e068b9",
+      "sha256": "21cd10bb54599aeb63ba5427eefd33f7a818c16fc5e3ba310b8fcfcdf42b3beb",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -1008,7 +1008,7 @@
       "executable": false
     },
     "scripts/contract-docs.mjs": {
-      "sha256": "2fe0ba666e39942d2feb904c9da4cb670a160fceb256a489ab1d0fbe667d5a8d",
+      "sha256": "b23af8280a901c1996739bdfb74d518104252f48225354c73ca84cb478ef53a0",
       "executable": false
     },
     "scripts/delivery/base/artifact.mjs": {
@@ -2160,7 +2160,7 @@
       "executable": false
     },
     "src/blotter/documents.ts": {
-      "sha256": "4c535043e1a381cec07a4bfa051e1b09f85733b9a7636edf8252cd1f37957217",
+      "sha256": "134d57450d50c98bb12a32cf46e87be5e3e564cc21254b1c666defcc45b70ff6",
       "executable": false
     },
     "src/blotter/duplicates.ts": {
@@ -2396,7 +2396,7 @@
       "executable": false
     },
     "src/blotter/jobs.ts": {
-      "sha256": "2fefaae65858b935f01067af90c61319bb42fa3ceb0d4ad1220316cbe63fc079",
+      "sha256": "1e6c2725af7d92f74ed083879ef0918d74c36d01818daea99172f79d0ee13b64",
       "executable": false
     },
     "src/blotter/learning-evidence.ts": {
@@ -2512,7 +2512,7 @@
       "executable": false
     },
     "src/blotter/pdf-text.ts": {
-      "sha256": "0ffccea5fd0f17bc9be19e95ced1aa2611c56a6cbab978b5178d3e3704882386",
+      "sha256": "9db4ea7cca10b1e536d04f7688ff9cb22595a860e27506182a670ef2898695ba",
       "executable": false
     },
     "src/blotter/permissions.ts": {
@@ -5548,7 +5548,7 @@
       "executable": false
     },
     "src/ui/job.tsx": {
-      "sha256": "639a024c1748cf516c4e1c99827bc4e16b4edfcdd58dc11a14524f0af322a9ce",
+      "sha256": "f64fb4cc195460e172f3fb32e959f99b5866f68f6dc944781f4d1d9340016edd",
       "executable": false
     },
     "src/ui/jobs.tsx": {
@@ -6157,6 +6157,10 @@
     },
     "tests/blotter/sms-consent.test.mjs": {
       "sha256": "4f9436a31264d2d884816d67ccb60a7ac815aaeaa8c1cabb944c990ecf6b74fd",
+      "executable": false
+    },
+    "tests/blotter/statement-review.test.mjs": {
+      "sha256": "fcf92ea5796b767437f08afc0a35bf915da0569cdc24e39a8469278feb2dc681",
       "executable": false
     },
     "tests/blotter/stripe-edge.mjs": {
