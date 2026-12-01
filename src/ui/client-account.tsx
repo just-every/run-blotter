@@ -111,7 +111,12 @@ function Home(p: PageProps & { me: Row }) {
     <section className="panel" aria-labelledby="signatures"><h2 id="signatures">{t('account.signatures')}</h2>
       {e.signatures.length ? <ul className="list">{e.signatures.map((s: Row) => <li key={s.id}>{s.status === 'completed' && s.signerStatus === 'signed' ? <a href={`${path}/signatures/${s.id}/pdf`}>{t('account.download', { name: s.title })}</a> : s.title} · <Status value={s.status} /></li>)}</ul> : <p className="muted">{t('account.none')}</p>}
     </section>
-    <ClientBilling billing={e.billing} path={path} />
+    <ClientBilling billing={e.billing} path={path} accept={planId => p.act(async () => {
+      const entityPath = `/entities/${e.clientId}`;
+      await call(`${entityPath}/billing/installment-plans/${encodeURIComponent(planId)}/accept`, {});
+      p.setEntity(await call(entityPath));
+      return t('billing.planAccepted');
+    })} />
     <section className="panel" aria-labelledby="preferences"><h2 id="preferences">{t('account.preferences')}</h2>
       <details><summary>{t('sms.settings')}</summary><SmsConsent key={e.clientId} clientId={e.clientId} /></details>
       {e.preferences.marketingEmail ? <><p>{t('account.marketingOn', { email: p.me.email })}</p><button className="quiet" onClick={() => p.act(async () => { p.setEntity(await call(`/entities/${e.clientId}/preferences`, { marketingEmail: false })); })}>{t('account.stopMarketing')}</button></>

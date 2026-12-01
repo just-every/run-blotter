@@ -54,7 +54,7 @@ export function MyAlerts({ tick, open }: { tick: number; open: (id: string) => v
     {visible?.length === 0 && !alertsError && <p className="muted">{filter === 'all' ? 'No notifications yet.' : `No ${filter} notifications.`}</p>}
     <ul className="list">{visible?.map(a => <li key={a.id}>
       <p>{!a.read_at && <strong>Unread · </strong>}
-        {a.job_id ? <button className="text-action" onClick={() => open(a.job_id)}>{prose(a.summary)}</button> : prose(a.summary)}
+        {a.invoice_id ? <a href={`/app?invoice=${encodeURIComponent(a.invoice_id)}`}>{prose(a.summary)}</a> : a.job_id ? <button className="text-action" onClick={() => open(a.job_id)}>{prose(a.summary)}</button> : prose(a.summary)}
         {a.item_label && <><br /><small>{a.item_label}</small></>}
         <br /><small className="muted">{when(a.created_at)} · Email: {a.delivery}</small>
       </p>

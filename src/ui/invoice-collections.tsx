@@ -58,9 +58,61 @@ export function InvoiceCollections({ state, clients, billing, run, tick }: { sta
   </section>;
 }
 
+function InstallmentPlans({ detail, billing, run }: { detail: Row; billing: boolean; run: Run }) {
+  const [count, setCount] = useState(3);
+  const plans: Row[] = detail.installmentPlans ?? [];
+  const active = plans.find(p => p.status === 'offered' || p.status === 'accepted');
+  const path = `/invoices/${detail.id}/installment-plans`;
+  return <section className="stack" aria-label="Installment plans">
+    <h3>Installment plans</h3>
+    {plans.map(plan => <div className="stack" key={plan.id}>
+      <p><strong>{plan.status === 'accepted' && plan.balanceCents === 0 ? 'Paid' : plan.status === 'held' ? 'Historical plan' : plan.status === 'offered' ? 'Awaiting portal acceptance' : plan.status === 'withdrawn' ? 'Ended' : 'Accepted'}</strong>
+        {' · '}{money(plan.totalCents)} scheduled{plan.status === 'accepted' && ` · ${money(plan.balanceCents)} invoice balance`}
+        {plan.acceptedAt && ` · Accepted ${day(plan.acceptedAt)}`}</p>
+      {plan.status === 'accepted' && plan.balanceCents > 0 && <p>Ordinary invoice reminders are paused. Billing owner {plan.ownerEmail}.</p>}
+      <ul>{plan.installments.map((line: Row) => <li key={line.ordinal}>{day(line.dueDate)} · {money(line.amountCents)}
+        {plan.acceptedAt && ` · ${money(line.remainingCents)} remaining`}{line.missed && <> · <strong>Missed installment</strong></>}</li>)}</ul>
+      {billing && plan === active && <>
+        {plan.status === 'accepted' && plan.balanceCents > 0 && <Form label="Record receipt" submit={(data, form) => run(async () => {
+          await api(`${path}/${plan.id}/receipts`, { amountCents: data.amount, reference: data.reference });
+          form.reset();
+        }, 'Receipt applied to the invoice')}>
+          <Field label="Received amount in USD cents" name="amount"><input type="number" name="amount" min={1} max={plan.balanceCents} step={1} required /></Field>
+          <Field label="External receipt reference" name="reference" />
+        </Form>}
+        {plan.status === 'offered' && !plan.canAccept && <p>The offer has expired or the invoice balance changed. End it to offer a current schedule.</p>}
+        <details><summary>{plan.status === 'offered' ? 'Withdraw offer' : 'End plan'}</summary>
+          <Form label={plan.status === 'offered' ? 'Withdraw offer' : 'End plan'} submit={data => run(() => api(`${path}/${plan.id}/withdraw`, { reason: data.reason }), 'Installment plan ended')}>
+            <Field label="Reason" name="reason" />
+          </Form>
+        </details>
+      </>}
+    </div>)}
+    {billing && !active && detail.balance_cents > 0 && <details><summary>Offer installment plan</summary>
+      <p>The invoice recipient reviews the offer in the client portal. The installments must add up to {money(detail.balance_cents)}.</p>
+      <Field label="Number of installments" name="installmentCount">
+        <select value={count} onChange={event => setCount(Number(event.target.value))}>
+          {Array.from({ length: 23 }, (_, index) => index + 2).map(value => <option key={value}>{value}</option>)}
+        </select>
+      </Field>
+      <Form label="Offer plan in portal" submit={data => run(() => api(path, {
+        installments: Array.from({ length: count }, (_, index) => ({ dueDate: data[`date-${index}`], amountCents: data[`amount-${index}`] })),
+      }), 'Installment plan offered')}>
+        {Array.from({ length: count }, (_, index) => <div className="row" key={index}>
+          <Field label={`Installment ${index + 1} due date`} name={`date-${index}`} type="date" />
+          <Field label={`Installment ${index + 1} in USD cents`} name={`amount-${index}`}>
+            <input name={`amount-${index}`} type="number" min={1} step={1} required />
+          </Field>
+        </div>)}
+      </Form>
+    </details>}
+  </section>;
+}
+
 /** Per-invoice collection controls: dispute or payment-plan hold, quick collect and the reminder log. */
 export function InvoiceCollectionControls({ detail, billing, run }: { detail: Row; billing: boolean; run: Run }) {
   return <>
+    {detail.status === 'issued' && !detail.erased_at && (billing || detail.installmentPlans?.length > 0) && <InstallmentPlans detail={detail} billing={billing} run={run} />}
     {detail.collection_hold && <p>Reminders stopped: {detail.collection_hold === 'disputed' ? 'disputed' : 'payment plan'}{detail.collection_note && ` · ${detail.collection_note}`}</p>}
     {detail.reminders?.length > 0 && <details><summary>Reminders ({detail.reminders.length})</summary><ul>{detail.reminders.map((r: Row) => <li key={r.id}>{r.step < 0 ? `${-r.step} days before due` : r.step === 0 ? 'On the due date' : `${r.step} days after due`} ({day(r.scheduled_on)}) · {r.status} · {r.delivery}</li>)}</ul></details>}
     {billing && detail.status === 'issued' && !detail.erased_at && <details><summary>Collection</summary>

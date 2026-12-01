@@ -6,6 +6,7 @@
 import { runtimeBindings, type Bindings } from '../auth.server';
 import { sendMail } from './documents';
 import { firmSettings, localClock } from './firm';
+import { currentPlanSql, firmBillingDay, flagMissedInstallments } from './invoice-installments';
 import { firmDayEnd } from './firm-day';
 import { engagementOnly, localize, render, translationWarning, usable } from './messages';
 import { atomic, audit, canReadBilling, date, digest, id, insist, integer, now, optional, rows, stmt, text, type Actor, type Data } from './model';
@@ -25,7 +26,6 @@ function steps(value: unknown) {
   const list = [...new Set(value.map(v => integer(v, 'Reminder step in days from the due date', -60, 365)))].sort((a, b) => a - b);
   return list;
 }
-const firmToday = async (db: D1Database, at = new Date()) => localClock(await firmSettings(db), at).localDate;
 
 export async function reminderState(db: D1Database, actor: Actor) {
   insist(canReadBilling(actor), 'Your role cannot perform this action', 403);
@@ -158,7 +158,9 @@ export async function clientStatementCsv(db: D1Database, actor: Actor, clientId:
 
 /** The hourly run: the latest passed step per open invoice sends once; earlier passed steps are recorded as skipped. */
 export async function runInvoiceReminders(env: Bindings, at = new Date()) {
-  const bindings = runtimeBindings(env), db = bindings.DB, policy = await stmt(db, "SELECT * FROM b_invoice_reminder_policy WHERE id=1 AND status='active'").first<Data>();
+  const bindings = runtimeBindings(env), db = bindings.DB, today = await firmBillingDay(db, at);
+  await flagMissedInstallments(db, at, today);
+  const policy = await stmt(db, "SELECT * FROM b_invoice_reminder_policy WHERE id=1 AND status='active'").first<Data>();
   if (!policy) return [];
   const pause = async (reason: string) => {
     await db.batch([stmt(db, "UPDATE b_invoice_reminder_policy SET status='paused',revision=? WHERE id=1 AND revision=?", id(), policy.revision),
@@ -170,9 +172,9 @@ export async function runInvoiceReminders(env: Bindings, at = new Date()) {
   const template = await stmt(db, `SELECT v.subject,v.body,v.message_class FROM b_msg_templates t JOIN b_msg_template_versions v ON v.template_id=t.id AND v.version=?
     WHERE t.id=? AND t.deleted_at IS NULL AND t.scope='firm' AND t.version=v.version`, policy.template_version, policy.template_id).first<Data>();
   if (!template || template.message_class !== 'engagement') return pause('The consented reminder template version is no longer an available engagement template');
-  const today = await firmToday(db, at), firm = await firmSettings(db), results: Data[] = [];
+  const firm = await firmSettings(db), results: Data[] = [];
   for (const i of await rows(db, `SELECT i.*,${balanceSql} balance_cents,o.mode override_mode,o.offsets override_offsets FROM b_invoices i JOIN b_clients c ON c.id=i.client_id
-    LEFT JOIN b_invoice_reminder_clients o ON o.client_id=i.client_id WHERE i.status='issued' AND i.erased_at IS NULL AND i.collection_hold IS NULL AND NOT EXISTS(SELECT 1 FROM b_provider_payments p WHERE p.invoice_id=i.id AND p.state='disputed')
+    LEFT JOIN b_invoice_reminder_clients o ON o.client_id=i.client_id WHERE i.status='issued' AND i.erased_at IS NULL AND i.collection_hold IS NULL AND NOT ${currentPlanSql('i')} AND NOT EXISTS(SELECT 1 FROM b_provider_payments p WHERE p.invoice_id=i.id AND p.state='disputed')
     AND c.lifecycle='active' AND c.erased_at IS NULL AND c.merged_into IS NULL AND ${balanceSql}>0 ORDER BY i.due_date,i.id`)) {
     if (i.override_mode === 'off') continue;
     const due = (JSON.parse(i.override_offsets ?? policy.offsets) as number[]).filter(o => addDays(i.due_date, o) <= today);
@@ -201,6 +203,11 @@ export async function runInvoiceReminders(env: Bindings, at = new Date()) {
       invoice_amount: usd(i.balance_cents), invoice_due_date: i.due_date };
     const localized = await localize(db, { id: policy.template_id, version: policy.template_version, ...template }, contact.language ?? 'en'), message = render(localized.subject, localized.body, values, undefined);
     if (message.missing.length) { await hold(`unresolved placeholder: ${message.missing.map(m => m.label).join(', ')}`); continue; }
+    if (await stmt(db, `SELECT 1 FROM b_invoices i WHERE i.id=? AND ${currentPlanSql('i')}`, i.id).first()) {
+      // The contact accepted after this run selected the invoice. Leave this step available if the plan ends.
+      await stmt(db, "DELETE FROM b_invoice_reminders WHERE id=? AND status='dispatching'", reminderId).run();
+      continue;
+    }
     const delivery = await sendMail(bindings, reminderId, contact.email, message.subject, message.body, i.pdf_base64 ? [{ name: `${invoiceNumber(i.number)}.pdf`, mime: 'application/pdf', content_base64: i.pdf_base64 }] : []);
     const status = delivery.startsWith('accepted by ') || delivery.startsWith('suppressed in development') ? 'accepted' : /^(not sent:|rejected )/.test(delivery) ? 'failed' : 'held';
     await db.batch([stmt(db, "UPDATE b_invoice_reminders SET status=?,recipient_email=?,subject=?,message=?,delivery=? WHERE id=? AND status='dispatching'", status, contact.email, message.subject, message.body, delivery, reminderId),

@@ -27,15 +27,15 @@ function TaxTerms() {
 }
 
 function InvoiceRecord({ item, contacts, owner, run, tick }: { item: Row; contacts: Row[]; owner: boolean; run: Run; tick: number }) {
-  const [detail, setDetail] = useState<Row>(), [opened, setOpened] = useState(false), [sendPreview, setSendPreview] = useState<Row>(), [sendInput, setSendInput] = useState<Row>();
+  const [detail, setDetail] = useState<Row>(), [opened, setOpened] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('invoice') === item.id), [sendPreview, setSendPreview] = useState<Row>(), [sendInput, setSendInput] = useState<Row>();
   useEffect(() => { if (opened) api(`/invoices/${item.id}`).then(setDetail).catch(e => run(async () => { throw e; })); }, [opened, tick, item.revision]);
   const last = detail?.deliveries.at(-1);
-  return <article className="record">
+  return <article className="record" id={`invoice-${item.id}`}>
     <div className="split"><strong>{item.number ? `INV-${String(item.number).padStart(6, '0')}` : 'Draft'} · {item.title}</strong><Status value={item.status} /></div>
     <p>Issued amount {money(item.total_cents)} · balance {money(item.balance_cents)} · due {day(item.due_date)}</p>
     {item.auto_revision !== null && item.auto_revision !== undefined && <p>Auto-issued under rule revision {item.auto_revision}.</p>}
     {item.auto_exception && <p role="status"><strong>Automatic issue and send held:</strong> {item.auto_exception}</p>}
-    <details onToggle={event => setOpened(event.currentTarget.open)}><summary>Review invoice, sources and history</summary>
+    <details open={opened} onToggle={event => setOpened(event.currentTarget.open)}><summary>Review invoice, sources and history</summary>
       {detail && <div className="stack">
         {detail.snapshot.erased ? <p>Personal snapshot erased after confirmed retention expiry.</p> : <InvoiceLines snapshot={detail.snapshot} />}
         <p>Prepared by {detail.prepared_by} {when(detail.prepared_at)}{detail.issued_by && ` · issued by ${detail.issued_by} ${when(detail.issued_at)}`}</p>
