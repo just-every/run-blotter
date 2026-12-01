@@ -132,7 +132,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "c77c2d1448149744274d8eb2d5279049ac4b5d77f547dfa07fd67d64a889e580",
+      "sha256": "c6c9ff43936bf69251ca65443e6ca14560207378d45338c990b5345f6e348089",
       "executable": false
     },
     "base-copies.json": {
@@ -2540,7 +2540,7 @@
       "executable": false
     },
     "src/blotter/portal-billing.ts": {
-      "sha256": "5297fecfbdaa5a8467a047a3a686c60cfffcf3c740ae2bb6612c6cc2192c53bc",
+      "sha256": "27fe75b8a39b36d2c9a7ea8578b19a2c95d9c21d02b37b8097a310c8cd09fcd2",
       "executable": false
     },
     "src/blotter/portal-branding.ts": {
@@ -5432,7 +5432,7 @@
       "executable": false
     },
     "src/ui/client-billing.tsx": {
-      "sha256": "a180bdbbc1e58563c265659177b394bc014b3c8d213783f8e77e1f5285bf2246",
+      "sha256": "5a0e54c89611a7462c020d77fd85170ab04e9654eb22d4f82e88d3e3de224d8c",
       "executable": false
     },
     "src/ui/client-details.tsx": {
@@ -5928,7 +5928,7 @@
       "executable": false
     },
     "tests/blotter/installment-plans.test.mjs": {
-      "sha256": "45cdcb8e20958d4adcdf64d179b983ea224df45e025f34258d52c1e23e18e7eb",
+      "sha256": "517072e1b33b215db7ad1912cb3e4008e069635395da75b50b14c4bf34fcd1a7",
       "executable": false
     },
     "tests/blotter/intake.test.mjs": {

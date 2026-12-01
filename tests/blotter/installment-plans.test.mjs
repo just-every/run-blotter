@@ -67,7 +67,7 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     await h.json(accept, {}, otherContact, 404);
     await h.json(accept.replace(s.client.id, foreign.id), {}, customer, 404);
     await h.json(accept, {}, customer, 403, { 'sec-fetch-site': 'cross-site' });
-    assert.deepEqual((await h.json(portalPath, undefined, otherContact)).installmentPlans, []);
+    assert.equal((await h.json(portalPath, undefined, otherContact)).installmentPlans, undefined);
 
     const template = await h.json('/messages/templates', { name: 'Bill reminder for plan test', scope: 'firm',
       subject: 'Ordinary installment-test invoice reminder', body: '{{invoice_amount}} due {{invoice_due_date}}.' }, h.owner);
@@ -100,6 +100,8 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     ]);
     assert.equal(recorded.status(), 200, await recorded.text());
     await expect(billing).toContainText(/650\.00 invoice balance/);
+    await browser.close();
+    browser = undefined;
     await h.json(receipt, { amountCents: 25000, reference: 'receipt-1' }, h.owner, 409);
     await h.json(receipt, { amountCents: 65001, reference: 'overpayment' }, h.owner, 409);
     let statement = await h.json(portalPath, undefined, customer);

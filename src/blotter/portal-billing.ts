@@ -37,7 +37,9 @@ export async function portalBilling(db: D1Database, client: Client, clientId: st
     kind: ['card', 'us_bank_account'].includes(p.kind) ? p.kind : null, state: p.state, amountCents: Number(p.amount_cents), refundedCents: Number(p.refunded_cents), netCents: Number(p.net_cents),
     lastObservedAt: p.observed_at ?? null, historical: Boolean(p.restored) }));
   const sum = (field: keyof typeof invoices[number]) => invoices.reduce((n, i) => n + Number(i[field]), 0);
-  return { installmentPlans: (plans.results as Data[]).map(p => installmentPlanView(p, p.balance_cents, today)), asOf: at, currency: 'USD', invoices, payments, totals: { invoicedCents: sum('totalCents'), creditsAppliedCents: sum('creditsAppliedCents'),
+  const installmentPlans = (plans.results as Data[]).map(p => installmentPlanView(p, p.balance_cents, today));
+  return { asOf: at, currency: 'USD', invoices, payments, ...(installmentPlans.length ? { installmentPlans } : {}),
+    totals: { invoicedCents: sum('totalCents'), creditsAppliedCents: sum('creditsAppliedCents'),
     writtenOffCents: sum('writtenOffCents'), paidCents: sum('paidCents'), openCents: sum('balanceCents') } };
 }
 

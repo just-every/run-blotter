@@ -10,7 +10,7 @@ type InstallmentPlan = {
   totalCents: number; balanceCents: number; canAccept: boolean;
   installments: { ordinal: number; dueDate: string; amountCents: number; remainingCents: number; missed: boolean }[];
 };
-type Billing = { installmentPlans: InstallmentPlan[]; asOf: string; invoices: Invoice[]; payments: Payment[]; totals: Totals; currency: 'USD' };
+type Billing = { installmentPlans?: InstallmentPlan[]; asOf: string; invoices: Invoice[]; payments: Payment[]; totals: Totals; currency: 'USD' };
 const numberText = (number: number | string) => /^\d+$/.test(String(number)) ? `INV-${String(number).padStart(6, '0')}` : String(number);
 const states: Record<string, Key> = {
   creating: 'billing.state.creating', pending: 'billing.state.pending', requires_action: 'billing.state.requiresAction', held: 'billing.state.held',
@@ -58,7 +58,7 @@ function PaymentRecord({ payment }: { payment: Payment }) {
 }
 
 export function ClientBilling({ billing, path, accept }: { billing: Billing; path: string; accept: (planId: string) => Promise<void> }) {
-  const t = useT(), open = billing.invoices.filter(invoice => invoice.balanceCents > 0);
+  const t = useT(), open = billing.invoices.filter(invoice => invoice.balanceCents > 0), plans = billing.installmentPlans ?? [];
   return <section className="panel stack" aria-labelledby="billing" style={{ minWidth: 0, overflowWrap: 'anywhere', fontSize: '1rem' }}>
     <h2 id="billing">{t('billing.title')}</h2>
     <p className="muted">{t('billing.asOf', { when: when(billing.asOf) })}</p>
@@ -73,9 +73,9 @@ export function ClientBilling({ billing, path, accept }: { billing: Billing; pat
       <h3 id="billing-open">{t('billing.openInvoices')}</h3>
       {open.length ? <ul className="list">{open.map(invoice => <InvoiceRecord key={invoice.id} invoice={invoice} path={path} />)}</ul> : <p className="muted">{t('billing.noOpen')}</p>}
     </section>
-    {billing.installmentPlans.length > 0 && <section className="stack" aria-labelledby="billing-plans">
+    {plans.length > 0 && <section className="stack" aria-labelledby="billing-plans">
       <h3 id="billing-plans">{t('billing.plans')}</h3>
-      <ul className="list">{billing.installmentPlans.map(plan => {
+      <ul className="list">{plans.map(plan => {
         const invoice = billing.invoices.find(i => i.id === plan.invoiceId)!;
         const status = plan.status === 'offered' ? (plan.canAccept ? 'billing.planOffered' : 'billing.planUnavailable')
           : plan.status === 'held' ? 'billing.planHeld' : plan.balanceCents === 0 ? 'billing.planPaid' : 'billing.planAccepted';

@@ -660,7 +660,7 @@ Financial staff offer one schedule per open native invoice through
 must increase and the amounts must total the open invoice balance. The current
 invoice recipient must be an authorized portal billing contact.
 
-The billing response includes `installmentPlans`. The recipient confirms the
+The billing response includes `installmentPlans` when visible plans exist. The recipient confirms the
 specific offer at `POST /api/blotter/client/entities/:id/billing/installment-plans/:plan/accept`
 with their current portal session. An accepted plan pauses ordinary invoice
 reminders. Staff record a settled external receipt using `amountCents` and
