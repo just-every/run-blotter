@@ -92,7 +92,10 @@ export, split the rows into files with the same header.
 | Start Date or Period Start, and Due Date | Use YYYY-MM-DD or US M/D/YYYY. Start Date is used as the job period start when Period Start is absent. |
 
 Choose **Preview Karbon work** to see the mapped records, counts, ignored
-columns and the reasons for held rows. A held row can be re-previewed after
+columns, populated fields omitted from each row and the reasons for held rows.
+When both an email and a name are supplied for a staff role, Blotter uses
+the email. When Period Start and Start Date are both supplied, it uses Period
+Start. Keep the export for fields that Blotter leaves out. A held row can be re-previewed after
 fixing the export or setting up the missing record in Blotter. The import
 holds duplicate source IDs, conflicting client/template/period combinations,
 identified recurring work, and statuses that need native review or protected

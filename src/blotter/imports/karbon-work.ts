@@ -44,17 +44,24 @@ function workCsv(raw: unknown) {
   insist(rows.length > 0 && rows.length <= MAX_ROWS, 'Choose a CSV with 1 to 100 work rows');
   const byName = new Map(headers.map(header => [headerKey(header), header]));
   insist(byName.size === headers.length, 'The CSV needs unique column names');
-  const available = (field: Field) => columns[field].map(headerKey).flatMap(key => byName.get(key) ?? []);
-  const selected = Object.fromEntries(fields.map(field => [field, available(field)[0]])) as Record<Field, string | undefined>;
-  for (const field of required) insist(selected[field], `Karbon work CSV needs a ${columns[field][0]} column`);
-  const repeatHeaders = available('repeating');
+  const candidates = Object.fromEntries(fields.map(field => [
+    field, columns[field].map(headerKey).flatMap(key => byName.get(key) ?? []),
+  ])) as Record<Field, string[]>;
+  for (const field of required) insist(candidates[field].length, `Karbon work CSV needs a ${columns[field][0]} column`);
+  const recognized = new Set(Object.values(candidates).flat());
   return {
     csv: raw,
-    ignoredColumns: headers.filter(header => !Object.values(selected).includes(header) && !repeatHeaders.includes(header)),
+    ignoredColumns: headers.filter(header => !recognized.has(header)),
     rows: rows.map(({ line, value }) => {
-      const values = Object.fromEntries(fields.map(field => [field, value[selected[field] ?? '']?.trim() ?? ''])) as Record<Field, string>;
-      values.repeating = repeatHeaders.map(header => value[header].trim()).find(flag => !['', 'no', 'false', 'none', '0'].includes(normalized(flag))) ?? '';
-      return { line, ...values, sourceDigest: sha256(values.sourceId), rowDigest: hash(values) };
+      const used = new Set(candidates.repeating);
+      const values = Object.fromEntries(fields.map(field => {
+        const header = candidates[field].find(name => value[name].trim());
+        if (header) used.add(header);
+        return [field, header ? value[header].trim() : ''];
+      })) as Record<Field, string>;
+      values.repeating = candidates.repeating.map(header => value[header].trim()).find(flag => !['', 'no', 'false', 'none', '0'].includes(normalized(flag))) ?? '';
+      const discardedFields = headers.filter(header => value[header].trim() && !used.has(header));
+      return { line, ...values, discardedFields, sourceDigest: sha256(values.sourceId), rowDigest: hash(values) };
     }),
   };
 }
@@ -198,8 +205,8 @@ function report(plan: Awaited<ReturnType<typeof prepare>>, created = new Map<num
     const importedId = created.get(row.line);
     const outcome = reasons.length ? 'held' : prior ? 'alreadyImported' : importedId ? 'imported' : 'ready';
     counts[outcome]++;
-    const { line, sourceId, title, client, workType, status, subStatus, preparer, reviewer, manager, partner } = row;
-    return { line, sourceId, title, source: { client, workType, status, subStatus, preparer, reviewer, manager, partner },
+    const { line, sourceId, title, client, workType, status, subStatus, preparer, reviewer, manager, partner, periodStart, dueDate, discardedFields } = row;
+    return { line, sourceId, title, source: { client, workType, status, subStatus, preparer, reviewer, manager, partner, periodStart, dueDate }, discardedFields,
       mapping: { ...mapping, stageLabel: STAGE_LABELS[mapping.stage] ?? null }, reasons, outcome, jobId: importedId ?? prior?.jobId ?? null };
   });
   return { fingerprint: plan.fingerprint, ignoredColumns: plan.ignoredColumns, counts, rows };

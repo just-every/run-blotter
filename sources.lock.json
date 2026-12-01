@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "ee3d7de60f5467680725d04af8dd1ef906be97e9d7986dfca99fc6089339b7c1",
+      "sha256": "4f58b5504ad6d631d0d77ae77346135ec3be2bfe043f5696536ef490b7e1d3ff",
       "executable": false
     },
     "deploy-demo.json": {
@@ -200,7 +200,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "8944bd374b908ea11381925fca1c683b85a5b8bfc7a3db998d603e7204acc58c",
+      "sha256": "2da767f39b455fc8340fe54369377fc28760955d57fb7f536773d51f843a548a",
       "executable": false
     },
     "docs/README.md": {
@@ -220,7 +220,7 @@
       "executable": false
     },
     "IMPORTING.md": {
-      "sha256": "4052074ab1794d392879339c06b9ed4930426043d12f9a7b5ea2b33617d29871",
+      "sha256": "03bc4443e78c0c00c8977aa45ff4fcf87f82ba9a1891ac5abdcf9f2f4e39b2b3",
       "executable": false
     },
     "LICENSE": {
@@ -2300,7 +2300,7 @@
       "executable": false
     },
     "src/blotter/imports/karbon-work.ts": {
-      "sha256": "77f5e7f542d424c9c9004a1c346632f0bda75ee567157e0a51af18dc1fd955b4",
+      "sha256": "96653bf35b45430bb61854575d2fd36735c4f5fc4824d6288aa6a697b6291703",
       "executable": false
     },
     "src/blotter/imports/mapped-matching.ts": {
@@ -5564,7 +5564,7 @@
       "executable": false
     },
     "src/ui/karbon-work-import.tsx": {
-      "sha256": "2e8e03a63de3f7f3c9117bb09e350b334777881f8eb11b784f730447cbf9a012",
+      "sha256": "dd456a37dbbc92ab3a876fb88d95ccea78f3036a2abab375cf14c84e1d31b7e6",
       "executable": false
     },
     "src/ui/messages.tsx": {
@@ -5960,7 +5960,7 @@
       "executable": false
     },
     "tests/blotter/karbon-work.test.mjs": {
-      "sha256": "d8f377ecf8410414f699666b2ac6488bbee74cb74b24a62ff8cf0ede639a9fa1",
+      "sha256": "77e2149dc969474e9f2310a37d0851535f2aa141c2d8ed5dbd44cca0deffec45",
       "executable": false
     },
     "tests/blotter/language-ui.mjs": {

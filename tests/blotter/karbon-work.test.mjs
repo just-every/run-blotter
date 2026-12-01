@@ -25,9 +25,9 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
     await h.json(`/automation/${saved.id}/activate`, {}, h.owner);
 
     const csv = [
-      'Work Item Key,Work Title,Client Name,Work Type,Status,Sub-status,Assignee,Reviewer,Partner,Start Date,Due Date,Planned Week',
-      'karbon-test-work-A,"Tax, 2027",Élan CEDAR LLC,1040,Waiting,On client documents,Blair Preparer,reviewer@example.test,owner@example.test,1/1/2027,4/15/2028,',
-      'karbon-test-work-B,Tax 2028,Élan Cedar LLC,1040,Needs specialist,,Blair Preparer,reviewer@example.test,owner@example.test,2028-01-01,2029-04-15,',
+      'Work Item Key,Work Title,Client Name,Work Type,Status,Sub-status,Assignee Email,Assignee,Reviewer,Partner,Period Start,Start Date,Due Date,Planned Week',
+      'karbon-test-work-A,"Tax, 2027",Élan CEDAR LLC,1040,Waiting,On client documents,,Blair Preparer,reviewer@example.test,owner@example.test,,1/1/2027,4/15/2028,2027-01-04',
+      'karbon-test-work-B,Tax 2028,Élan Cedar LLC,1040,Needs specialist,,prep@example.test,Blair Preparer,reviewer@example.test,owner@example.test,2028-01-01,2028-01-02,2029-04-15,',
     ].join('\r\n');
     const input = { csv };
     const preview = () => h.json('/import/karbon-preview', input, h.owner);
@@ -38,6 +38,9 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
     const reviewed = await preview();
     assert.deepEqual(reviewed.counts, { input: 2, ready: 1, imported: 0, alreadyImported: 0, held: 1 });
     assert.deepEqual(reviewed.ignoredColumns, ['Planned Week']);
+    assert.deepEqual(reviewed.rows.map(row => row.discardedFields), [['Planned Week'], ['Assignee', 'Start Date']]);
+    assert.equal(reviewed.rows[0].source.periodStart, '1/1/2027');
+    assert.equal(reviewed.rows[0].source.dueDate, '4/15/2028');
     assert.deepEqual(reviewed.rows[0].mapping, {
       client: 'Élan Cedar LLC', workType: '1040', template: 'Individual return', stage: 'waiting', stageLabel: 'Waiting',
       subStatus: 'On client documents', preparer: 'prep@example.test', reviewer: 'reviewer@example.test', manager: null,
@@ -67,6 +70,7 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
     assert.deepEqual(result.counts, { input: 2, ready: 0, imported: 1, alreadyImported: 0, held: 1 });
     assert.deepEqual(replay.counts, { input: 2, ready: 0, imported: 0, alreadyImported: 1, held: 1 });
     assert.deepEqual(result.rows[1].reasons, reviewed.rows[1].reasons);
+    assert.deepEqual(result.rows.map(row => row.discardedFields), reviewed.rows.map(row => row.discardedFields));
     const jobId = result.rows[0].jobId;
     assert.equal(replay.rows[0].jobId, jobId);
     assert.equal((await preview()).rows[0].jobId, jobId);
@@ -90,6 +94,11 @@ test('MIGRATE-001 / BASE-001: principal previews and reconciles Karbon jobs, pre
 
     const archived = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     restored = await harness();
+    const anotherFirm = await restored.json('/import/karbon-preview', input, restored.owner);
+    assert.deepEqual(anotherFirm.counts, { input: 2, ready: 0, imported: 0, alreadyImported: 0, held: 2 });
+    assert.equal(anotherFirm.rows[0].jobId, null);
+    await restored.json(`/jobs/${jobId}`, undefined, restored.owner, 404);
+    await restored.json('/import/karbon-commit', { ...input, fingerprint: reviewed.fingerprint }, restored.owner, 409);
     await restored.json('/restore', { archive: archived, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.equal((await restored.json(`/jobs/${jobId}`, undefined, restored.owner)).karbonSourceId, 'karbon-test-work-A');
     assert.equal((await restored.json('/import/karbon-commit', { ...input, fingerprint: reviewed.fingerprint }, restored.owner)).rows[0].jobId, jobId);
