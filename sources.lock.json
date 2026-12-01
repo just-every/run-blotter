@@ -5840,7 +5840,7 @@
       "executable": false
     },
     "tests/blotter/demo.test.mjs": {
-      "sha256": "051fff3d4e1ebcb8201b098a17a48d67146d320a2024405edc488cba2c54107d",
+      "sha256": "4a4e40b43af2271c3d167e24dce2fb2220c07eb35181af3699136c8b6ca7a9e9",
       "executable": false
     },
     "tests/blotter/document-packet-fixture.mjs": {
@@ -5904,11 +5904,11 @@
       "executable": false
     },
     "tests/blotter/flows.test.mjs": {
-      "sha256": "08c6849867bb797061b842c6b70069209063659a0a4201280b650a33aeaab94a",
+      "sha256": "7cb7d667688ede4c4eaa32fb9c43293270ea313557088faf8500046b9b14b735",
       "executable": false
     },
     "tests/blotter/harness.mjs": {
-      "sha256": "2960fd8d82f3d3bf09740e07b5fdf6c398f958d594bbd4dd717edaf7c9e3bb13",
+      "sha256": "d024f123d6eec81dcc9cbd9526295d988261bda1121f2e5d3fa382a4fc4689bb",
       "executable": false
     },
     "tests/blotter/import-mapping.test.mjs": {
@@ -6161,6 +6161,10 @@
     },
     "tests/blotter/stripe-edge.mjs": {
       "sha256": "6af89dc6574c87032854ba4856cc104176c72a5aabf39516318aa282c115ff90",
+      "executable": false
+    },
+    "tests/blotter/timers.test.mjs": {
+      "sha256": "d1be581e6ab5b97de08a2f3da7ddd5ff79af94d8d0497c977c8c415f4e3beb97",
       "executable": false
     },
     "tests/blotter/us.test.mjs": {
