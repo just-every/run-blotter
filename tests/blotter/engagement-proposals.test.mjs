@@ -149,12 +149,19 @@ test('ENGAGE-001 signed scope amendment keeps the original letter and releases o
   const key=`engagement-amendment:${amendment.id}`,invoice={title:'Payroll setup',issueDate:'2026-10-15',jobId:f.job.id,sourceKeys:[key],
    contactId:f.client.contacts[0].id,dueDate:'2026-11-15',terms:'Due in 30 days',taxCents:0,taxTreatment:'No sales tax',taxAuthorization:'Principal reviewed'};
   assert.ok(!(await desk()).sources.some(s=>s.source_key===key));
+  const past=new Date();past.setUTCFullYear(past.getUTCFullYear()-8);
+  await h.db.prepare('UPDATE b_signatures SET completed_at=? WHERE id=?').bind(past.toISOString(),original.id).run();
   const [one,two]=amendment.invitations.map(token);
   await sign(h,one,amendment.id,await open(h,one,amendment.id));
   const partial=await h.json(`/engagement-proposals/${amendment.id}`,undefined,f.prep);
   assert.deepEqual(partial.signers.map(s=>s.status),['signed','pending']);
   assert.ok(!(await desk()).entitlements.some(s=>s.source_key===key));
   await h.json('/invoices/preview',invoice,h.owner,409);
+  const retention=await h.json('/retention/ready',undefined,h.owner);
+  const held=retention.held.find(s=>s.id===original.id);
+  assert.ok(held?.heldBy.some(r=>r.id==='open-scope-amendment'));
+  assert.ok(!retention.ready.some(s=>s.id===amendment.id),'An unfinished amendment has no signed retention clock');
+  await h.json('/retention/ready/confirm',{kind:'signature',id:original.id,reason:'Original retention ended'},h.owner,409);
 
   const last=await open(h,two,amendment.id),signPath=`/api/blotter/portal/${two}/signatures/${amendment.id}/sign`;
   const signing=await Promise.all([h.request(signPath,signBody(last)),h.request(signPath,signBody(last))]);
@@ -169,6 +176,37 @@ test('ENGAGE-001 signed scope amendment keeps the original letter and releases o
   const history=await h.json(`/clients/${f.client.id}/history`,undefined,f.prep);
   assert.ok(history.history.some(e=>e.action==='signature.completed'&&e.source===sources[0].authorization));
   assert.ok((await h.json('/notifications',undefined,h.owner)).some(n=>n.kind==='signature'&&n.delivery.startsWith('not enabled')));
+
+  const backup=async instance=>await(await instance.request('/api/blotter/backup',undefined,instance.owner)).text();
+  const stale=await backup(h),acknowledge='erasure history unverified: supply your latest erasure journal';
+  copy=await harness();
+  await copy.json('/restore',{archive:stale,confirm:'RESTORE',acknowledge},copy.owner);
+  const restoredDraft=await copy.json(`/engagement-proposals/${amendment.id}`,undefined,copy.owner);
+  assert.deepEqual(restoredDraft.proposal,completed.proposal);
+  assert.deepEqual(restoredDraft.signers,completed.signers);
+  for(const kind of ['original','signed','certificate'])assert.deepEqual(await file(copy,amendment.id,kind),await file(h,amendment.id,kind));
+  const restoredOpen=await copy.json('/invoices',undefined,copy.owner);
+  assert.deepEqual(restoredOpen.sources.filter(s=>s.source_key===key),sources);
+  assert.deepEqual(restoredOpen.entitlements,completedDesk.entitlements);
+  await copy.json(`/portal/${two}/signatures/${amendment.id}`,undefined,'',404);
+
+  const mapping={source:{kind:'signature',id:original.id},services:[{kind:'tax',quote:'Prepare the corporate return.',templateId:f.template.id,authorization:'8821'}]};
+  const setup=await copy.json(`/clients/${f.client.id}/onboarding/preview`,mapping,copy.owner);
+  const plan=await copy.json(`/clients/${f.client.id}/onboarding/plans`,{...mapping,fingerprint:setup.fingerprint,selectedItemIds:setup.items.map(i=>i.id),reason:'Reviewed original scope'},copy.owner);
+  const revenue=async()=> (await copy.json(`/revenue?clientId=${f.client.id}&planId=${plan.id}`,undefined,copy.owner)).map;
+  assert.ok((await revenue()).lines.some(s=>s.source_key===key));
+  await copy.db.prepare('UPDATE b_signatures SET completed_at=? WHERE id=?').bind(past.toISOString(),amendment.id).run();
+  const expiry=await copy.json('/retention/ready/confirm',{kind:'signature',id:amendment.id,reason:'Amendment retention ended'},copy.owner);
+  assert.ok(expiry.effects.some(e=>e.table==='b_invoice_entitlements'&&e.count===1));
+  const expiredDesk=await copy.json('/invoices',undefined,copy.owner);
+  assert.ok(!expiredDesk.sources.some(s=>s.source_key===key));
+  const expiredFee=expiredDesk.entitlements.find(s=>s.source_key===key);
+  assert.equal(expiredFee.description,'[erased]');assert.equal(expiredFee.authorization,'[erased]');
+  assert.equal(expiredFee.amount_cents,terms.additionalFeeCents);
+  assert.ok(!(await revenue()).lines.some(s=>s.source_key===key));
+  await copy.json('/invoices/preview',invoice,copy.owner,409);
+  const journal=await backup(copy);
+  await copy.close();copy=undefined;
 
   const preview=await h.json('/invoices/preview',invoice,h.owner);
   assert.equal(preview.snapshot.subtotalCents,terms.additionalFeeCents);
@@ -186,9 +224,16 @@ test('ENGAGE-001 signed scope amendment keeps the original letter and releases o
   assert.deepEqual(await file(h,original.id,'signed',f.prep),originalPdf);
   const portalPrior=await h.request(`/api/blotter/portal/${two}/signatures/${original.id}/files/signed`);
   assert.equal(portalPrior.status,200);assert.deepEqual(Buffer.from(await portalPrior.arrayBuffer()),originalPdf);
-  const archive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
+  await h.json('/access/delegations',{email:address(2),permissions:['financial_authority'],reason:'Billing for Harbor Foundry'},h.owner);
+  await h.json('/access/people',{email:address(2),clientIds:[otherClient.id],readOnly:false},h.owner);
+  assert.deepEqual((await h.json('/invoices',undefined,f.outside)).entitlements,[]);
+  await h.json(`/invoices/${invoiceDraft.id}`,undefined,f.outside,404);
+  await h.json(`/engagement-proposals/${amendment.id}`,undefined,f.outside,404);
+  const archive=await backup(h);
   copy=await harness();
-  await copy.json('/restore',{archive,confirm:'RESTORE',acknowledge:'erasure history unverified: supply your latest erasure journal'},copy.owner);
+  const rejected=await copy.json('/restore',{archive:stale,journal,confirm:'RESTORE'},copy.owner,409);
+  assert.match(rejected.error,/predates an erasure/);
+  await copy.json('/restore',{archive,confirm:'RESTORE',acknowledge},copy.owner);
   assert.deepEqual(await file(copy,original.id,'signed'),originalPdf);
   const restored=await copy.json('/invoices',undefined,copy.owner);
   assert.equal(restored.entitlements.filter(s=>s.source_key===key).length,1);

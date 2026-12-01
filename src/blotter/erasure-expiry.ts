@@ -1,5 +1,5 @@
 import { agentCustodyHeld } from './agent-door/custody.ts';
-import {signatureExpiryEffects} from './signatures-retention';
+import { hasOpenScopeAmendment, proposalExpiryGuard, signatureExpiryEffects } from './signatures-retention';
 import { invoiceExpiryEffects } from './invoices-erasure';
 import { invoiceOpenBalances,noInvoiceOpenBalanceSql } from './invoices-sources';
 // ERASURE-002 Ready to erase (ct 22 Oct 2026). Nothing expires or is purged automatically:
@@ -63,6 +63,7 @@ export async function readyToErase(db: D1Database, actor: Actor) {
     const row = { kind: c.kind, id: c.id, class: c.cls, clientIds: c.clientIds, client: (await rows(db, 'SELECT name FROM b_clients WHERE id=?', c.clientIds[0]))[0]?.name ?? null, label: c.label, clock: c.clock, years: c.years, expiry: c.expiry, retainedUntil: until, effective };
     if (effective >= today) continue;
     if(c.kind==='invoice' && (await invoiceOpenBalances(db,c.clientIds[0])).length){skipped.push({...row,heldBy:[{id:'open-balance',reason:'Open invoice balance or unapplied credit/deposit',owner:'Principal'}]});continue;}
+    if(c.familyCompletedAt && await hasOpenScopeAmendment(db,c.id)){skipped.push({...row,heldBy:[{id:'open-scope-amendment',reason:'Complete or void the open scope amendment first',owner:'Principal'}]});continue;}
     if(agentHold){skipped.push({...row,heldBy:[{id:'agent-evidence-custody',reason:'Retained agent decision evidence requires atomic redaction',owner:'Principal'}]});continue;}
     if (holds.length) { skipped.push({ ...row, heldBy: holds.map(h => ({ id: h.id, reason: h.reason, owner: h.owner })) }); continue; }
     const counts = [];
@@ -78,13 +79,17 @@ export async function confirmExpiry(db: D1Database, actor: Actor, body: Data) {
   const reason = text(body.reason, 'Reason', 1000), list = await readyToErase(db, actor);
   const item = list.ready.find(r => r.kind === body.kind && r.id === body.id);
   const held = list.held.find(r => r.kind === body.kind && r.id === body.id);
+  insist(held?.heldBy?.[0]?.id !== 'open-scope-amendment', 'Complete or void the open scope amendment before expiring this letter.', 409);
   insist(!held, `This record is preserved by hold ${String(held?.heldBy?.[0]?.id ?? '').slice(0, 8)} (${held?.heldBy?.[0]?.reason}). Release the hold first.`, 409);
   insist(item, 'This record is not past its retention date, was already erased, or is not retained', 409);
-  const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id)!, at = now(), list2 = effects(record, at, list.today);
+  const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id);
+  insist(record && record.clock === item.clock && record.expiry === item.expiry, 'Retention changed; review the record again', 409);
+  const at = now(), list2 = effects(record, at, list.today);
   const triggers = await rows(db, `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${[...GUARDS, 'b_exports_transition','b_invoice_document_immutable'].map(() => '?').join(',')})`, ...GUARDS, 'b_exports_transition','b_invoice_document_immutable');
   const service = await createPortability({ db, policy }), expiryId = id();
   const [check, release] = guard(db, 'NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind=? AND record_id=?)', item.kind, item.id);
-  const batch: D1PreparedStatement[] = [check,...(record.kind==='invoice'?guard(db,noInvoiceOpenBalanceSql,record.clientIds[0],record.clientIds[0]):[]), ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
+  const batch: D1PreparedStatement[] = [check,...(record.kind==='invoice'?guard(db,noInvoiceOpenBalanceSql,record.clientIds[0],record.clientIds[0]):[]),
+    ...(record.familyCompletedAt?proposalExpiryGuard(db,record.id,record.familyCompletedAt):[]), ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
     stmt(db, 'INSERT INTO b_expiry_erasures(id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts,journal_epoch) VALUES(?,?,?,?,?,?,?,?,0)', expiryId, item.kind, item.id, item.clientIds[0] ?? null, reason, actor.email, at, JSON.stringify(item.effects))];
   for (const e of list2) batch.push(stmt(db, e.action === 'delete' ? `DELETE FROM ${e.table} WHERE ${e.where}` : `UPDATE ${e.table} SET ${e.set} WHERE ${e.where}`));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(), audit(db, actor, 'retention.expired', item.id, `${item.kind}; ${item.class}; ${reason}`), release);

@@ -68,8 +68,10 @@ export function signedAmendmentEntitlement(db: D1Database, requestId: string) {
     WHERE p.id=? AND s.status='completed' AND json_extract(p.terms,'$.amends.id') IS NOT NULL`, requestId);
 }
 
-const currentEntitlementSql = `(e.source_key NOT LIKE 'engagement-amendment:%' OR EXISTS(
-  SELECT 1 FROM b_signatures s WHERE s.id=e.id AND s.job_id=e.job_id AND s.status='completed' AND s.erased_at IS NULL))`;
+export const currentEntitlementSql = `(e.source_key NOT LIKE 'engagement-amendment:%' OR EXISTS(
+  SELECT 1 FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id
+  WHERE s.id=e.id AND s.job_id=e.job_id AND j.client_id=e.client_id
+  AND s.status='completed' AND s.erased_at IS NULL AND s.signed_base64 IS NOT NULL))`;
 
 /** The same reservation key is used for exports and invoices, even for a fixed fee authorized before sign-off. */
 export async function availableInvoiceSources(db: D1Database, jobId?: string) {
@@ -92,6 +94,15 @@ export function invoiceSourceGuards(db: D1Database, lines: Data[]) {
       : "EXISTS(SELECT 1 FROM b_expenses WHERE id=? AND status='approved' AND billable=1 AND charge_cents=?)";
     return guard(db, sql, ...(l.entitlement_id ? [l.entitlement_id, l.source_key, l.amount_cents] : [l.source_id, l.amount_cents]));
   });
+}
+
+/** Revenue review uses the same valid, unreserved entitlements as invoice preparation. */
+export async function revenueWork(db: D1Database, jobIds: Set<string>) {
+  const fees = await rows(db, `SELECT e.source_key,e.kind,e.id source_id,e.job_id,e.description,e.amount_cents,e.currency FROM b_invoice_entitlements e
+    WHERE ${currentEntitlementSql} AND NOT EXISTS(SELECT 1 FROM b_invoice_sources s WHERE s.source_key=e.source_key)
+    AND NOT EXISTS(SELECT 1 FROM b_export_sources s WHERE s.source_key=e.source_key) ORDER BY e.id`);
+  const claimed = new Set(fees.map(line => line.source_key));
+  return [...fees, ...(await unbilled(db)).filter(line => !claimed.has(line.source_key))].filter(line => jobIds.has(line.job_id));
 }
 
 /** Client erasure and expiry must refuse any non-void invoice that still has an open balance. */
