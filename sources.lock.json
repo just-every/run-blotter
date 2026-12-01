@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "e9435c9da3f97f14634c9e7fbf9742f7727a6bf522be207bca24e02c32a39d8d",
       "executable": false
     },
     "deploy-demo.json": {
@@ -2096,7 +2096,7 @@
       "executable": false
     },
     "src/blotter/deadline-catalog.ts": {
-      "sha256": "6afe90cb468c1feed51e793961ade821fc74683bd7920d84f32e69261b5e2edf",
+      "sha256": "b18b7fec7be8f3621c128ffa68efccb90e44d070d4302fd2d6355158893adb06",
       "executable": false
     },
     "src/blotter/deadlines.ts": {
