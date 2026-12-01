@@ -14,6 +14,7 @@ import { staffPortal } from './portal-items';
 import { historyRow, historyWhen, PARTNER_SIGN_OFF, stageOf, statusHistory, subOf } from './statuses';
 import { clientContacts } from './client-contacts';
 import { deadlineFor, jobDeadline } from './deadlines';
+import { efileReviewStatements } from './efile-authorizations';
 import { atomic, audit, date, guard, human, id, insist, integer, job, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -225,9 +226,18 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
     await advance(env, await dependents(db, j), actor.email);
     return jobDetail(db, actor, j.id);
   }
-  insist(body.decision === 'signoff', 'Choose sign off or return');
+  insist(body.decision === 'signoff' || body.decision === 'efile_ready', 'Choose sign off, filing review or return');
   insist(!await stmt(db, "SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved'", j.id).first(),
-    'Resolve approved readiness questions with reviewer judgment before signing off', 409);
+    'Resolve approved readiness questions with reviewer judgment before approving the job', 409);
+  if (body.decision === 'efile_ready') {
+    const evidence = await efileReviewStatements(db, actor, j, body.signedId, note);
+    const [resolved, resolvedDone] = guard(db, "NOT EXISTS(SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved')", j.id);
+    await atomic(db, actor, [check, resolved, ...evidence,
+      stmt(db, "UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=NULL,revision=? WHERE id=?", id(), j.id),
+      release, resolvedDone, historyRow(db, j.id, from, { stage: 'in_progress', sub: null }, actor.email)]);
+    await advance(env, await dependents(db, j), actor.email);
+    return jobDetail(db, actor, j.id);
+  }
   // Extension work stays open until the agency's acknowledgment is recorded (DUE-001); a checklist never implies filing.
   insist(!await stmt(db, 'SELECT 1 FROM b_job_deadlines WHERE job_id=? AND extension_recorded_at IS NOT NULL AND filing_recorded_at IS NULL', j.id).first(),
     'Extension work stays open until the filing acknowledgment is recorded', 409);

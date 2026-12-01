@@ -44,7 +44,7 @@ async function keptTo(db: D1Database, clientId: string, scope: string, targetId:
   const all: Clocked[] = await clocks(db);
   let mine: Clocked[] = [];
   if (scope === 'client') mine = all.filter(c => c.clientIds.includes(clientId));
-  else if (scope === 'job') mine = all.filter(c => c.kind === 'job' && c.id === targetId);
+  else if (scope === 'job') mine = all.filter(c => (c.kind === 'job' && c.id === targetId) || (c.kind === 'efile_auth' && c.jobId === targetId));
   else if (scope === 'file') { const jobId = await stmt(db, 'SELECT job_id FROM b_files WHERE id=?', targetId).first<string>('job_id'); mine = all.filter(c => c.kind === 'job' && c.id === jobId); }
   else mine = all.filter(c => c.kind === scope && c.id === targetId);
   const existing = await rows(db, `SELECT until FROM b_retention_marks WHERE kind='retain' AND released_at IS NULL AND client_id=? AND scope=? AND ${scope === 'client' ? '1' : 'target_id=?'}`, ...(scope === 'client' ? [clientId, scope] : [clientId, scope, targetId]));

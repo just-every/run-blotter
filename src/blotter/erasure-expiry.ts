@@ -12,19 +12,30 @@ import policy from './archive-policy.mjs';
 import { firmToday, marksCovering } from './client-retention';
 import { GUARDS } from './client-erasure';
 import { lit } from './erasure-scope';
-import { clocks, type Clocked } from './retention-clock';
+import { clocks, DEFAULT_YEARS, type Clocked } from './retention-clock';
 import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
 type Effect = { table: string; label: string; where: string; set?: string; action: 'redact' | 'delete' };
 const MARK = '[erased]';
+const clearEfileOriginal = `original_base64=NULL,roster='[]',file_name='${MARK}',intent_sha256=NULL`;
 
 /** What confirming one record removes: bytes and personal fields only; ids, kinds, totals, revisions, attribution and hashes stay. */
 function effects(record: Clocked, at: string, today: string): Effect[] {
   if(record.kind==='signature')return signatureExpiryEffects(record.id,at);
   if(record.kind==='invoice')return invoiceExpiryEffects(record.id,at);
   const r = lit(record.id);
+  if (record.kind === 'efile_auth') return [
+    { table: 'b_efile_authorizations', label: 'Form 8879 original and spouse roster on the last retained copy', action: 'redact',
+      where: `erased_at IS NULL AND id=(SELECT authorization_id FROM b_efile_signed_pdfs WHERE id=${r})
+        AND NOT EXISTS(SELECT 1 FROM b_efile_pdf_retention WHERE authorization_id=b_efile_authorizations.id AND id<>${r})`,
+      set: `${clearEfileOriginal},erased_at=${lit(at)}` },
+    { table: 'b_efile_signed_pdfs', label: 'Returned Form 8879 PDF and spouse verification entries (digest and review attribution stay)', action: 'redact',
+      where: `id=${r} AND erased_at IS NULL`, set: `signed_base64=NULL,file_name='${MARK}',verifications='[]',erased_at=${lit(at)}` },
+  ];
   if (record.kind === 'job') return [
-    { table: 'b_efile_authorizations', label: 'Unsigned 8879 originals and spouse roster (no signature evidence or signed-record clock)', where: `job_id=${r} AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM b_retention_marks m WHERE m.released_at IS NULL AND (m.kind='hold' OR m.until>=${lit(today)}) AND (m.client_id IS NULL OR m.client_id=b_efile_authorizations.client_id) AND (m.scope='client' OR (m.scope='class' AND m.class='efile_auth') OR (m.scope='file' AND m.target_id=b_efile_authorizations.file_id)))`, set: `original_base64=NULL,roster='[]',file_name='${MARK}',intent_sha256=NULL,erased_at=${lit(at)}`, action: 'redact' },
+    { table: 'b_efile_authorizations', label: 'Unsigned 8879 originals and spouse roster', where: `job_id=${r} AND erased_at IS NULL
+      AND id NOT IN (SELECT authorization_id FROM b_efile_pdf_retention)
+      AND NOT EXISTS(SELECT 1 FROM b_retention_marks m WHERE m.released_at IS NULL AND (m.kind='hold' OR m.until>=${lit(today)}) AND (m.client_id IS NULL OR m.client_id=b_efile_authorizations.client_id) AND (m.scope='client' OR (m.scope='class' AND m.class='efile_auth') OR (m.scope='file' AND m.target_id=b_efile_authorizations.file_id)))`, set: `${clearEfileOriginal},erased_at=${lit(at)}`, action: 'redact' },
     { table: 'b_filing_status', label: 'Practitioner no-status declaration and replay intent (source references and attribution stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `no_status_declaration=NULL,intent_sha256=NULL,erased_at=${lit(at)}`, action: 'redact' },
     { table: 'b_files', label: 'Accepted document bytes (name, size and SHA-256 stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `content_base64=NULL,erased_at=${lit(at)},erased_by='retention expiry',erase_reason='retention period ended'`, action: 'redact' },
     { table: 'b_file_text', label: 'Extracted text', where: `file_id IN (SELECT id FROM b_files WHERE job_id=${r})`, action: 'delete' },
@@ -55,7 +66,11 @@ export async function readyToErase(db: D1Database, actor: Actor) {
   const today = await firmToday(db), done = await confirmed(db), ready: Data[] = [], skipped: Data[] = [];
   for (const c of await clocks(db)) {
     if (done.has(`${c.kind}:${c.id}`)) continue;
-    const target = { clientIds: c.clientIds,...(c.jobId?{jobId:c.jobId}:{}),...(c.kind==='signature'?{signatureId:c.id,jobId:(await stmt(db,'SELECT job_id FROM b_signatures WHERE id=?',c.id).first<Data>())?.job_id}:{}), ...(c.kind === 'job' ? { jobId: c.id } : c.kind === 'engagement' ? { engagementId: c.id } : { exportId: c.id }), cls: c.cls };
+    const jobId = c.kind === 'job' ? c.id : c.kind === 'signature'
+      ? (await stmt(db, 'SELECT job_id FROM b_signatures WHERE id=?', c.id).first<Data>())?.job_id : c.jobId;
+    const target = { clientIds: c.clientIds, jobId, fileId: c.fileId, cls: c.cls,
+      ...(c.kind === 'signature' ? { signatureId: c.id } : {}),
+      ...(c.kind === 'engagement' ? { engagementId: c.id } : c.kind === 'job' || c.kind === 'efile_auth' ? {} : { exportId: c.id }) };
     const marks = await marksCovering(db, target), files = c.kind === 'job' ? await rows(db, 'SELECT id FROM b_files WHERE job_id=?', c.id) : [];
     const fileHolds = (await marksCovering(db, { ...target, fileId: undefined }, ['hold'])).length ? [] : (await rows(db, "SELECT id,target_id,reason,owner FROM b_retention_marks WHERE scope='file' AND kind='hold' AND released_at IS NULL")).filter(m => files.some(f => f.id === m.target_id));
     const until = marks.filter(m => m.kind === 'retain').map(m => String(m.until)).sort().at(-1) ?? null, effective = [c.expiry, until].filter(Boolean).sort().at(-1)!;
@@ -80,12 +95,21 @@ export async function confirmExpiry(db: D1Database, actor: Actor, body: Data) {
   const held = list.held.find(r => r.kind === body.kind && r.id === body.id);
   insist(!held, `This record is preserved by hold ${String(held?.heldBy?.[0]?.id ?? '').slice(0, 8)} (${held?.heldBy?.[0]?.reason}). Release the hold first.`, 409);
   insist(item, 'This record is not past its retention date, was already erased, or is not retained', 409);
-  const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id)!, at = now(), list2 = effects(record, at, list.today);
+  const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id);
+  insist(record && record.expiry === item.expiry && record.clock === item.clock, 'The retention clock changed. Refresh and try again.', 409);
+  const at = now(), list2 = effects(record, at, list.today);
   const triggers = await rows(db, `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${[...GUARDS, 'b_exports_transition','b_invoice_document_immutable'].map(() => '?').join(',')})`, ...GUARDS, 'b_exports_transition','b_invoice_document_immutable');
   const service = await createPortability({ db, policy }), expiryId = id();
   const [check, release] = guard(db, 'NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind=? AND record_id=?)', item.kind, item.id);
+  const efileGuard = record.kind === 'efile_auth' ? guard(db, `EXISTS(SELECT 1 FROM b_efile_pdf_retention p WHERE p.id=? AND p.clock=?
+    AND coalesce((SELECT years FROM b_retention_periods WHERE class='efile_auth'),?)=?
+    AND NOT EXISTS(SELECT 1 FROM b_retention_marks m WHERE m.released_at IS NULL AND (m.kind='hold' OR m.until>=?)
+      AND (m.client_id IS NULL OR m.client_id=p.client_id)
+      AND (m.scope='client' OR (m.scope='class' AND m.class='efile_auth') OR (m.scope='job' AND m.target_id=p.job_id) OR (m.scope='file' AND m.target_id=p.file_id))))`,
+    record.id, record.clock, DEFAULT_YEARS, record.years, list.today) : [];
   const batch: D1PreparedStatement[] = [check,...(record.kind==='invoice'?guard(db,noInvoiceOpenBalanceSql,record.clientIds[0],record.clientIds[0]):[]), ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
     stmt(db, 'INSERT INTO b_expiry_erasures(id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts,journal_epoch) VALUES(?,?,?,?,?,?,?,?,0)', expiryId, item.kind, item.id, item.clientIds[0] ?? null, reason, actor.email, at, JSON.stringify(item.effects))];
+  batch.push(...efileGuard);
   for (const e of list2) batch.push(stmt(db, e.action === 'delete' ? `DELETE FROM ${e.table} WHERE ${e.where}` : `UPDATE ${e.table} SET ${e.set} WHERE ${e.where}`));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(), audit(db, actor, 'retention.expired', item.id, `${item.kind}; ${item.class}; ${reason}`), release);
   await atomic(db, actor, batch);

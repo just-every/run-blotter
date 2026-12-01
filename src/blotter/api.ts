@@ -1,5 +1,5 @@
 import { mailConsent, saveMailConsent } from './mail-consent';
-import { efileAuthorization, recordEfileAuthorization, downloadEfileOriginal } from './efile-authorizations';
+import { attachEfileSigned, downloadEfileOriginal, downloadEfileSigned, efileAuthorization, recordEfileAuthorization, verifyEfileSpouse } from './efile-authorizations';
 import { resolutionCase, createResolutionCase } from './resolution-cases';
 import { clientProposals, proposalDetail, createProposal } from './engagement-proposals';
 import { exportAccessLog } from './security-logs';
@@ -436,6 +436,9 @@ api.get(`${P}/jobs/:id/filing-status`, as((a, c) => filingStatus(db(c), a, param
 api.get(`${P}/jobs/:id/efile-authorization`, as((a, c) => efileAuthorization(db(c), a, param(c))));
 api.post(`${P}/jobs/:id/efile-authorization`, as(async (a, c) => recordEfileAuthorization(db(c), a, param(c), await body(c))));
 api.get(`${P}/jobs/:id/efile-authorization/original`, as((a, c) => downloadEfileOriginal(db(c), a, param(c))));
+api.post(`${P}/jobs/:id/efile-authorization/signed`, as(async (a, c) => attachEfileSigned(db(c), a, param(c), await body(c))));
+api.get(`${P}/jobs/:id/efile-authorization/signed/:signedId`, as((a, c) => downloadEfileSigned(db(c), a, param(c), param(c, 'signedId'))));
+api.post(`${P}/jobs/:id/efile-authorization/verify`, as(async (a, c) => verifyEfileSpouse(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/filing-status`, as(async (a, c) => recordFallback(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/deadline/filing`, as(async (a, c) => recordFiling(db(c), a, param(c), await body(c))));
 api.get(`${P}/clients/:id/authorizations`, as((a, c) => clientAuthorizations(db(c), a, param(c))));

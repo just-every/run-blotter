@@ -1,12 +1,16 @@
-// Unsigned intake is a practitioner record, never provider or signing evidence.
+// Practitioner-recorded Form 8879 intake and handwritten signature evidence.
 import { documentBytes } from './document-packets';
+import { decodeFile } from './documents';
 import { openPdf, base64, unbase64 } from './signatures-pdf';
 import { documentAuthority, requireDocument } from './permissions';
-import { atomic, audit, digest, Fault, guard, id, insist, integer, job, now, rows, stmt, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
+import { atomic, audit, digest, Fault, guard, id, insist, integer, job, need, now, rows, stmt, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
-export const EFILE_BLOCKED = 'Required e-file signatures and KBA evidence are unavailable. Unsigned intake, checklist completion and general signatures cannot release ready to file.';
+export const EFILE_BLOCKED = 'Required e-file signatures and independent review must be recorded on the current Form 8879 before moving to Ready to file.';
+export const canEnterEfileReady = (db: D1Database, jobId: string) =>
+  stmt(db, 'SELECT 1 FROM b_efile_ready WHERE job_id=?', jobId).first();
 
 async function context(db: D1Database, actor: Actor, jobId: string) {
+  need(actor, 'owner', 'reviewer', 'preparer');
   insist(actor.channel === 'person' && !actor.automation && actor.sessionId, 'A native staff session is required', 403);
   const j = await job(db, actor, jobId);
   insist(await stmt(db, 'SELECT 1 FROM b_clients WHERE id=? AND erased_at IS NULL AND merged_into IS NULL', j.client_id).first(), 'Client unavailable', 404);
@@ -15,6 +19,8 @@ async function context(db: D1Database, actor: Actor, jobId: string) {
   return { j, taxYear: d ? Number(d.period_end.slice(0, 4)) : null };
 }
 const savedFor = (db: D1Database, jobId: string) => stmt(db, 'SELECT * FROM b_efile_authorizations WHERE job_id=?', jobId).first<Data>();
+const latestPdf = (db: D1Database, authorizationId: string) => stmt(db, `SELECT id,version,file_name,sha256,attached_at,attached_by,verifications,reviewed_by,reviewed_at,erased_at
+  FROM b_efile_signed_pdfs WHERE authorization_id=? ORDER BY version DESC LIMIT 1`, authorizationId).first<Data>();
 // Same current-session and completed-factor boundary as native time writes.
 function sessionGuard(db: D1Database, actor: Actor) {
   return guard(db, `EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id=s.operator_id
@@ -46,22 +52,37 @@ async function sourceFile(db: D1Database, actor: Actor, jobId: string, fileId: s
 export async function efileAuthorization(db: D1Database, actor: Actor, jobId: string) {
   const { j, taxYear } = await context(db, actor, jobId), saved = await savedFor(db, jobId);
   if (saved) await requireDocument(db, actor, saved.file_id);
+  const signed = saved && !saved.erased_at ? await latestPdf(db, saved.id) : null;
+  const verifications: Data[] = signed && !signed.erased_at ? JSON.parse(signed.verifications) : [];
   const signers: Data[] = saved && !saved.erased_at ? JSON.parse(saved.roster) : [];
   for (const signer of signers) {
     signer.currentAuthority = !!await stmt(db, 'SELECT 1 FROM b_client_contacts WHERE id=? AND client_id=? AND revision=? AND active=1 AND authorized=1 AND signer=1', signer.contactId, j.client_id, signer.revision).first();
-    signer.signature = 'unavailable'; signer.kba = 'unavailable';
+    signer.verification = verifications.find(v => v.contactId === signer.contactId) ?? null;
+    signer.signature = signer.verification ? 'verified_handwritten' : signed && !signed.erased_at ? 'awaiting_verification' : 'unavailable';
+    signer.kba = 'unavailable';
   }
+  const readyToFile = !!await canEnterEfileReady(db, jobId);
+  const allVerified = signed && !signed.erased_at && !!await stmt(db, 'SELECT 1 FROM b_efile_current_signatures WHERE job_id=? AND id=?', jobId, signed.id).first();
+  const canReview = j.status === 'review' && !j.reviewed_at && !!allVerified && !actor.readOnly
+    && (actor.role === 'owner' || actor.email === j.reviewer_email) && ![j.preparer_email, j.submitted_by].includes(actor.email);
   return { eligible: taxYear !== null, jobId, clientId: j.client_id, taxYear, form: '8879', filingStatus: 'married_filing_jointly',
-    source: 'practitioner-recorded; tax-software provenance and identity not verified', readyToFile: false, reasons: [EFILE_BLOCKED,
-      ...(saved?.restored ? ['Restored historical intake is inactive; it cannot authorize signing or readiness.'] : []),
-      ...(signers.some(s => !s.currentAuthority) ? ['A reviewed contact changed or lost signer authority.'] : [])],
+    source: 'practitioner-recorded; tax-software provenance and identity not verified', readyToFile, canReview,
+    canCollect: !!saved && !saved.erased_at && !saved.restored && j.status === 'open' && !actor.readOnly && actor.email === j.reviewer_email
+      && signers.every(s => s.currentAuthority),
+    reasons: readyToFile ? [] : [
+      ...(allVerified ? ['Both handwritten signatures verified. Independent review is required before moving to Ready to file.'] : [EFILE_BLOCKED]),
+      ...(saved?.restored ? ['Restored historical evidence is inactive.'] : []),
+      ...(signers.some(s => !s.currentAuthority) ? ['A reviewed contact changed or lost signer authority.'] : []),
+    ],
     record: saved && !saved.erased_at ? { id: saved.id, fileId: saved.file_id, fileName: saved.file_name, sha256: saved.file_sha256,
-      recordedBy: saved.recorded_by, recordedAt: saved.recorded_at, restored: !!saved.restored, signers } : null,
+      recordedBy: saved.recorded_by, recordedAt: saved.recorded_at, restored: !!saved.restored, signers,
+      signed: signed && !signed.erased_at ? { id: signed.id, version: signed.version, fileName: signed.file_name, sha256: signed.sha256,
+        attachedBy: signed.attached_by, attachedAt: signed.attached_at, reviewedBy: signed.reviewed_by, reviewedAt: signed.reviewed_at } : null } : null,
     contacts: !saved && taxYear !== null ? await rows(db, 'SELECT id,name,revision FROM b_client_contacts WHERE client_id=? AND active=1 AND authorized=1 AND signer=1 ORDER BY name,id', j.client_id) : [] };
 }
 export async function recordEfileAuthorization(db: D1Database, actor: Actor, jobId: string, body: Data) {
   insist(!actor.readOnly, 'Writable staff access required', 403);
-  insist(Object.keys(body).every(k => ['jobId','clientId','taxYear','form','filingStatus','fileId','spouseContactIds','spouseContactRevisions','reviewedFinalUnsigned','reviewedRequiredSigners'].includes(k)), 'Only unsigned intake fields are supported; no signature completion override exists');
+  insist(Object.keys(body).every(k => ['jobId','clientId','taxYear','form','filingStatus','fileId','spouseContactIds','spouseContactRevisions','reviewedFinalUnsigned','reviewedRequiredSigners'].includes(k)), 'Only unsigned intake fields are supported');
   const { j, taxYear } = await context(db, actor, jobId);
   insist(j.status === 'open' && taxYear !== null, 'Choose an open US 1040 client-year engagement', 409);
   insist(body.jobId === jobId && body.clientId === j.client_id && integer(body.taxYear, 'Tax year', 1900, 9999) === taxYear
@@ -107,5 +128,99 @@ export async function downloadEfileOriginal(db: D1Database, actor: Actor, jobId:
   const [live, done] = liveGuard(db, actor, j, file, roster, taxYear), [session, sessionDone] = sessionGuard(db, actor);
   const [original, originalDone] = guard(db, 'EXISTS(SELECT 1 FROM b_efile_authorizations WHERE id=? AND erased_at IS NULL AND restored=0 AND file_sha256=? AND original_base64 IS NOT NULL)', saved.id, saved.file_sha256);
   await atomic(db, actor, [session, live, original, audit(db, actor, 'efile.original_downloaded', jobId, `Practitioner-recorded unsigned original ${saved.file_sha256}`), originalDone, done, sessionDone]);
-  return new Response(unbase64(saved.original_base64), { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${String(saved.file_name).replace(/[^A-Za-z0-9._ -]/g, '_')}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  return pdfDownload(saved.original_base64, saved.file_name);
+}
+
+function pdfDownload(encoded: string, name: string) {
+  return new Response(unbase64(encoded), { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${name.replace(/[^A-Za-z0-9._ -]/g, '_')}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+}
+
+async function collection(db: D1Database, actor: Actor, jobId: string) {
+  const { j, taxYear } = await context(db, actor, jobId);
+  need(actor, 'owner', 'reviewer');
+  insist(!actor.readOnly && actor.email === j.reviewer_email, 'Only the assigned reviewer can record handwritten signature evidence', 403);
+  insist(j.status === 'open', 'Return the job to open work before changing signature evidence', 409);
+  const saved = await savedFor(db, jobId);
+  insist(saved && !saved.restored && !saved.erased_at && saved.original_base64 && taxYear !== null && taxYear === saved.tax_year && j.client_id === saved.client_id,
+    'Record live unsigned intake for this client and tax year first', 409);
+  const file = await sourceFile(db, actor, jobId, saved.file_id), roster: Data[] = JSON.parse(saved.roster);
+  const [live, liveDone] = liveGuard(db, actor, j, file, roster, taxYear), [session, sessionDone] = sessionGuard(db, actor);
+  const latest = await latestPdf(db, saved.id);
+  const [current, currentDone] = guard(db, `EXISTS(SELECT 1 FROM b_efile_authorizations WHERE id=? AND restored=0 AND erased_at IS NULL AND original_base64 IS NOT NULL)
+    AND (SELECT max(version) FROM b_efile_signed_pdfs WHERE authorization_id=?) IS ?`, saved.id, saved.id, latest?.version ?? null);
+  return { j, saved, roster, latest, before: [session, live, current], after: [currentDone, liveDone, sessionDone] };
+}
+
+export async function attachEfileSigned(db: D1Database, actor: Actor, jobId: string, body: Data) {
+  const { j, saved, latest, before, after } = await collection(db, actor, jobId);
+  insist(body.matchesOriginal === true, 'Confirm this returned Form 8879 matches the original for this client and tax year');
+  const file = decodeFile(body.file ?? {});
+  insist(file.mime === 'application/pdf', 'Choose a PDF');
+  await openPdf(file.bytes);
+  const sha256 = await digest(file.bytes);
+  insist(sha256 !== saved.file_sha256, 'Choose the returned signed PDF', 409);
+  if (latest && !latest.erased_at && latest.sha256 === sha256) {
+    await atomic(db, actor, [...before, ...after]);
+    return efileAuthorization(db, actor, jobId);
+  }
+  insist((body.previousId ?? null) === (latest?.id ?? null), 'The attached PDF changed. Refresh before replacing it.', 409);
+  insist(!await stmt(db, 'SELECT 1 FROM b_sub_statuses WHERE id=? AND efile_ready=1', j.sub_status_id).first(),
+    'Move the job out of Ready to file before replacing its signed PDF', 409);
+  await atomic(db, actor, [...before,
+    stmt(db, `INSERT INTO b_efile_signed_pdfs(id,authorization_id,version,file_name,sha256,signed_base64,attached_by,attached_at)
+      VALUES(?,?,?,?,?,?,?,?)`, id(), saved.id, (latest?.version ?? 0) + 1, file.name, sha256, file.encoded, actor.email, now()),
+    audit(db, actor, 'efile.signed_attached', jobId, `Handwritten Form 8879 PDF ${sha256}; reviewed against original ${saved.file_sha256}`), ...after]);
+  return efileAuthorization(db, actor, jobId);
+}
+
+export async function verifyEfileSpouse(db: D1Database, actor: Actor, jobId: string, body: Data) {
+  const { latest, roster, before, after } = await collection(db, actor, jobId);
+  insist(latest && !latest.erased_at && body.signedId === latest.id, 'Review the current returned PDF before verifying a spouse', 409);
+  insist(body.confirmed === true, 'Confirm that this spouse’s handwritten signature is present on this PDF');
+  const signer = roster.find(s => s.contactId === body.contactId);
+  insist(signer, 'Choose a required spouse on this authorization', 409);
+  const verifications: Data[] = JSON.parse(latest.verifications);
+  const [same, sameDone] = guard(db, 'EXISTS(SELECT 1 FROM b_efile_signed_pdfs WHERE id=? AND erased_at IS NULL AND verifications=?)', latest.id, latest.verifications);
+  const exists = verifications.some(v => v.contactId === signer.contactId);
+  if (!exists) verifications.push({ contactId: signer.contactId, by: actor.email, at: now() });
+  await atomic(db, actor, [...before, same, ...(exists ? [] : [
+    stmt(db, 'UPDATE b_efile_signed_pdfs SET verifications=? WHERE id=?', JSON.stringify(verifications), latest.id),
+    audit(db, actor, 'efile.spouse_verified', jobId, `Required spouse ${roster.indexOf(signer) + 1} on handwritten Form 8879 ${latest.sha256}`),
+    ...(verifications.length === roster.length ? [audit(db, actor, 'efile.signatures_verified', jobId, `Both required spouses verified on ${latest.sha256}`)] : []),
+  ]), sameDone, ...after]);
+  return efileAuthorization(db, actor, jobId);
+}
+
+export async function downloadEfileSigned(db: D1Database, actor: Actor, jobId: string, signedId: string) {
+  const { j } = await context(db, actor, jobId);
+  const saved = await savedFor(db, jobId);
+  insist(saved && !saved.erased_at && saved.client_id === j.client_id, 'Signed PDF unavailable', 404);
+  insist(!saved.restored, 'Restored evidence is inactive', 409);
+  await requireDocument(db, actor, saved.file_id);
+  const pdf = await stmt(db, 'SELECT file_name,sha256,signed_base64 FROM b_efile_signed_pdfs WHERE id=? AND authorization_id=? AND erased_at IS NULL', signedId, saved.id).first<Data>();
+  insist(pdf, 'Signed PDF unavailable', 404);
+  const [session, sessionDone] = sessionGuard(db, actor);
+  const [live, done] = guard(db, `EXISTS(SELECT 1 FROM b_efile_signed_pdfs p JOIN b_efile_authorizations a ON a.id=p.authorization_id
+    JOIN b_jobs ON b_jobs.id=a.job_id JOIN b_clients c ON c.id=a.client_id AND c.id=b_jobs.client_id
+    WHERE p.id=? AND p.erased_at IS NULL AND a.restored=0 AND a.erased_at IS NULL AND c.erased_at IS NULL AND c.merged_into IS NULL
+    AND ${visibleJobSql} AND ${documentAuthority(actor, 'a.file_id')})`, signedId, ...visibleJobParams(actor));
+  await atomic(db, actor, [session, live, audit(db, actor, 'efile.signed_downloaded', jobId, `Handwritten Form 8879 PDF ${pdf.sha256}`), done, sessionDone]);
+  return pdfDownload(pdf.signed_base64, pdf.file_name);
+}
+
+export async function efileReviewStatements(db: D1Database, actor: Actor, j: Data, signedId: unknown, note: string) {
+  insist(actor.channel === 'person' && !actor.automation && actor.sessionId && !actor.readOnly, 'A writable staff session is required', 403);
+  insist(!j.reviewed_at, 'Record filing review before partner sign-off', 409);
+  insist(actor.email !== j.preparer_email && actor.email !== j.submitted_by, 'A different person must review this job', 403);
+  insist(typeof signedId === 'string' && signedId.length > 0, 'Choose the returned PDF for review');
+  const saved = await savedFor(db, j.id);
+  insist(saved && await stmt(db, 'SELECT 1 FROM b_efile_current_signatures WHERE job_id=? AND id=?', j.id, signedId).first(),
+    'Verify both required handwritten signatures on the current PDF before recording filing review', 409);
+  await requireDocument(db, actor, saved.file_id);
+  const [session, sessionDone] = sessionGuard(db, actor);
+  const [current, done] = guard(db, `EXISTS(SELECT 1 FROM b_efile_current_signatures WHERE job_id=? AND id=?)
+    AND ${documentAuthority(actor, '?')}`, j.id, signedId, saved.file_id, saved.file_id);
+  return [session, current,
+    stmt(db, 'UPDATE b_efile_signed_pdfs SET reviewed_submission=?,reviewed_by=?,reviewed_at=? WHERE id=?', j.submitted_at, actor.email, now(), signedId),
+    audit(db, actor, 'efile.independently_reviewed', j.id, note), done, sessionDone];
 }

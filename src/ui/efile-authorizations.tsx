@@ -1,24 +1,54 @@
 import { useEffect, useState } from 'react';
 import { api, Field, Form, readFile, when, type Row, type Run } from './common';
 
-/** Intake never offers signature completion, provider delivery or a readiness override. */
 export function EfileAuthorizations({ detail, actor, run, tick }: { detail: Row; actor: Row; run: Run; tick: number }) {
   const [view, setView] = useState<Row>();
   const job = detail.job, path = `/jobs/${job.id}/efile-authorization`;
   useEffect(() => { setView(undefined); api(path).then(setView).catch(() => setView(undefined)); }, [job.id, tick]);
   if (!view?.eligible) return null;
   const files = detail.requests.flatMap((r: Row) => r.files ?? []).filter((f: Row) => !f.erased_at && f.mime === 'application/pdf');
-  return <section className="panel" aria-label="Unsigned e-file authorization">
-    <h2>Form 8879 intake</h2>
+  const signed = view.record?.signed;
+  return <section className="panel" aria-label="Form 8879 authorization">
+    <h2>Form 8879 authorization</h2>
     <p>1040 · tax year {view.taxYear} · married filing jointly</p>
-    <p>Practitioner-recorded final unsigned PDF and required spouse roster. Tax-software provenance and signer identity are not verified.</p>
-    <p className="notice" style={{ borderWidth: 1 }}>Ready to file is blocked. No signature, KBA, transmission, acceptance or filing is established here.</p>
-    <ul>{view.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}</ul>
+    <p>Practitioner-recorded Form 8879 and required spouse roster. Tax-software provenance and signer identity are not verified.</p>
+    <p className="notice" style={{ borderWidth: 1 }}>{view.readyToFile
+      ? 'Filing review recorded. The job can move to Ready to file.'
+      : 'Ready to file is blocked.'}</p>
+    {view.reasons.length > 0 && <ul>{view.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}</ul>}
     {view.record ? <>
-      <p>{view.record.restored ? 'Historical intake restored inactive' : <a href={`/api/blotter${path}/original`}>Download unsigned original</a>} · {view.record.fileName}</p>
+      <p>{view.record.restored ? 'Restored historical authorization' : <a href={`/api/blotter${path}/original`}>Download unsigned original</a>} · {view.record.fileName}</p>
       <details><summary>Original digest and attribution</summary><p style={{ overflowWrap: 'anywhere' }}>SHA-256 {view.record.sha256}</p><p>Recorded by {view.record.recordedBy} · {when(view.record.recordedAt)}</p></details>
+      {signed && <details><summary>Returned PDF and attribution</summary>
+        <p>{view.record.restored ? signed.fileName : <a href={`/api/blotter${path}/signed/${signed.id}`}>Download returned signed PDF</a>}</p>
+        <p style={{ overflowWrap: 'anywhere' }}>SHA-256 {signed.sha256}</p><p>Attached by {signed.attachedBy} · {when(signed.attachedAt)}</p>
+        {signed.reviewedAt && <p>Filing review by {signed.reviewedBy} · {when(signed.reviewedAt)}</p>}
+      </details>}
+      {view.canCollect && <details><summary>{signed ? 'Replace returned signed PDF' : 'Attach returned signed PDF'}</summary>
+        <p>Download the unsigned original and have both spouses sign it by hand. Verify each spouse on the returned PDF. A replacement PDF needs both verifications again.</p>
+        <Form label="Save returned PDF" submit={async data => run(async () => api(`${path}/signed`, {
+          file: await readFile(data.signedPdf), previousId: signed?.id ?? null, matchesOriginal: data.matchesOriginal === 'on',
+        }), 'Returned Form 8879 PDF attached')}>
+          <Field label="Returned signed PDF" name="signedPdf"><input name="signedPdf" type="file" accept="application/pdf" required /></Field>
+          <Field label="I compared this returned form with the original for this client and tax year" name="matchesOriginal" type="checkbox" />
+        </Form>
+      </details>}
       <ul>{view.record.signers.map((signer: Row) => <li key={signer.contactId}><strong>{signer.name}</strong> · required spouse, practitioner-recorded
-        <p>Signature: unavailable. KBA: unavailable.{!signer.currentAuthority && ' Current contact authority changed or was revoked.'}</p></li>)}</ul>
+        <p>{signer.verification
+          ? `Handwritten signature verified by ${signer.verification.by} · ${when(signer.verification.at)}`
+          : signed ? 'Awaiting handwritten signature verification.' : 'Signature: unavailable. KBA: unavailable.'}
+          {!signer.currentAuthority && ' Current contact authority changed or was revoked.'}</p>
+        {signed && view.canCollect && !signer.verification && <Form label={`Verify signature for ${signer.name}`} submit={async data => run(() => api(`${path}/verify`, {
+          signedId: signed.id, contactId: signer.contactId, confirmed: data.confirmed === 'on',
+        }), 'Handwritten signature verified')}>
+          <Field label={`I checked ${signer.name}’s handwritten signature on this PDF`} name="confirmed" type="checkbox" />
+        </Form>}
+      </li>)}</ul>
+      {view.canReview && <Form label="Approve filing review" submit={async data => run(() => api(`/jobs/${job.id}/review`, {
+        decision: 'efile_ready', revision: job.revision, signedId: signed.id, note: data.note,
+      }), 'Filing review approved. Move the job to Ready to file.')}>
+        <Field label="Filing review note" name="note"><textarea name="note" rows={3} required /></Field>
+      </Form>}
     </> : !actor.readOnly && job.status === 'open' && <details><summary>Review unsigned 8879 intake</summary>
       <p>First add the final PDF to this job’s Client documents. Then review that exact original and select both required spouses. This does not send the form.</p>
       {detail.requests.length > 0 && <label className="upload">Add final PDF<input aria-label="Final unsigned 8879 PDF" type="file" accept="application/pdf" onChange={e => {
