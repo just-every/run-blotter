@@ -67,7 +67,7 @@ async function openItems(db: D1Database, ids: string, clientId: string | null) {
     rows(db, `SELECT t.id,t.title,t.owner_email,t.follow_up_due,t.job_id FROM b_threads t WHERE t.status='open' AND (t.job_id IN (${open}) OR (?2 IS NOT NULL AND t.client_id=?2 AND t.job_id IS NULL)) ORDER BY t.created_at`, ids, clientId),
     rows(db, `SELECT n.id,n.agency,n.notice_type,n.assignee_email,n.response_due,n.job_id FROM b_notices n WHERE n.status='open' AND n.job_id IN (${open}) ORDER BY n.response_due`, ids),
     rows(db, `SELECT p.id,p.kind,p.body,p.owner_email,p.snoozed_until,p.due_date item_due,j.id job_id,j.title,j.period_label,j.due_date FROM b_portal_items p JOIN b_jobs j ON j.id=p.job_id
-      WHERE j.id IN (${open}) AND j.status<>'signed_off' AND p.status='open' AND p.triage_done_at IS NULL ORDER BY p.created_at`, ids),
+      WHERE j.id IN (${open}) AND j.status<>'signed_off' AND p.status='open' ORDER BY p.created_at`, ids),
     rows(db, `SELECT k.id,k.reason,k.owner_email,j.id job_id,j.title,j.period_label,j.due_date FROM b_coverage_conflicts k JOIN b_jobs j ON j.id=k.job_id
       WHERE j.id IN (${open}) AND k.resolved_at IS NULL ORDER BY k.created_at`, ids),
     rows(db,`SELECT i.id,i.title,i.job_id,i.owner_email,i.due_date,(SELECT p.state FROM b_provider_payments p WHERE p.invoice_id=i.id AND p.state IN ('failed','returned','disputed','requires_action','held') ORDER BY p.updated_at DESC LIMIT 1) payment_issue FROM b_invoices i WHERE i.job_id IN (${open}) AND i.status='issued' AND ${invoiceBalanceSql('i')}>0`,ids),
@@ -106,12 +106,14 @@ async function openItems(db: D1Database, ids: string, clientId: string | null) {
 export async function changeOwner(db: D1Database, actor: Actor, clientId: string, body: Data) {
   human(actor); need(actor, 'owner', 'reviewer');
   const to = email(body.owner, 'New owner'), itemId = text(body.id, 'Item', 200);
-  const item = (await clientHistory(db, actor, clientId)).unresolved.find(i => i.kind === body.kind && i.id === itemId);
+  const history = await clientHistory(db, actor, clientId);
+  const item = history.unresolved.find(i => i.kind === body.kind && i.id === itemId);
   insist(item, 'Unresolved item not found', 404);
   insist(item.owner !== to, `${to} already owns it`, 409);
   if (item.kind === 'client_question') {
     await changeQuestionTriage(db, actor, item.jobId!, itemId, { kind: 'handoff', owner: to, note: null });
-    return { ...item, owner: to };
+    const due = history.jobs.find(j => j.id === item.jobId)!.due_date;
+    return { ...item, owner: to, due: `job due ${due}` };
   }
   const j = item.jobId ? await stmt(db, 'SELECT * FROM b_jobs WHERE id=?', item.jobId).first<Data>() : null;
   const can = (roles: string[]) => eligible(db, to, roles);

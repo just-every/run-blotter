@@ -78,7 +78,7 @@ Gap: Native personal mail-consent evidence only; mailboxes are not connected and
 
 Status: **partial**.
 
-Evidence: `tests/blotter/question-triage.test.mjs` — The staff Inbox moves an existing portal question to an eligible colleague with an internal note, returns it at the recorded snooze instant and marks it done. The public doors assert job access and revocation, attribution in client history, offboarding successor eligibility, archive restore, handoff-note erasure and refusal of stale restores.
+Evidence: `tests/blotter/question-triage.test.mjs` — The staff Inbox moves a portal question to an eligible colleague with an internal note and returns it at the recorded firm-time snooze instant. Marking triage done clears the Inbox item. The portal and engagement history keep its unanswered status until a staff reply. Public doors assert job access and revocation, attributed history, offboarding transfer, exact portal-record archive restore, triage-data erasure and stale-restore refusal.
 
 Gap: Connected mailbox queues, work conversion and linking, scheduled send, no-reply reminders, forwarding addresses, and counts across staff and mailboxes remain open.
 

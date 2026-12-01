@@ -38,8 +38,8 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     await h.json(triage(question.id), { action: 'handoff', owner: outsider, note }, staff[preparer], 409);
     await h.json(triage(question.id), { action: 'handoff', owner: reviewer, note: '  ' }, staff[preparer], 400);
     browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}), args: ['--no-sandbox','--use-mock-keychain','--password-store=basic'] });
-    const inbox = async cookie => {
-      const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1100, height: 900 } });
+    const inbox = async (cookie, width) => {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width, height: 900 } });
       await context.addCookies(cookie.split('; ').map(value => {
         const at = value.indexOf('=');
         return { name: value.slice(0, at), value: value.slice(at + 1), url: h.origin };
@@ -49,7 +49,7 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
       const region = page.getByRole('region', { name: /^My client questions/ });
       return { page, context, region, card: region.getByRole('article').filter({ hasText: 'Can I use last year’s statements?' }) };
     };
-    const prep = await inbox(staff[preparer]);
+    const prep = await inbox(staff[preparer], 1100);
     await prep.card.getByRole('button', { name: 'Hand off', exact: true }).click();
     const options = prep.card.getByLabel('New owner');
     assert.equal(await options.locator(`option[value="${outsider}"]`).count(), 0);
@@ -80,7 +80,7 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     assert.match(plan.problems.join(), /cannot take client questions/);
     assert.deepEqual((await h.json('/team/offboard/preview', { ...offboarding, workSuccessor: preparer }, h.owner)).problems, []);
 
-    const review = await inbox(staff[reviewer]);
+    const review = await inbox(staff[reviewer], 390);
     await review.card.getByText(note).waitFor();
     await review.card.getByRole('button', { name: 'Snooze', exact: true }).click();
     // Enter tomorrow in firm time and verify the UTC conversion even if the browser uses another zone.
@@ -96,21 +96,14 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     const publicView = await h.json(portal, undefined, '');
     for (const hidden of [note, reviewer, 'snoozed_until', snoozed.snoozed_until]) assert.ok(!JSON.stringify(publicView).includes(hidden));
 
-    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-    restored = await harness();
-    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
-    const roundTrip = await restored.json(jobPath, undefined, restored.owner);
-    assert.deepEqual(roundTrip.portal.messages.filter(q => q.id === question.id).map(q => [q.owner_email, q.handoff_note, q.snoozed_until]),
-      [[reviewer, note, snoozed.snoozed_until]]);
-
-    const near = new Date(Date.now() + 5000).toISOString();
+    const near = new Date(Date.now() + 8000).toISOString();
     await h.json(triage(question.id), { action: 'snooze', until: near }, staff[reviewer]);
     await review.page.reload();
     await review.region.getByText('No client questions are ready.').waitFor();
     const before = await queue(reviewer);
     assert.ok(before.at < near);
     assert.deepEqual(ids(before.snoozed), [question.id]);
-    await review.card.getByRole('button', { name: 'Mark done' }).waitFor({ timeout: 12_000 });
+    await review.card.getByRole('button', { name: 'Mark done' }).waitFor({ timeout: 20_000 });
     const after = await queue(reviewer);
     assert.ok(after.at >= near);
     assert.deepEqual(ids(after.ready), [question.id]);
@@ -120,11 +113,62 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     assert.deepEqual((await queue(reviewer)).ready, []);
     assert.deepEqual(ids((await queue(preparer)).ready), [other.id]);
     await h.json(triage(question.id), { action: 'done' }, staff[reviewer], 409);
-    assert.equal((await h.json(portal, undefined, '')).messages.find(q => q.id === question.id).status, 'done');
+    const clientQuestion = (await h.json(portal, undefined, '')).messages.find(q => q.id === question.id);
+    assert.deepEqual([clientQuestion.status, clientQuestion.closedAt], ['open', null]);
+    assert.equal((await h.json('/state', undefined, staff[preparer])).jobs.find(j => j.id === job.id).client_questions, 2);
     history = await h.json(historyPath, undefined, staff[reviewer]);
-    assert.ok(!history.unresolved.some(q => q.id === question.id));
+    assert.equal(history.unresolved.find(q => q.id === question.id).owner, reviewer);
     assert.deepEqual(history.history.filter(e => e.action === 'portal.question_done').map(e => [e.actor, e.object_id]), [[reviewer, question.id]]);
     await review.context.close();
+
+    // Keep both kinds of triage state in one archive, with exactly the exported portal fields.
+    await h.json(triage(other.id), { action: 'snooze', until: snoozed.snoozed_until }, staff[preparer]);
+    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const exported = archive.trim().split('\n').map(JSON.parse).filter(p => p.kind === 'part').flatMap(p => p.items)
+      .filter(i => i.kind === 'row' && i.table === 'b_portal_items').map(i => i.row).sort((a, b) => a.id.localeCompare(b.id));
+    const completed = exported.find(q => q.id === question.id);
+    assert.equal(completed.owner_email, reviewer);
+    assert.equal(completed.handoff_note, note);
+    assert.ok(completed.triage_done_at);
+    assert.equal(exported.find(q => q.id === other.id).snoozed_until, snoozed.snoozed_until);
+    restored = await harness();
+    await restored.json(triage(question.id), { action: 'done' }, restored.owner, 404);
+    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    const roundTrip = await restored.json(jobPath, undefined, restored.owner);
+    assert.deepEqual(roundTrip.portal.messages.sort((a, b) => a.id.localeCompare(b.id)), exported);
+
+    // Completing internal triage still counts as unanswered. Only a portal reply frees a slot.
+    for (let n = 0; n < 18; n++) await h.json(portal + '/messages', { body: `Additional question ${n + 1}` }, '');
+    await h.json(portal + '/messages', { body: 'One too many' }, '', 429);
+    const ownerDoor = '/clients/' + client.id + '/unresolved/owner';
+    await h.json(ownerDoor, { kind: 'client_question', id: question.id, owner: preparer }, staff[reviewer]);
+    const handedBack = (await queue(preparer)).ready.find(q => q.id === question.id);
+    assert.equal(handedBack.handoff_note, note);
+    await h.json(triage(question.id), { action: 'done' }, staff[preparer]);
+    const reply = { body: 'Yes, please upload them on the Statements request.', replyTo: question.id };
+    const answers = await Promise.all([staff[preparer], staff[reviewer]]
+      .map(cookie => h.request('/api/blotter' + jobPath + '/portal/messages', reply, cookie)));
+    assert.deepEqual(answers.map(r => r.status).sort(), [200, 409]);
+    const replied = (await h.json(portal, undefined, '')).messages;
+    assert.equal(replied.find(q => q.id === question.id).status, 'answered');
+    assert.equal(replied.filter(q => q.replyTo === question.id).length, 1);
+    const reassigned = await h.json(portal + '/messages', { body: 'A new question after the reply' }, '');
+    assert.ok(!(await h.json(historyPath, undefined, staff[reviewer])).unresolved.some(q => q.id === question.id));
+
+    await h.json(triage(other.id), { action: 'handoff', owner: reviewer, note }, staff[preparer]);
+    await h.json(triage(other.id), { action: 'snooze', until: snoozed.snoozed_until }, staff[reviewer]);
+    await h.json(triage(reassigned.id), { action: 'handoff', owner: reviewer, note }, staff[preparer]);
+    await h.json(triage(reassigned.id), { action: 'done' }, staff[reviewer]);
+    const successor = { ...offboarding, workSuccessor: preparer };
+    const transfer = await h.json('/team/offboard/preview', successor, h.owner);
+    assert.deepEqual(transfer.problems, []);
+    assert.deepEqual(ids(transfer.portal), [other.id, reassigned.id].sort());
+    await h.json('/team/offboard', { ...successor, fingerprint: transfer.fingerprint }, h.owner);
+    await h.json('/inbox/questions', undefined, staff[reviewer], 401);
+    const successorQueue = await queue(preparer);
+    assert.deepEqual(successorQueue.snoozed.map(q => [q.id, q.snoozed_until, q.handoff_note]), [[other.id, snoozed.snoozed_until, note]]);
+    assert.ok(!successorQueue.ready.some(q => q.id === reassigned.id));
+    assert.equal((await h.json(historyPath, undefined, staff[preparer])).unresolved.find(q => q.id === reassigned.id).owner, preparer);
 
     // Sign-off and erasure use the existing practice doors. The archive before erasure is fenced by the newer journal.
     const detail = await h.json(jobPath, undefined, staff[preparer]);
@@ -134,8 +178,8 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     }
     for (const step of detail.steps) await h.json(jobPath + '/steps', { ordinal: step.ordinal, done: true }, staff[preparer]);
     await h.json(jobPath + '/submit', {}, staff[preparer]);
-    const reviewJob = await h.json(jobPath, undefined, staff[reviewer]);
-    await h.json(jobPath + '/review', { revision: reviewJob.job.revision, decision: 'signoff', note: 'Checked the close' }, staff[reviewer]);
+    const reviewJob = await h.json(jobPath, undefined, h.owner);
+    await h.json(jobPath + '/review', { revision: reviewJob.job.revision, decision: 'signoff', note: 'Checked the close' }, h.owner);
     const fresh = await h.json('/clients/' + client.id + '/detail', undefined, h.owner);
     await h.json('/clients/' + client.id + '/lifecycle', { revision: fresh.revision, lifecycle: 'archived' }, h.owner);
     const erasure = '/clients/' + client.id + '/erasure';
@@ -143,6 +187,8 @@ test('MAIL-003 portal question triage through the staff Inbox, job history and c
     await h.json(erasure, { planHash: preview.planHash, confirm: 'Fennel Studio', reason: 'Client requested erasure' }, h.owner);
     const erased = await h.json(jobPath, undefined, h.owner);
     assert.equal(erased.portal.messages.find(q => q.id === question.id).handoff_note, null);
+    const erasedSnooze = erased.portal.messages.find(q => q.id === other.id);
+    assert.deepEqual([erasedSnooze.handoff_note, erasedSnooze.snoozed_until], [null, null]);
     const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     await restored.close();
     restored = await harness();

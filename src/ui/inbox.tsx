@@ -84,6 +84,7 @@ function QuestionQueue({ run, open, tick, timeZone, readOnly }: {
         if (retired || request !== current) return;
         setQueue(undefined);
         setError((e as Error).message);
+        timer = setTimeout(load, 60_000);
       }
     };
     void load();
@@ -122,7 +123,7 @@ function QuestionCard({ question: q, run, open, timeZone, readOnly }: {
       {!readOnly && <>
         {q.recipients.length > 0 && <button className="quiet" aria-expanded={form === 'handoff'} onClick={() => setForm(form === 'handoff' ? undefined : 'handoff')}>Hand off</button>}
         <button className="quiet" aria-expanded={form === 'snooze'} onClick={() => setForm(form === 'snooze' ? undefined : 'snooze')}>Snooze</button>
-        <button className="quiet" onClick={() => act({ action: 'done' }, 'Question marked done')}>Mark done</button>
+        <button className="quiet" onClick={() => act({ action: 'done' }, 'Question marked done in your Inbox')}>Mark done</button>
       </>}
     </div>
     {form === 'handoff' && <Form label="Send handoff" submit={data => act({ action: 'handoff', ...data }, 'Question handed off')}>

@@ -3,8 +3,8 @@ import { contactRequestSql } from './organizers-requests';
 // shows the engagement's milestones, next action, outstanding requests and
 // review/completion progress, the job's portal messages and the to-dos staff
 // set for the client. A client question is owned by the job's preparer when it
-// is asked and alerts them. Staff can hand it off, snooze it or mark it done;
-// answering closes only that question. Staff may
+// is asked and alerts them. Staff can hand it off, snooze it or mark its triage
+// done. The question stays open for the client until staff answer. Staff may
 // compose a message from a template (MSG-001): previewed for the chosen contact,
 // refused while a placeholder is unresolved, and sent with that version's files,
 // which the client downloads from the link. Completing
@@ -59,7 +59,7 @@ export async function clientProgress(db: D1Database, j: Data,contactId?:string,l
 /** The job's portal items, as the client sees them (no staff emails) or as staff see them. */
 async function items(db: D1Database, jobId: string, staff: boolean) {
   const all = await rows(db, 'SELECT * FROM b_portal_items WHERE job_id=? ORDER BY created_at,id', jobId);
-  const shown = (i: Data) => staff ? i : { id: i.id, kind: i.kind, replyTo: i.reply_to, body: i.body, from: i.author === 'client' ? 'you' : 'your accountant', status: i.status === 'open' && i.triage_done_at ? 'done' : i.status, dueDate: i.due_date, response: i.response, closedAt: i.closed_at ?? i.triage_done_at, createdAt: i.created_at,
+  const shown = (i: Data) => staff ? i : { id: i.id, kind: i.kind, replyTo: i.reply_to, body: i.body, from: i.author === 'client' ? 'you' : 'your accountant', status: i.status, dueDate: i.due_date, response: i.response, closedAt: i.closed_at, createdAt: i.created_at,
     ...(i.subject ? { subject: i.subject } : {}), files: JSON.parse(i.attachments).map((f: Data) => ({ ordinal: f.ordinal, name: f.name, mime: f.mime, size: f.size })) };
   return { messages: all.filter(i => i.kind !== 'todo').map(shown), todos: all.filter(i => i.kind === 'todo').map(shown) };
 }
@@ -81,7 +81,7 @@ async function clientWrite(db: D1Database, statements: D1PreparedStatement[]) {
 export async function clientQuestion(env: Bindings, token: string, body: Data) {
   const db = runtimeBindings(env).DB, { link, job: j } = await portalJob(db, token);
   const question = text(body.body, 'Your question', 2000);
-  const open = await stmt(db, "SELECT COUNT(*) n FROM b_portal_items WHERE job_id=? AND kind='question' AND status='open' AND triage_done_at IS NULL", j.id).first<Data>();
+  const open = await stmt(db, "SELECT COUNT(*) n FROM b_portal_items WHERE job_id=? AND kind='question' AND status='open'", j.id).first<Data>();
   insist(Number(open!.n) < MAX_OPEN_QUESTIONS, 'Your accountant has not answered your earlier questions yet. Please wait for a reply.', 429);
   const itemId = id(), [check, release] = linkGuard(db, link.id);
   await clientWrite(db, [check,
@@ -184,9 +184,12 @@ export async function changeQuestionTriage(db: D1Database, actor: Actor, jobId: 
   await staffJob(db, actor, jobId);
   const q = await stmt(db, "SELECT * FROM b_portal_items WHERE id=? AND job_id=? AND kind='question'", itemId, jobId).first<Data>();
   insist(q, 'Question not found', 404);
-  insist(q.status === 'open' && !q.triage_done_at, 'This question is closed', 409);
+  insist(q.status === 'open', 'This question is answered', 409);
+  const handoff = action.kind === 'handoff' ? action : null;
+  const fromHistory = handoff?.note === null;
+  insist(!q.triage_done_at || fromHistory, 'Triage for this question is already done', 409);
   insist(actor.email === q.owner_email || actor.role !== 'preparer', 'Only the owner or a practice lead can triage this question', 403);
-  const at = now(), handoff = action.kind === 'handoff' ? action : null;
+  const at = now();
   const recipient = questionAssigneeSql();
   if (handoff) {
     insist(handoff.owner !== q.owner_email, 'This person already owns the question', 409);
@@ -197,13 +200,13 @@ export async function changeQuestionTriage(db: D1Database, actor: Actor, jobId: 
   const owner = handoff?.owner ?? q.owner_email, snoozedUntil = action.kind === 'snooze' ? action.until : null;
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id
     JOIN b_clients c ON c.id=b_jobs.client_id WHERE p.id=? AND p.job_id=? AND p.kind='question'
-    AND p.status='open' AND p.triage_done_at IS NULL AND p.owner_email=? AND p.snoozed_until IS ?
+    AND p.status='open' AND p.triage_done_at IS ? AND p.owner_email=? AND p.snoozed_until IS ? AND p.handoff_note IS ?
     AND ${activeTriageJob} AND ${visibleJobSql} ${handoff ? `AND ${recipient}` : ''})`,
-    itemId, jobId, q.owner_email, q.snoozed_until, ...visibleJobParams(actor), ...(handoff ? [handoff.owner] : []));
+    itemId, jobId, q.triage_done_at, q.owner_email, q.snoozed_until, q.handoff_note, ...visibleJobParams(actor), ...(handoff ? [handoff.owner] : []));
   const detail = handoff ? `From ${q.owner_email} to ${owner}` : snoozedUntil ? `Until ${snoozedUntil}` : '';
   await atomic(db, actor, [check,
     stmt(db, 'UPDATE b_portal_items SET owner_email=?,snoozed_until=?,triage_done_at=?,handoff_note=? WHERE id=?',
-      owner, snoozedUntil, action.kind === 'done' ? at : null, handoff ? handoff.note : q.handoff_note, q.id),
+      owner, snoozedUntil, action.kind === 'done' ? at : null, handoff?.note ?? q.handoff_note, q.id),
     audit(db, actor, `portal.question_${action.kind}`, q.id, detail), release]);
   return { id: q.id, owner, snoozedUntil, status: action.kind === 'done' ? 'done' : 'open' };
 }
@@ -250,7 +253,9 @@ export async function staffMessage(env: Bindings, actor: Actor, jobId: string, b
     const q = await stmt(db, "SELECT * FROM b_portal_items WHERE id=? AND job_id=? AND kind='question'", replyTo, j.id).first<Data>();
     insist(q, 'Question not found', 404);
     insist(q.status === 'open', 'This question is already answered', 409);
-    const [check, release] = guard(db, "EXISTS(SELECT 1 FROM b_portal_items WHERE id=? AND status='open')", q.id);
+    const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id
+      JOIN b_clients c ON c.id=b_jobs.client_id WHERE p.id=? AND p.status='open' AND ${activeTriageJob} AND ${visibleJobSql})`,
+      q.id, ...visibleJobParams(actor));
     statements.push(check, stmt(db, "UPDATE b_portal_items SET status='answered',closed_at=?,snoozed_until=NULL WHERE id=?", now(), q.id),
       audit(db, actor, 'portal.answered', q.id, short(message)), release);
   }
