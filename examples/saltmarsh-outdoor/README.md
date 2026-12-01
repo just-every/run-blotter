@@ -23,7 +23,7 @@ The application name appears on private upload links. For the client-account acc
 | Subject | {{firm_name}} warranty evidence for {{period}} |
 | Message | Please upload a legible return authorization and the carrier receipt. Include the carton count on the receipt. {{portal_link}} |
 
-On the assigned job, preview and send this template under **Client documents**. With local mail suppressed, use the private link the app returns. The recipient sees the Saltmarsh name, job title and request labels. The client-account sign-in page displays the portal accent. The app's standard upload instructions stay in place.
+On the assigned job, preview and send this template under **Client documents**. With local mail suppressed, use the private link the app returns. The recipient sees the Saltmarsh name, job title and request labels. The client-account sign-in page displays the portal accent.
 
 ## Client category and records
 
@@ -53,7 +53,7 @@ Restart with `rer dev --as preparer` after stopping the owner server. In a separ
 
 Upload a small sample carrier receipt. Follow [Backup and restore](../../docs/backup-and-restore.md) to recover into a separate local checkout. Preserve the applied branding file with source. Confirm the restored client field, receipt, checklist state, staff assignment and paused monthly rule. Re-establish staff sign-in and repeat Casey's assignment check before reviewing the rule for reactivation.
 
-The example uses existing setup, message, client field, segment and recurrence settings. The branding file is the only business change to a tracked application file when you apply this example. No Saltmarsh settings are installed when running the generic seed.
+The example uses existing setup, message, client field, segment and recurrence settings. The branding file is the only business change to a tracked application file when you apply this example. Apply the example explicitly in your business checkout.
 
 ## Release merge rehearsal
 

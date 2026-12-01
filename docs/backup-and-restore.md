@@ -16,6 +16,8 @@ The complete archive includes client data, field definitions and values, templat
 
 Staff sign-in accounts, sessions, second factors, agent keys, active client upload/share links and unfinished uploads are excluded. Client-portal accounts and grants travel, with fresh authentication and second-factor enrollment required.
 
+Shared agent activity and private decision evidence are outside the practice archive. To keep a copy of the available activity history, open **Team & safety → Inspect shared agent activity**, clear any filters and choose **Download matching JSON**. This saves the audit fields you can read for reference outside Blotter.
+
 ## Restore through the app
 
 1. Set up and finish setup on an empty installation using the matching source revision. Leave mail and other providers off during a recovery rehearsal. Use the same principal email if the same person should retain ownership of email-attributed work.
@@ -34,6 +36,7 @@ rer export --output exports/practice.rer
 ```
 
 Create a separate checkout at the archived source revision. From the source checkout:
+
 ```sh
 git worktree add --detach ../blotter-recovery <archived-commit>
 mkdir -p ../blotter-recovery/exports
