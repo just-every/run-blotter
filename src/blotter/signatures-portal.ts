@@ -2,7 +2,7 @@
 // link, entity, contact signer authority, frozen contact revision and request state.
 import { portalJob } from './documents';
 import { CONSENT_VERSION, consentFor, fieldValues, finishPdf, unbase64 } from './signatures-pdf';
-import { sameRequest, signatureEvent, signatureRecord, signerRows, staffSignature } from './signatures-store';
+import { currentSignatureRoster, sameRequest, signatureEvent, signatureRecord, signerRows, staffSignature } from './signatures-store';
 import { isStaffSigner } from './signatures-staff';
 import { atomic, audit, Fault, guard, id, insist, now, rows, stmt, text, type Actor, type Data } from './model';
 
@@ -61,14 +61,13 @@ export async function recordSignature(db:D1Database,x:{r:Data;s:Data;signers:Dat
   // Rendering occurs before the guarded transaction; a parallel signer that
   // changed the revision makes this write fail instead of losing their data.
   const output=complete?await finishPdf({...r,completed_at:at},after,attestations):null,[check,done]=x.fence;
-  const authorities=guard(db,`NOT EXISTS(SELECT 1 FROM b_signature_signers s LEFT JOIN b_client_contacts c ON c.id=s.contact_id AND c.client_id=? WHERE s.request_id=? AND s.attempt=? AND s.signer_kind='contact' AND (c.id IS NULL OR c.revision<>s.contact_revision OR c.active<>1 OR c.authorized<>1 OR c.signer<>1 OR c.portal<>1 OR c.request_consent<>1))`,r.client_id,r.id,r.attempt);
-  const staff=guard(db,`NOT EXISTS(SELECT 1 FROM b_signature_signers s WHERE s.request_id=? AND s.attempt=? AND s.signer_kind='staff' AND NOT EXISTS(SELECT 1 FROM b_members m WHERE m.email=s.email AND m.active=1 AND m.role IN('owner','reviewer','preparer')) AND NOT EXISTS(SELECT 1 FROM oa_operators o WHERE o.email=s.email AND o.role='owner' AND o.status='active'))`,r.id,r.attempt);
+  const authorities=guard(db,currentSignatureRoster('?','?','?'),r.client_id,r.id,r.attempt);
   const attested=guard(db,`(?=0 OR EXISTS(SELECT 1 FROM b_signature_attestations WHERE request_id=? AND attempt=? AND contact_id=?))`,remote?1:0,r.id,r.attempt,s.contact_id);
   const current=guard(db,`EXISTS(SELECT 1 FROM b_signatures WHERE id=? AND revision=? AND status='pending' AND attempt=?) AND EXISTS(SELECT 1 FROM b_signature_signers WHERE request_id=? AND attempt=? AND contact_id=? AND status='pending')`,r.id,r.revision,r.attempt,r.id,r.attempt,s.contact_id);
-  await guardedBatch(db,[check,current[0],authorities[0],staff[0],attested[0],stmt(db,`UPDATE b_signature_signers SET status='signed',values_json=?,consent_text=?,consent_version=?,signed_at=?,portal_link_id=?,connection_ip=?,connection_user_agent=? WHERE request_id=? AND attempt=? AND contact_id=?`,signed.values_json,consent.text,consent.version,at,x.evidence,connection.ip,connection.userAgent,r.id,r.attempt,s.contact_id),
+  await guardedBatch(db,[check,current[0],authorities[0],attested[0],stmt(db,`UPDATE b_signature_signers SET status='signed',values_json=?,consent_text=?,consent_version=?,signed_at=?,portal_link_id=?,connection_ip=?,connection_user_agent=? WHERE request_id=? AND attempt=? AND contact_id=?`,signed.values_json,consent.text,consent.version,at,x.evidence,connection.ip,connection.userAgent,r.id,r.attempt,s.contact_id),
     stmt(db,'UPDATE b_signatures SET status=?,revision=?,completed_at=?,signed_base64=?,signed_sha256=?,certificate_base64=?,certificate_sha256=? WHERE id=?',complete?'completed':'pending',id(),complete?at:null,output?.signed??null,output?.signedHash??null,output?.certificate??null,output?.certificateHash??null,r.id),
     ...signatureEvent(db,r,'signed',x.actor,`${s.name} signed with explicit ${consent.version} consent`,s.contact_id,at),
-    ...(complete?[...signatureEvent(db,r,'completed',x.actor,'Signed PDF and certificate filed to client and work',null,at),...(r.retention_class==='engagement'?[]:[stmt(db,"INSERT INTO b_automation_events(source,job_id,kind,at) VALUES(?,?,'signature_complete',?)",'signature:'+r.id+':'+r.attempt,r.job_id,at)])]:[]),attested[1],staff[1],authorities[1],current[1],done]);
+    ...(complete?[...signatureEvent(db,r,'completed',x.actor,'Signed PDF and certificate filed to client and work',null,at),...(r.retention_class==='engagement'?[]:[stmt(db,"INSERT INTO b_automation_events(source,job_id,kind,at) VALUES(?,?,'signature_complete',?)",'signature:'+r.id+':'+r.attempt,r.job_id,at)])]:[]),attested[1],authorities[1],current[1],done]);
   return {id:r.id,status:complete?'completed':'pending'};
 }
 export async function signSignature(db:D1Database,token:string,requestId:string,body:Data,connection:Connection) {

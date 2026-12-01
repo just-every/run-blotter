@@ -95,7 +95,8 @@ export async function signatureOwnerJourney(h,f,pending,transfer){
   await page.getByLabel('Departing person',{exact:true}).selectOption(transfer.email);await page.getByLabel('Successor for their work (jobs they prepare, tasks, notices, discussions, template tasks)',{exact:true}).selectOption(transfer.workSuccessor);
   await page.getByLabel('Successor for their reviews (jobs they review or manage, pending proposals, unsent message batches)',{exact:true}).selectOption(transfer.reviewSuccessor);
   await page.getByRole('button',{name:'Preview transfer',exact:true}).click();
-  const offboarding=page.locator('details').filter({has:page.getByText('Offboard a person',{exact:true})});await offboarding.getByText(`Pending signature “${pending.title}”`,{exact:false}).waitFor();await capture(offboarding,'signature-offboarding-preview');
+  const offboarding=page.locator('details').filter({has:page.getByText('Offboard a person',{exact:true})});await offboarding.getByText(`Pending signature “${pending.title}”`,{exact:false}).waitFor();
+  await offboarding.getByText(`Scheduled signature reminders for “${pending.title}”`,{exact:false}).waitFor();await capture(offboarding,'signature-offboarding-preview');
   await context.close();
  }finally{await browser.close()}
 }

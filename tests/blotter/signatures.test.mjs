@@ -8,6 +8,7 @@ import {authorizationJourney,authorizationLifecycleJourney,signatureAppJourney,s
 const verifiedOn = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
 const prepEmail='synthetic-blotter-1@example.test',successorEmail='synthetic-blotter-2@example.test',outsideEmail='synthetic-blotter-3@example.test';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const reminderMail=h=>h.mails.filter(m=>m.subject==='Reminder to sign a document');
 const noticeSettings={timeZone:'UTC',quietStart:'00:00',quietEnd:'00:00',digestTime:'07:00',digestEnabled:false,leadDays:1,emailKinds:['signature']};
 const contact=n=>({name:({5:'Mia Chen',6:'Jonah Chen',7:'Avery Lane'})[n],firstName:({5:'Mia',6:'Jonah',7:'Avery'})[n],email:`synthetic-blotter-${n}@example.test`,roles:['primary'],authorized:true,signer:true,portal:true,requestConsent:true,emailConsent:true,consentNote:'Explicit synthetic entity and signer authority'});
 async function fixture(h,clientValues={}){
@@ -32,7 +33,9 @@ async function finishJob(h,f){let d=await h.json(`/jobs/${f.job.id}`,undefined,f
 test('SIGN-002: scheduled portal reminders follow signing order, send once per step and stop when voided',async()=>{
  const h=await harness();try{
   const f=await fixture(h),r=await sent(h,f),path=`/signatures/${r.id}/reminders`;
-  const reminders=()=>h.mails.filter(m=>m.subject==='Reminder to sign a document');
+  const reminders=()=>reminderMail(h);
+  await h.json(path,{revision:r.revision,hours:1},'',401);
+  await h.json(path,{revision:r.revision,hours:1},f.prep,403,{origin:'https://outside.example.test'});
   await h.json(path,{revision:r.revision,hours:1},f.outside,404);
   await h.json(path,{revision:r.revision,hours:0},f.prep,400);
   await h.scheduled(new Date(Date.now()+2*3_600_000));
@@ -44,12 +47,23 @@ test('SIGN-002: scheduled portal reminders follow signing order, send once per s
   const start=Date.parse(scheduled.reminder_set_at),firstDue=start+3_600_000;
   await h.scheduled(firstDue-1);
   assert.equal(reminders().length,0);
+  await h.json('/access/people',{email:prepEmail,readOnly:true,clientIds:[f.client.id]},h.owner);
+  await h.json(path,{revision:scheduled.revision,hours:null},f.prep,403);
+  await h.scheduled(firstDue);
+  assert.equal(reminders().length,0,'Read-only access suspends dispatch');
+  await h.json('/access/people',{email:prepEmail,readOnly:false,clientIds:[f.client.id]},h.owner);
   await Promise.all([h.scheduled(firstDue),h.scheduled(firstDue)]);
   await h.scheduled(firstDue+3_600_000);
   assert.deepEqual(reminders().map(m=>m.to),[[r.signers[0].email]]);
   const firstToken=token(r.invitations[0]),secondToken=token(r.invitations[1]);
   const reminderToken=m=>m.text.match(/\/portal\/(up_[a-f0-9]+)/)[1];
   assert.equal((await open(h,reminderToken(reminders()[0]),r.id)).contactId,r.invitations[0].contactId);
+  const otherClient=await h.json('/clients',{name:'Another business with the same contacts',contacts:[contact(5),contact(6)]},h.owner);
+  const otherJob=await h.json('/jobs',{clientId:otherClient.id,templateId:f.template.id,periodStart:'2026-01-01',dueDate:'2027-04-15',dueNote:'Client agreed date',preparerEmail:prepEmail,reviewerEmail:'owner@example.test'},h.owner);
+  const otherDraft=await draft(h,{...f,client:otherClient,job:otherJob},{},h.owner);
+  const otherEntity=await h.json(`/signatures/${otherDraft.id}/send`,{revision:otherDraft.revision},h.owner);
+  await h.json(`/portal/${reminderToken(reminders()[0])}/signatures/${otherEntity.id}`,undefined,'',404);
+  await h.json(`/portal/${token(otherEntity.invitations[0])}/signatures/${r.id}`,undefined,'',404);
   assert.equal((await open(h,secondToken,r.id)).canSign,false);
   await sign(h,firstToken,r.id,await open(h,firstToken,r.id));
   const afterFirst=await h.json(`/signatures/${r.id}`,undefined,f.prep);
@@ -98,10 +112,12 @@ test('SIGN-002: scheduled portal reminders follow signing order, send once per s
   const resent=await h.json(`/signatures/${fresh.id}/send`,{revision:declined.revision},f.prep);
   assert.equal(resent.reminder_hours,null,'A new attempt needs its own schedule');
   const freshSchedule=await h.json(freshPath,{revision:resent.revision,hours:1},f.prep);
-  const signer=f.client.contacts.find(c=>c.id===resent.signers[0].contact_id);
+  const signer=f.client.contacts.find(c=>c.id===resent.signers[1].contact_id);
   await h.json(`/clients/${f.client.id}/contacts`,{id:signer.id,revision:signer.revision,requestConsent:false,consentNote:'The signer withdrew request consent'},h.owner);
   await h.scheduled(Date.parse(freshSchedule.reminder_set_at)+3_600_000);
-  assert.equal(reminders().length,2,'Withdrawing consent prevents reminders to the current signer');
+  assert.equal(reminders().length,2,'Withdrawing consent elsewhere in the roster prevents an unusable reminder to the current signer');
+  const resentFirst=token(resent.invitations[0]);
+  await sign(h,resentFirst,resent.id,await open(h,resentFirst,resent.id),409);
  }finally{await h.close();}
 });
 
@@ -144,16 +160,56 @@ test('SIGN-002 / BASE-001 / NOTIFY-001: real PDF fields, consent, authorized seq
   const pending=await sent(h,f,{title:'2026 management confirmation'}),transfer={email:prepEmail,workSuccessor:successorEmail,reviewSuccessor:'owner@example.test'};
   const planned=await h.json(`/signatures/${pending.id}/reminders`,{revision:pending.revision,hours:1},f.prep);
   await signatureOwnerJourney(h,f,pending,transfer);
+  await h.scheduled(Date.parse(planned.reminder_set_at)+3_600_000);
+  assert.deepEqual(reminderMail(h).map(m=>m.to),[[pending.signers[0].email]]);
+  const pendingFirst=token(pending.invitations[0]);
+  await sign(h,pendingFirst,pending.id,await open(h,pendingFirst,pending.id));
+  const ownerDraft=await draft(h,f,{title:'Owner request with a staff reminder'},h.owner);
+  const ownerRequest=await h.json(`/signatures/${ownerDraft.id}/send`,{revision:ownerDraft.revision},h.owner);
+  const later=await h.json(`/signatures/${ownerRequest.id}/reminders`,{revision:ownerRequest.revision,hours:4},f.prep);
   const preview=await h.json('/team/offboard/preview',transfer,h.owner);
-  assert.ok(preview.signatures.some(s=>s.id===pending.id));assert.ok(!preview.signatures.some(s=>s.id===done.id));await h.json('/team/offboard',{...transfer,fingerprint:preview.fingerprint},h.owner);
+  assert.equal(preview.signatures.find(s=>s.id===pending.id)?.move_reminder_hours,1);
+  const separate=preview.signatures.find(s=>s.id===ownerRequest.id);
+  assert.equal(separate?.move_requester,0);
+  assert.equal(separate?.move_reminder_hours,4);
+  assert.ok(!preview.signatures.some(s=>s.id===done.id));
+  const offboarded=await h.json('/team/offboard',{...transfer,fingerprint:preview.fingerprint},h.owner);
+  assert.equal(offboarded.moved.signatureReminders,2);
   assert.equal((await h.json(`/signatures/${pending.id}`,undefined,f.successor)).requester_email,successorEmail);const old=await h.json(`/signatures/${done.id}`,undefined,h.owner);assert.equal(old.requester_email,prepEmail);assert.equal(old.original_requester,prepEmail);assert.equal((await h.json('/team/offboard/preview',transfer,h.owner)).signatures.length,0);await h.json(`/signatures/${pending.id}`,undefined,f.prep,401);
-  const archive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();copy=await harness();await copy.json('/restore',{archive,confirm:'RESTORE',acknowledge:'erasure history unverified: supply your latest erasure journal'},copy.owner);const restored=await copy.json(`/signatures/${pending.id}`,undefined,copy.owner);assert.equal(restored.status,'held');const restoredMail=copy.mails.length;await copy.scheduled(Date.parse(planned.reminder_set_at)+3_600_000);assert.equal(copy.mails.length,restoredMail,'A restored schedule cannot send');assert.equal((await copy.request(`/api/blotter/portal/${token(pending.invitations[0])}/signatures/${pending.id}`)).status,404);assert.equal(sha(Buffer.from(await(await copy.request(`/api/blotter/signatures/${done.id}/files/signed`,undefined,copy.owner)).arrayBuffer())),done.signed_sha256);
+  const moved=await h.json(`/signatures/${pending.id}`,undefined,f.successor);
+  assert.equal(moved.reminder_set_at,planned.reminder_set_at,'Transfer keeps the approved wait');
+  const secondDue=Date.parse(moved.signers[0].signed_at)+3_600_000;
+  await h.scheduled(secondDue);
+  assert.deepEqual(reminderMail(h).map(m=>m.to),pending.signers.map(s=>[s.email]));
+  const afterDelivery=await h.json(`/signatures/${pending.id}`,undefined,f.successor);
+  assert.deepEqual(afterDelivery.events.filter(e=>e.action==='reminder').map(e=>e.actor),[prepEmail,successorEmail]);
+  assert.ok(afterDelivery.events.some(e=>e.action==='reminders_transferred'&&e.actor==='owner@example.test'));
+  const ownerLink=token(ownerRequest.invitations[0]);
+  assert.equal((await open(h,ownerLink,ownerRequest.id)).canSign,true);
+  const archive=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();copy=await harness();await copy.json('/restore',{archive,confirm:'RESTORE',acknowledge:'erasure history unverified: supply your latest erasure journal'},copy.owner);
+  const restored=await copy.json(`/signatures/${pending.id}`,undefined,copy.owner);
+  assert.equal(restored.status,'held');
+  for(const field of ['reminder_hours','reminder_set_at','reminder_set_by'])assert.equal(restored[field],afterDelivery[field]);
+  assert.deepEqual(restored.events,afterDelivery.events);
+  const restoredMail=copy.mails.length,laterDue=Date.parse(later.reminder_set_at)+4*3_600_000;
+  await copy.scheduled(laterDue);assert.equal(copy.mails.length,restoredMail,'A restored unsent schedule cannot send');
+  await h.scheduled(laterDue);
+  assert.equal(reminderMail(h).length,3,'The same scheduled step is due on the original installation');
+  const originalOwnerRequest=await h.json(`/signatures/${ownerRequest.id}`,undefined,f.successor);
+  assert.equal(originalOwnerRequest.requester_email,'owner@example.test');
+  assert.equal(originalOwnerRequest.events.find(e=>e.action==='reminder')?.actor,successorEmail);
+  assert.equal((await copy.request(`/api/blotter/portal/${ownerLink}/signatures/${ownerRequest.id}`)).status,404);
+  assert.equal((await copy.request(`/api/blotter/portal/${token(pending.invitations[0])}/signatures/${pending.id}`)).status,404);
+  assert.equal(sha(Buffer.from(await(await copy.request(`/api/blotter/signatures/${done.id}/files/signed`,undefined,copy.owner)).arrayBuffer())),done.signed_sha256);
  }finally{await copy?.close();await h.close();}
 });
 
 test('SIGN-002 / ERASURE-002: record/class/job holds, clocks, pending refusal, preview counts, retained signatures, named outside copies, approved expiry receipt and stale restore fence',async()=>{
  const h=await harness();let copy;try{
-  const f=await fixture(h),r=await sent(h,f,{title:f.client.name+' management representation'}),done=await complete(h,r),pending=await sent(h,f,{title:'synthetic-blotter-18'});
+  const f=await fixture(h),r=await sent(h,f,{title:f.client.name+' management representation'});
+  const scheduled=await h.json(`/signatures/${r.id}/reminders`,{revision:r.revision,hours:1},f.prep);
+  await h.scheduled(Date.parse(scheduled.reminder_set_at)+3_600_000);
+  const done=await complete(h,r),pending=await sent(h,f,{title:'synthetic-blotter-18'});
   let preview=await h.json(`/clients/${f.client.id}/erasure/preview`,undefined,h.owner);assert.ok(preview.blockers.some(b=>/Pending signature/.test(b)));
   await h.json(`/signatures/${pending.id}/void`,{revision:pending.revision,reason:'No longer required'},f.prep);
   await finishJob(h,f);
@@ -177,6 +233,7 @@ test('SIGN-002 / ERASURE-002: record/class/job holds, clocks, pending refusal, p
   const stale=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();
   preview=await h.json(`/clients/${f.client.id}/erasure/preview`,undefined,h.owner);
   const receipt=await h.json(`/clients/${f.client.id}/erasure`,{planHash:preview.planHash,confirm:f.client.name,reason:'Client requested erasure'},h.owner);assert.ok(receipt.steps.some(s=>s.table==='b_signatures'&&s.count>0));assert.ok(receipt.retained.records.some(x=>x.kind==='signature'));assert.ok(receipt.retained.externalCopies.some(x=>x.source==='signature-invitations'));
+  assert.equal(receipt.retained.externalCopies.find(x=>x.source==='signature-reminder-recipient-mail')?.count,1);
   assert.equal((await h.request(`/api/blotter/signatures/${r.id}/files/signed`,undefined,h.owner)).status,200);
   for(const path of [`/jobs/${f.job.id}/signatures`,`/clients/${f.client.id}/signatures`,'/retention/ready'])assert.ok(!JSON.stringify(await h.json(path,undefined,h.owner)).includes(f.client.name),'Normal lists and expiry queues hide retained signed identity');
   await h.json(`/signatures/${r.id}`,undefined,f.prep,403);assert.equal((await h.request(`/api/blotter/signatures/${r.id}/files/signed`,undefined,f.prep)).status,403);
@@ -187,6 +244,8 @@ test('SIGN-002 / ERASURE-002: record/class/job holds, clocks, pending refusal, p
   assert.ok((await h.json(`/signatures/${r.id}`,undefined,h.owner)).signers.every(s=>s.connection_ip&&s.connection_user_agent),'Connection evidence is retained with the signed record');
   await h.json('/retention/ready/confirm',{kind:'signature',id:r.id,reason:'Retention period ended'},f.prep,403);
   const expiry=await h.json('/retention/ready/confirm',{kind:'signature',id:r.id,reason:'Retention period ended'},h.owner);assert.ok(expiry.effects.some(e=>e.table==='b_signatures'&&e.count>0));const erased=await h.json(`/signatures/${r.id}`,undefined,h.owner);assert.equal(erased.signed_sha256,done.signed_sha256);assert.ok(erased.signers.every(s=>s.connection_ip===null&&s.connection_user_agent===null),'Expiry erases connection evidence with the signed record');assert.equal(erased.hasSigned,false);assert.equal(erased.hasCertificate,false);assert.equal((await h.request(`/api/blotter/signatures/${r.id}/files/signed`,undefined,h.owner)).status,404);assert.ok(!(await h.json('/retention/ready',undefined,h.owner)).ready.some(x=>x.kind==='signature'&&x.id===r.id));
+  for(const field of ['reminder_hours','reminder_set_at','reminder_set_by'])assert.equal(erased[field],null);
+  assert.equal(erased.events.find(e=>e.action==='reminder')?.detail,'[erased]');
   const latest=await(await h.request('/api/blotter/backup',undefined,h.owner)).text();copy=await harness();await copy.json('/restore',{archive:stale,journal:latest,confirm:'RESTORE'},copy.owner,409);const journal=await h.json('/erasure-journal',undefined,h.owner);assert.ok(journal.epoch>0&&journal.receipts.some(x=>x.id===receipt.id));
  }finally{await copy?.close();await h.close();}
 });
@@ -205,12 +264,18 @@ test('SIGN-002: Form 2848 needs a staff remote-authentication attestation, the r
   const poa={...plain(await pdfWith(['Form 2848 Power of Attorney and Declaration of Representative','Taxpayer: Mia Chen'])),title:'Power of attorney',contactIds:[f.client.contacts[0].id,rep],fields:[...fields(f).slice(0,4),...repFields]};
   const d=await h.json(`/jobs/${f.job.id}/signatures`,poa,f.prep);assert.equal(d.attestation_required,1);
   const r=await h.json(`/signatures/${d.id}/send`,{revision:d.revision},f.prep);assert.equal(r.invitations.length,1,'The staff representative gets no portal invitation');
+  const scheduled=await h.json(`/signatures/${r.id}/reminders`,{revision:r.revision,hours:1},f.prep);
+  await h.scheduled(Date.parse(scheduled.reminder_set_at)+3_600_000);
+  assert.equal(reminderMail(h).length,0,'The scheduler waits for remote authentication');
   const t=token(r.invitations[0]);let v=await open(h,t,r.id);assert.equal(v.attestationRequired,true);assert.equal(v.canSign,false);
   assert.match((await sign(h,t,r.id,v,409)).error,/remote-authentication attestation/);
   const attest={contactId:f.client.contacts[0].id,method:'photo_id_video',verifier:'Pat Harper',verifiedOn,items:['name','ssn_or_itin','address','date_of_birth'],secondaryDocument:'Utility bill matching name and address'};
   await h.json(`/signatures/${r.id}/attestations`,{...attest,items:['name']},f.prep,400);
   await h.json(`/signatures/${r.id}/attestations`,attest,f.outside,404);
   await h.json(`/signatures/${r.id}/attestations`,attest,f.prep);await h.json(`/signatures/${r.id}/attestations`,attest,f.prep,409);
+  const attested=await h.json(`/signatures/${r.id}`,undefined,f.prep),due=Date.parse(attested.attestations[0].recorded_at)+3_600_000;
+  await h.scheduled(due-1);assert.equal(reminderMail(h).length,0);
+  await h.scheduled(due);assert.deepEqual(reminderMail(h).map(m=>m.to),[r.signers.filter(s=>s.signer_kind==='contact').map(s=>s.email)]);
   let mine=await h.json(`/signatures/${r.id}/signing`,undefined,f.prep);assert.equal(mine.canSign,false,'Sequential: the client signs first');
   await h.json(`/signatures/${r.id}/staff-sign`,signBody(mine),f.prep,409);
   v=await open(h,t,r.id);assert.equal(v.canSign,true);await sign(h,t,r.id,v,200,{},{'user-agent':'synthetic-blotter-browser/2','CF-Connecting-IP':'198.51.100.7'});

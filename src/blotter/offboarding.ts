@@ -51,6 +51,9 @@ async function plan(db: D1Database, actor: Actor, body: Data) {
   const problems: string[] = [];
   if (!await eligible(db, work, ['preparer', 'reviewer'])) problems.push(`${work} is not an active member who can prepare work`);
   const o = await owned(db, leaver), swap = (person: string | null, to: string) => person === leaver ? to : person;
+  const movesReminders = o.signatures.some(s => s.move_reminder_hours);
+  const reminderSuccessor = movesReminders ? await stmt(db,"SELECT id FROM oa_operators WHERE email=? AND status IN ('active','invited')",work).first<{id:string}>() : null;
+  if (movesReminders && !reminderSuccessor) problems.push(`Invite ${work} before transferring scheduled signature reminders`);
   const jobs = o.jobs.map((j): Data => {
     const to = { preparer: swap(j.preparer_email, work), reviewer: swap(j.reviewer_email, review), manager: swap(j.manager_email, review), partner: swap(j.partner_email, review) };
     const reasons = to.reviewer === to.preparer || (j.status === 'review' && to.reviewer === j.submitted_by) ? [`${to.reviewer} cannot review their own work`] : [];
@@ -66,7 +69,7 @@ async function plan(db: D1Database, actor: Actor, body: Data) {
   const reviews = [...o.jobs, ...o.rules].some(x => x.reviewer_email === leaver || x.manager_email === leaver || x.partner_email === leaver) || o.proposals.length > 0 || o.batches.length > 0 || o.clients.some(c => c.partner_email === leaver);
   if (reviews && !await eligible(db, review, ['reviewer'])) problems.push(`${review} is not an active reviewer or the principal`);
   for (const line of [...jobs, ...rules]) for (const reason of line.reasons) problems.push(`${line.client} ${line.title ?? line.template}: ${reason}`);
-  const result = { email: leaver, name: member.name, active: !!member.active, workSuccessor: work, reviewSuccessor: review, ...o, jobs, rules, problems };
+  const result = { email: leaver, name: member.name, active: !!member.active, workSuccessor: work, reviewSuccessor: review, reminderSuccessorId: reminderSuccessor?.id ?? null, ...o, jobs, rules, problems };
   return { ...result, fingerprint: await digest(JSON.stringify(result)) };
 }
 
@@ -78,6 +81,10 @@ export async function commitOffboarding(db: D1Database, actor: Actor, body: Data
   insist(!p.problems.length, `Resolve first: ${p.problems.join('; ')}`, 409);
   const at = now(), leaver = p.email, rewrite = (steps: Data[]) => JSON.stringify(steps.map(s => s?.assigneeEmail === leaver ? { ...s, assigneeEmail: p.workSuccessor } : s));
   const statements: D1PreparedStatement[] = [];
+  const signatureRequests = p.signatures.filter(s => s.move_requester).length;
+  const signatureReminders = p.signatures.filter(s => s.move_reminder_hours).length;
+  if (p.reminderSuccessorId) statements.push(...guard(db,`EXISTS(SELECT 1 FROM oa_operators o WHERE o.id=? AND o.email=? AND o.status IN ('active','invited')
+    AND (o.role='owner' OR EXISTS(SELECT 1 FROM b_members m WHERE m.email=o.email AND m.active=1 AND m.role IN ('preparer','reviewer'))))`,p.reminderSuccessorId,p.workSuccessor));
   for (const j of p.jobs) {
     // Each job must still be at its previewed revision, so nothing changed underneath the preview.
     const [check, release] = guard(db, "EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND status<>'signed_off')", j.id, j.revision);
@@ -117,12 +124,12 @@ export async function commitOffboarding(db: D1Database, actor: Actor, body: Data
     stmt(db, 'DELETE FROM b_timers WHERE person_email=?', leaver),
     ...p.time.filter(t => !t.status).map(t => stmt(db, "INSERT INTO b_time_status(entry_id,person_email,week_start,status,submitted_at) VALUES(?,?,?,'submitted',?)", t.id, leaver, weekStart(t.date), at)),
     stmt(db, 'DELETE FROM b_activity_consent WHERE person_email=?', leaver),
-    ...transferSignatures(db,actor,p.signatures,leaver,p.workSuccessor),
+    ...transferSignatures(db,actor,p.signatures,leaver,p.workSuccessor,p.reminderSuccessorId),
     ...deactivation(db, leaver),
-    audit(db, actor, 'member.offboarded', leaver, `work to ${p.workSuccessor}, reviews to ${p.reviewSuccessor}: ${p.signatures.length} pending signature requests, ${p.jobs.length} jobs, ${p.tasks.length} tasks, ${p.rules.length} recurring rules, ${p.notices.length} notices, ${p.threads.length} discussions, ${p.portal.length} client questions and to-dos, ${p.proposals.length} proposals, ${p.batches.length} message batches, ${p.templates.length} templates${p.timer ? `, timer on ${p.timer.title} since ${p.timer.started_at} discarded` : ''}, ${p.time.filter(t => !t.status).length} time entries submitted, ${p.keys.length} agent keys and ${p.sessions} sessions revoked`),
+    audit(db, actor, 'member.offboarded', leaver, `work to ${p.workSuccessor}, reviews to ${p.reviewSuccessor}: ${signatureRequests} pending signature requests, ${signatureReminders ? `${signatureReminders} signature reminder schedules, ` : ''}${p.jobs.length} jobs, ${p.tasks.length} tasks, ${p.rules.length} recurring rules, ${p.notices.length} notices, ${p.threads.length} discussions, ${p.portal.length} client questions and to-dos, ${p.proposals.length} proposals, ${p.batches.length} message batches, ${p.templates.length} templates${p.timer ? `, timer on ${p.timer.title} since ${p.timer.started_at} discarded` : ''}, ${p.time.filter(t => !t.status).length} time entries submitted, ${p.keys.length} agent keys and ${p.sessions} sessions revoked`),
   );
   await atomic(db, actor, statements);
-  return { email: leaver, active: false, moved: { signatures:p.signatures.length, clients:p.clients.length, jobs: p.jobs.length, tasks: p.tasks.length, rules: p.rules.length, notices: p.notices.length, threads: p.threads.length, portal: p.portal.length, proposals: p.proposals.length, batches: p.batches.length, templates: p.templates.length } };
+  return { email: leaver, active: false, moved: { signatures:signatureRequests, ...(signatureReminders ? { signatureReminders } : {}), clients:p.clients.length, jobs: p.jobs.length, tasks: p.tasks.length, rules: p.rules.length, notices: p.notices.length, threads: p.threads.length, portal: p.portal.length, proposals: p.proposals.length, batches: p.batches.length, templates: p.templates.length } };
 }
 
 /** Deactivating a member revokes every session and agent key they hold; reactivation needs a new sign-in and new keys. */

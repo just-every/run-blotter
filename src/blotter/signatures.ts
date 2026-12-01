@@ -4,7 +4,7 @@ import { runtimeBindings, type Bindings } from '../auth.server';
 import { recipientFor, contactGuard } from './client-recipients';
 import { decodeFile, issueLink, sendMail } from './documents';
 import { base64, preparePdf } from './signatures-pdf';
-import { openSignatureJob, sameRequest, signatureDetail, signatureEvent, signerRows, staffSignature, voidSignature } from './signatures-store';
+import { currentSignatureRoster, openSignatureJob, sameRequest, signatureDetail, signatureEvent, signerRows, staffSignature, voidSignature } from './signatures-store';
 import { accessActor, canAccessClient } from './permissions';
 import { classifyForm } from './signatures-forms';
 import { staffRef } from './signatures-staff';
@@ -125,6 +125,7 @@ const dueSignatureReminders = `
     AND s.status='pending' AND s.signer_kind='contact' AND c.active=1 AND c.authorized=1 AND c.signer=1
     AND c.portal=1 AND c.request_consent=1 AND c.email_consent=1 AND c.email<>''
     AND EXISTS (SELECT 1 FROM b_portal_links l WHERE l.job_id=j.id AND l.contact_id=c.id AND l.revoked_at IS NULL)
+    AND ${currentSignatureRoster('j.client_id','r.id','r.attempt')}
     AND (r.attestation_required=0 OR a.recorded_at IS NOT NULL)
     AND (r.mode='parallel' OR NOT EXISTS (SELECT 1 FROM b_signature_signers prior
       WHERE prior.request_id=r.id AND prior.attempt=r.attempt AND prior.ordinal<s.ordinal AND prior.status<>'signed'))

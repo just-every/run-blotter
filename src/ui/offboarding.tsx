@@ -22,7 +22,8 @@ export function Offboarding({ state, members, run }: { state: Row; members: Row[
     {plan && <article className="record">
       <h3>Transfer from {plan.name}</h3>
       <ul className="list">
-        {plan.signatures.map((s:Row)=><li key={s.id}>Pending signature “{s.title}” ({s.status}) → {plan.workSuccessor}</li>)}
+        {plan.signatures.filter((s:Row)=>s.move_requester).map((s:Row)=><li key={s.id}>Pending signature “{s.title}” ({s.status}) → {plan.workSuccessor}</li>)}
+        {plan.signatures.filter((s:Row)=>s.move_reminder_hours).map((s:Row)=><li key={`${s.id}-reminders`}>Scheduled signature reminders for “{s.title}” ({s.move_reminder_hours} hours) → {plan.workSuccessor}</li>)}
         {plan.clients.map((c:Row) => <li key={c.id}>{c.name}: client partner and assigned team responsibility</li>)}
         {plan.jobs.map((j: Row) => <li key={j.id}>{j.client} · {j.title} · {j.period_label}: preparer {j.to.preparer}, reviewer {j.to.reviewer}{j.to.manager ? `, manager ${j.to.manager}` : ''}</li>)}
         {plan.tasks.map((t: Row) => <li key={t.job_id + t.ordinal}>Task “{t.label}” on {t.job} → {plan.workSuccessor}</li>)}

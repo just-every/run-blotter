@@ -395,8 +395,10 @@ Staff with working access can set a schedule for a pending request with
 reminders or `null` to turn them off. The hourly scheduler sends one portal email
 per eligible contact signer after the configured wait. A sequential signer’s wait
 begins when the preceding signatures are in, or when staff save the schedule if
-that is later. Declining, voiding and completing the request stop dispatch.
-A fresh signing attempt starts with reminders off.
+that is later. When a remote-authentication attestation is required, the wait also
+depends on when staff record it. Dispatch requires current working job access and
+the authority to sign on the frozen roster. Declining, voiding and completing the
+request stop dispatch. A fresh signing attempt starts with reminders off.
 
 Each invitation uses the existing contact-bound portal. `/portal/:token/signatures/:id`
 returns that signer's fields and consent version. `/sign` needs the current revision/attempt,
@@ -406,7 +408,10 @@ Completed signed PDFs and certificates are under `/signatures/:id/files/signed` 
 `/files/certificate`, with the same contact-scoped download routes. The certificate states
 that portal possession does not verify identity, and records typed signatures, consent,
 link id, times, order and hashes; connection IP and browser details are not collected.
-Pending requests transfer in the ordinary offboarding batch. Completed attribution stays.
+The offboarding preview includes pending requests and active reminder schedules.
+The principal’s approved batch transfers these to the work successor, who must
+have a staff account for a schedule to transfer. The wait and earlier delivery
+attribution stay with the request. Future dispatch uses the successor’s working access.
 Signed documents join retention clocks, holds, erasure preview/receipt and restore fencing;
 restored pending requests remain held until explicitly resent. Signature-complete automation
 uses the same scoped, budgeted, live-authority and once-only effect transaction.
