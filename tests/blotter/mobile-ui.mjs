@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {chromium, expect} from '@playwright/test';
-import {readFile, mkdir} from 'node:fs/promises';
+import {PDFDocument, PDFDict, PDFName, PDFNumber, PDFRawStream} from 'pdf-lib';
+import {readFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {harness} from './harness.mjs';
 
-const launch = () => chromium.launch({headless:true, ...(process.env.BLOTTER_CHROMIUM_PATH ? {executablePath:process.env.BLOTTER_CHROMIUM_PATH} : {}), args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
+const launch = (args=[]) => chromium.launch({headless:true, ...(process.env.BLOTTER_CHROMIUM_PATH ? {executablePath:process.env.BLOTTER_CHROMIUM_PATH} : {}), args:['--no-sandbox','--use-mock-keychain','--password-store=basic',...args]});
 const cookies = (h,cookie) => cookie.split('; ').map(c => {const at=c.indexOf('=');return {name:c.slice(0,at),value:c.slice(at+1),url:h.origin};});
 async function fixture() {
  const h=await harness();
@@ -166,4 +169,112 @@ export async function mobileUploadJourney(h,f,bytes) {
   await proof(page,'portal-upload-filed',request);await accessibility(page);
   await context.close();
  }finally{await browser.close();}
+}
+
+// Two synthetic camera pages. Distinct gray headers identify them, a dark left
+// margin shows whether the crop removed pixels, and patterned bodies span chunks.
+async function cameraFixture(path) {
+ const width=960,height=1280;
+ const frame=header=>{
+  const pixels=Buffer.alloc(width*height*3/2,128);let noise=header;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   noise^=noise<<13;noise^=noise>>>17;noise^=noise<<5;
+   pixels[y*width+x]=x<width/5?16:y<height/8?header:16+(noise>>>24)%220;
+  }
+  return Buffer.concat([Buffer.from('FRAME\n'),pixels]);
+ };
+ const first=frame(210),second=frame(68);
+ await writeFile(path,Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F1:1 Ip A0:0 C420\n`),...Array(4).fill(first),...Array(4).fill(second)]));
+}
+
+/** Exercises the scanner through the portal and opens the result through the staff door. */
+export async function mobileScanJourney(h,f) {
+ const directory=await mkdtemp(join(tmpdir(),'blotter-camera-'));
+ let browser;
+ try{
+  const videoPath=join(directory,'statement.y4m');await cameraFixture(videoPath);
+  browser=await launch(['--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+videoPath]);
+  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:1000},permissions:['camera']});
+  const page=await context.newPage();
+  await page.goto(h.origin+'/portal/'+f.token);
+  const request=panel(page,'Multi-page statement');
+  await keyboard(request.getByRole('button',{name:'Scan with camera',exact:true}));
+  await keyboard(request.getByRole('button',{name:'Open camera',exact:true}));
+  const take=request.getByRole('button',{name:'Take photo',exact:true});
+  await expect(take).toBeEnabled();
+  const track=await request.locator('video').evaluateHandle(video=>video.srcObject.getVideoTracks()[0]);
+  for(const [n,light] of [[1,true],[2,false]]){
+   await page.waitForFunction(light=>{
+    const video=document.querySelector('video');
+    if(!video?.videoWidth)return false;
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(video,video.videoWidth/2,video.videoHeight/16,1,1,0,0,1,1);
+    return (ctx.getImageData(0,0,1,1).data[0]>150)===light;
+   },light);
+   await take.press('Enter');
+   await expect(request.getByRole('img',{name:`Photo of page ${n}`,exact:true})).toBeVisible();
+  }
+  const left=request.getByRole('group',{name:'Page 1',exact:true}).getByRole('slider',{name:'Crop left',exact:true});
+  await left.fill('20');await expect(left).toHaveValue('20');
+  await keyboard(request.getByRole('button',{name:'Move page 2 earlier',exact:true}));
+  await expect(request.getByRole('group',{name:'Page 2',exact:true}).getByRole('slider',{name:'Crop left',exact:true})).toHaveValue('20');
+  await proof(page,'portal-scanned-statement',request);
+  await accessibility(page);
+  await keyboard(request.getByRole('button',{name:'Save as PDF',exact:true}));
+  await expect(request.getByText('Scanned statement.pdf · Pages: 2')).toBeVisible();
+  assert.equal(await track.evaluate(track=>track.readyState),'ended','Saving releases the camera');
+  await track.dispose();
+  const downloadEvent=page.waitForEvent('download');
+  await keyboard(request.getByRole('link',{name:'Download PDF',exact:true}));
+  const download=await downloadEvent,saved=await readFile(await download.path());
+  assert.equal(download.suggestedFilename(),'Scanned statement.pdf');
+  assert.ok(saved.length>262144,'The scanned PDF spans multiple chunks');
+  await page.route('**/packet-uploads/*/chunks',async route=>{
+   const response=await route.fetch();assert.equal(response.status(),200);await route.abort('connectionreset');
+  },{times:1});
+  await keyboard(request.getByRole('button',{name:'Upload file',exact:true}));
+  await expect(request.getByRole('alert')).toContainText('Confirmed chunks remain');
+  const [staged,...otherUploads]=await h.json(f.path);
+  assert.deepEqual(otherUploads,[]);
+  assert.deepEqual([staged.name,staged.pageCount,staged.receivedBytes],['Scanned statement.pdf',2,262144]);
+  await page.reload();
+  const retry=request.getByRole('button',{name:'Retry upload',exact:true});
+  await expect(retry).toBeDisabled();
+  await request.getByLabel('Reselect the exact original to resume').setInputFiles({name:staged.name,mimeType:'application/pdf',buffer:saved});
+  await keyboard(retry);
+  await expect(request.getByRole('status')).toContainText('Filed');
+
+  await ready(h,context,page);await page.goto(h.origin+'/app?job='+f.job.id);
+  const link=page.getByRole('link',{name:staged.name,exact:true});
+  await expect(link).toHaveCount(1);
+  const response=await page.request.get(new URL(await link.getAttribute('href'),h.origin).href);
+  assert.equal(response.status(),200);assert.equal(response.headers()['content-type'],'application/pdf');
+  const received=await response.body();assert.deepEqual(received,saved);
+  const detail=await h.json('/jobs/'+f.job.id,undefined,h.owner);
+  assert.deepEqual(detail.requests.map(r=>r.files.map(file=>[file.name,file.uploaded_by])),[[[staged.name,'portal contact '+f.client.contacts[0].id]],[]]);
+
+  const pdf=await PDFDocument.load(received);
+  assert.equal(pdf.getPageCount(),2);
+  const photos=pdf.getPages().map(page=>{
+   const images=page.node.Resources().lookup(PDFName.of('XObject'),PDFDict);
+   assert.equal(images.keys().length,1);
+   const image=images.lookup(images.keys()[0],PDFRawStream);
+   return {width:image.dict.lookup(PDFName.of('Width'),PDFNumber).asNumber(),height:image.dict.lookup(PDFName.of('Height'),PDFNumber).asNumber(),jpeg:Buffer.from(image.getContents()).toString('base64')};
+  });
+  assert.deepEqual(photos.map(({width,height})=>[width,height]),[[960,1280],[768,1280]],'Only the page moved to second is cropped');
+  const levels=await page.evaluate(async photos=>{
+   const samples=[];
+   for(const {jpeg} of photos){
+    const image=new Image();image.src='data:image/jpeg;base64,'+jpeg;await image.decode();
+    const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+    const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+    samples.push([0.05,0.5].map(x=>ctx.getImageData(Math.floor(x*image.width),64,1,1).data[0]));
+   }
+   return samples;
+  },photos);
+  assert.ok(levels[0][0]<35&&levels[0][1]>35&&levels[0][1]<110,'Second capture is first, with its dark margin');
+  assert.ok(levels[1].every(level=>level>165),'First capture is second, with the dark margin removed');
+  await context.close();
+ }finally{await browser?.close();await rm(directory,{recursive:true,force:true});}
 }

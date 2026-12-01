@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { harness } from './harness.mjs';
 import { accountingPacket } from './document-packet-fixture.mjs';
-import { mobileUploadJourney } from './mobile-ui.mjs';
+import { mobileScanJourney, mobileUploadJourney } from './mobile-ui.mjs';
 const hash = b => createHash('sha256').update(b).digest('hex');
 const tokenOf = r => new URL(r.portalUrl).pathname.split('/').at(-1);
 let serial=0;
@@ -62,6 +62,7 @@ test('MOBILE-001 browser recovery preserves one exact original, attributed custo
   await restored.close();restored=await harness();
   await restored.json('/restore',{archive,journal,confirm:'RESTORE'},restored.owner,409);
   const browserFixture=await fixture(h);await mobileUploadJourney(h,browserFixture,bytes);
+  const scanFixture=await fixture(h);await mobileScanJourney(h,scanFixture);
  }finally{await restored?.close();await h.close();}
 });
 
