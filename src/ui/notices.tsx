@@ -36,7 +36,7 @@ function NoticeResponse({ notice, actor, events, run, tick }: { notice: Row; act
   const canDraft = notice.status === 'open' && !actor.readOnly && notice.assignee_email === actor.email;
   const canApprove = notice.status === 'open' && !actor.readOnly && actor.role !== 'preparer' && latest?.drafted_by !== actor.email;
   const submission = approved && events.findLast(e => e.kind === 'response_submitted' && e.at >= approved.approved_at);
-  const submissionEvidence = approved && events.some(e => e.at >= approved.approved_at && e.file_sha256
+  const submissionEvidence = submission?.result === 'accepted' && events.some(e => e.at >= approved.approved_at && e.file_sha256
     && (e.kind === 'receipt' || (e.kind === 'response_submitted' && e.result === 'accepted')));
   return <details>
     <summary>Response letter and packet</summary>
@@ -90,7 +90,8 @@ function NoticeDetail({ id, actor, run, tick }: { id: string; actor: Row; run: R
   if (!d) return <p>Opening notice…</p>;
   const n = d.notice, canEdit = n.status === 'open' && !actor.readOnly, withFiles = d.events.filter((e: Row) => e.file_sha256);
   return <div className="stack">
-    <p className="muted">{d.client.name} · {n.agency} {n.notice_type} · {n.tax_period} · notice dated {day(n.notice_date)} · source {d.source.name} ({d.source.channel === 'portal' ? 'client upload' : d.source.uploaded_by})</p>
+    <p className="muted">{d.client.name} · {n.agency} {n.notice_type} · {n.tax_period} · notice dated {day(n.notice_date)}
+      {d.source ? ` · source ${d.source.name} (${d.source.channel === 'portal' ? 'client upload' : d.source.uploaded_by})` : ' · source file unavailable'}</p>
     <p>Respond by <strong>{day(n.response_due)}</strong> {n.due_verified_at ? <small className="muted">verified by {n.due_verified_by} {when(n.due_verified_at)}</small> : <small className="error">not verified against the notice yet</small>}</p>
     <p className="muted">Assigned to {n.assignee_email} · authorization: {n.authorization || 'none recorded'}{n.plan && ` · plan: ${n.plan}`}</p>
     {n.status === 'closed' && <p className="notice">Closed {n.outcome === 'resolved' ? 'as resolved' : 'as a documented exception'} by {n.closed_by} {when(n.closed_at)}: {n.outcome_note}</p>}

@@ -126,7 +126,7 @@ Gap:
 
 Status: **done**.
 
-Evidence: `src/blotter/notices.ts`; `src/ui/notices.tsx`; `migrations/core/0124_notice_responses.sql`; `tests/blotter/flows.test.mjs` (DUE-002 / NOTICE-002 tax notice journey)
+Evidence: `src/blotter/notices.ts`; `src/ui/notices.tsx`; `migrations/core/0124_notice_responses.sql`; `tests/blotter/flows.test.mjs` (DUE-002 / NOTICE-002 tax notice journey); `tests/blotter/notice-responses.test.mjs` (scoped browser draft, approval and ZIP download, cross-client evidence denial, live grant revocation, exact and attributed backup and restore, client erasure and stale archive refusal)
 
 Gap:
 

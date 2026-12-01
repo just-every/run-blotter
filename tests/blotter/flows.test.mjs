@@ -934,6 +934,10 @@ test('DUE-002 / NOTICE-002 tax notices: verify deadlines, approve and export the
   await add({ kind: 'note', note: 'Too late' }, 409);
   // A documented exception closes without evidence, by the assignee, a reviewer or the principal.
   const other = await h.json('/notices', { ...base, noticeType: 'CP14', assigneeEmail: 'reviewer@example.test' }, h.owner);
+  const otherPath = `/notices/${other.notice.id}/responses`;
+  const { latest: unprintable } = await h.json(otherPath, { letter: 'Response reference 郵', evidence: [], previousId: null }, reviewer);
+  await h.json(`${otherPath}/${unprintable.id}/approve`, {}, reviewer, 403);
+  assert.match((await h.json(`${otherPath}/${unprintable.id}/approve`, {}, h.owner, 400)).error, /unsupported by its font/);
   await h.json(`/notices/${other.notice.id}/close`, { outcome: 'exception', note: 'Client engaged other counsel' }, preparer, 403);
   await h.json(`/notices/${other.notice.id}/close`, { outcome: 'exception' }, reviewer, 400);
   assert.equal((await h.json(`/notices/${other.notice.id}/close`, { outcome: 'exception', note: 'Client engaged other counsel' }, reviewer)).notice.outcome, 'exception');
