@@ -16,7 +16,7 @@ import { tr, type Key, type Language } from '../i18n/catalog';
 import { contactGuard } from './client-recipients';
 import type { Bindings } from '../auth.server';
 import { runtimeBindings } from '../auth.server';
-import { portalJob } from './documents';
+import { decodeFile, portalJob } from './documents';
 import { flowSteps } from './flow';
 import { notify } from './notifications';
 import { clientStatus } from './statuses';
@@ -24,7 +24,8 @@ import { engagementOnly, localize, render, templateFiles, translationWarning, us
 import { recipientFor } from './client-recipients';
 import { clientGrantSql } from './access-sql';
 import { firmSettings, localClock } from './firm';
-import { atomic, audit, date, email, guard, human, id, insist, need, now, optional, readableJob, rows, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
+import { atomic, audit, date, email, guard, human, id, insist, need, now, optional, readableJob, rows, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data, digest } from './model';
+import { transactionStatementExists } from './transaction-source';
 
 const CLIENT = 'client (portal link)';
 const MAX_OPEN_QUESTIONS = 20;
@@ -37,7 +38,12 @@ export async function clientProgress(db: D1Database, j: Data,contactId?:string,l
   const [requests, steps, todos] = await Promise.all([
     contactId ? rows(db,`SELECT r.status FROM b_requests r WHERE r.job_id=? AND ${contactRequestSql()}`,j.id,contactId) : rows(db,'SELECT status FROM b_requests WHERE job_id=? AND organizer_active=1',j.id),
     flowSteps(db, j),
-    rows(db, "SELECT COUNT(*) n FROM b_portal_items WHERE job_id=? AND kind='todo' AND status='open'", j.id),
+    rows(db, `SELECT
+      (SELECT COUNT(*) FROM b_portal_items WHERE job_id=? AND kind='todo' AND status='open') +
+      (SELECT COUNT(*) FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
+       WHERE q.job_id=? AND q.status='waiting' AND r.answered_at IS NULL AND (? IS NULL OR r.contact_id=?)
+       AND ${transactionStatementExists(true)}) n`,
+      j.id, j.id, contactId ?? null, contactId ?? null),
   ]);
   const applicable = steps.filter(s => s.state !== 'not_applicable'), done = applicable.filter(s => s.state === 'done').length;
   const outstanding = requests.filter(r => r.status === 'requested').length, accepted = requests.filter(r => r.status === 'accepted').length;
@@ -65,7 +71,17 @@ async function items(db: D1Database, jobId: string, staff: boolean, contactId?: 
   return { messages: all.filter(i => i.kind !== 'todo').map(shown), todos: all.filter(i => i.kind === 'todo').map(shown) };
 }
 
-export async function portalItems(db: D1Database, j: Data,contactId?:string,language:Language='en') { return { progress: await clientProgress(db, j,contactId,language), ...await items(db, j.id, false, contactId) }; }
+export async function portalItems(db: D1Database, j: Data, contactId: string, language: Language = 'en') {
+  const [progress, conversation, transactionQuestions] = await Promise.all([
+    clientProgress(db, j, contactId, language), items(db, j.id, false, contactId),
+    rows(db, `SELECT r.id,r.ordinal,r.prompt,r.answer,r.answered_at,r.receipt_name,
+      q.line_ref,q.posted_on,q.description,q.amount_cents,q.currency
+      FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
+      WHERE q.job_id=? AND r.contact_id=? AND q.erased_at IS NULL AND q.status IN ('waiting','resolved')
+      AND ${transactionStatementExists(true)} ORDER BY q.prepared_at,q.id,r.ordinal`, j.id, contactId),
+  ]);
+  return { progress, ...conversation, transactionQuestions };
+}
 export async function staffPortal(db: D1Database, j: Data) { return { progress: await clientProgress(db, j), ...await items(db, j.id, true) }; }
 
 const linkGuard = (db: D1Database, linkId: string) => guard(db, "EXISTS(SELECT 1 FROM b_portal_links l JOIN b_jobs j ON j.id=l.job_id WHERE l.id=? AND l.revoked_at IS NULL AND l.expires_at>? AND j.status<>'signed_off' AND EXISTS(SELECT 1 FROM b_client_contacts c JOIN b_clients e ON e.id=c.client_id WHERE c.id=l.contact_id AND c.client_id=j.client_id AND c.authorized=1 AND c.active=1 AND c.portal=1 AND c.request_consent=1 AND e.lifecycle='active'))", linkId, now());
@@ -104,6 +120,33 @@ export async function completeTodo(env: Bindings, token: string, todoId: string,
     release, clientAudit(db, 'portal.todo_done', todo.id, short(response ? `${todo.body}: ${response}` : todo.body))]);
   await notify(env, [todo.owner_email], { kind: 'client_todo_done', jobId: j.id, summary: `${j.client_name} completed “${short(todo.body)}” on ${j.title} ${j.period_label}` });
   return { id: todo.id, status: 'done' };
+}
+
+/** A transaction reply and its receipt commit together, for the addressed contact and round. */
+export async function answerTransactionQuestion(env: Bindings, token: string, roundId: string, body: Data) {
+  const db = runtimeBindings(env).DB, { link, job: j, contact } = await portalJob(db, token);
+  const sql = `SELECT r.answered_at FROM b_transaction_rounds r JOIN b_transaction_questions q ON q.id=r.question_id
+    WHERE r.id=? AND q.job_id=? AND r.contact_id=? AND q.erased_at IS NULL AND q.status IN ('waiting','resolved')
+    AND ${transactionStatementExists(true)}`;
+  const args = [roundId, j.id, contact.id];
+  const round = await stmt(db, sql, ...args).first<Data>();
+  insist(round, 'Transaction question not found', 404);
+  insist(!round.answered_at, 'This transaction question already has a reply', 409);
+  const answer = text(body.answer, 'Your answer', 2000);
+  insist(body.receipt && typeof body.receipt === 'object' && !Array.isArray(body.receipt), 'Attach a receipt');
+  const receipt = decodeFile(body.receipt);
+  const sha256 = await digest(receipt.bytes);
+  const [check, release] = linkGuard(db, link.id);
+  await clientWrite(db, [check,
+    ...contactGuard(db, j.client_id, contact.id, 'request', contact.revision),
+    ...guard(db, `EXISTS(${sql} AND r.answered_at IS NULL AND q.status='waiting')`, ...args),
+    stmt(db, `UPDATE b_transaction_rounds SET answer=?,answered_at=?,receipt_name=?,receipt_mime=?,receipt_size=?,receipt_sha256=?,receipt_base64=? WHERE id=?`,
+      answer, now(), receipt.name, receipt.mime, receipt.bytes.length, sha256, receipt.encoded, roundId),
+    release, clientAudit(db, 'transaction.answered', j.id, `round ${roundId}; contact ${contact.id}`),
+  ]);
+  await notify(env, [j.reviewer_email], { kind: 'client_todo_done', jobId: j.id,
+    summary: `${j.client_name} sent transaction evidence for ${j.title} ${j.period_label}` });
+  return { id: roundId, status: 'answered' };
 }
 
 async function staffJob(db: D1Database, actor: Actor, jobId: string) {

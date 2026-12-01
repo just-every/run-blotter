@@ -162,6 +162,14 @@ Evidence: `tests/blotter/question-triage.test.mjs` — The staff Inbox moves a p
 
 Gap: Connected mailbox queues, work conversion and linking, scheduled send, no-reply reminders, forwarding addresses, and counts across staff and mailboxes remain open.
 
+## LEDGER-002 — Transaction questions and close evidence
+
+Status: **partial**.
+
+Evidence: `tests/blotter/transaction-questions.test.mjs` — “LEDGER-002: statement-line questions retain client receipts and reviewer decisions and block sign-off until resolved” (exact statement and receipt hashes and bytes, native job and contact scope, portal link and source revocation, browser preparation, reply and review, attributed withdrawal, follow-up and resolution, full transaction record archive round trip, erasure preview and stale-restore refusal).
+
+Gap: Manual statement-line questions and receipt review are implemented. Connected QBO and Xero source selection and snapshots, reconciliation and prior-period variance analysis, and their inherited activation evidence remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

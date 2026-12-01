@@ -4,15 +4,16 @@ import { atomic, audit, digest, Fault, guard, id, insist, now, stmt, type Actor,
 import { source, staffFile, scopeGuard, CONTACT_OK } from './document-source';
 import { gateLockedSql, gateRefusal } from './payment-gates';
 
-/** No documents import: these headers also avoid a documents/share circular dependency. */
-async function downloadResponse(db: D1Database, file: Data) {
+export function fileDownload(file: Data, bytes: Uint8Array<ArrayBuffer>) {
   const safeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'text/plain'];
-  return new Response(await documentBytes(db,file), { headers: {
+  return new Response(bytes, { headers: {
     'content-type': safeTypes.includes(file.mime) ? file.mime : 'application/octet-stream',
     'content-disposition': `attachment; filename="${String(file.name).replace(/[^A-Za-z0-9._ -]/g, '_')}"`,
     'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
   } });
 }
+
+const downloadResponse = async (db: D1Database, file: Data) => fileDownload(file, await documentBytes(db, file));
 
 /** Staff scope is unchanged by client grants. Audit and source/authority guards commit together. */
 export async function staffDownload(db: D1Database, actor: Actor, fileId: string) {

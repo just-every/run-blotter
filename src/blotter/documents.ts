@@ -21,7 +21,9 @@ export function decodeFile(body: Data) {
   const mime = optional(body.mime, 'File type', 100) || 'application/octet-stream';
   const encoded = text(body.contentBase64, 'File contents', 1_398_104);
   insist(/^[A-Za-z0-9+/]*={0,2}$/.test(encoded), 'File contents must be base64');
-  const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  let decoded: string;
+  try { decoded = atob(encoded); } catch { insist(false, 'File contents must be base64'); }
+  const bytes = Uint8Array.from(decoded, c => c.charCodeAt(0));
   insist(bytes.length > 0 && bytes.length <= MAX_BYTES, 'Files must be between 1 byte and 1 MiB');
   return { name, mime, encoded, bytes };
 }

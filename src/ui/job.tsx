@@ -1,3 +1,4 @@
+import { TransactionQuestions } from './transaction-questions';
 import { SignatureRequests } from './signatures';
 import { EfileAuthorizations } from './efile-authorizations';
 import { AiAssistance } from './ai-assistance';
@@ -105,6 +106,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
         {detail.reminders.length > 0 && <details><summary>Reminder history ({detail.reminders.length})</summary><ul>{detail.reminders.map((m: Row) => <li key={m.id}>{when(m.sent_at)} to {m.to_email} by {who(people, m.sent_by)}{m.proposal_id ? ' (approved preparation)' : ''}: {m.delivery}{JSON.parse(m.attachments ?? '[]').length > 0 && <small className="muted"> · attached {JSON.parse(m.attachments).map((f: Row) => f.name).join(', ')}</small>}</li>)}</ul></details>}
       </section>
     </div></Blotter>
+    {job.access === 'full' && <TransactionQuestions key={job.id} detail={detail} actor={actor} run={run} tick={tick} />}
     <Deliverables contacts={detail.contacts} job={job} deliverables={detail.deliverables} run={run} />
     <DocumentCustody jobId={job.id} run={run} tick={tick} />
     {job.access === 'full' && <ResolutionCases key={job.id} jobId={job.id} run={run} actor={actor} tick={tick} />}

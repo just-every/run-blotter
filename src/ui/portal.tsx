@@ -1,3 +1,4 @@
+import { PortalTransactionQuestions } from './transaction-questions';
 import { PortalUpload } from './portal-upload';
 import { PortalSignatures } from './signatures';
 import { AiDisclosure } from './ai-disclosure';
@@ -45,6 +46,7 @@ function PortalPage({ view, error, setError, path, load }: { view?: Row; error: 
         {view.sharedFiles?.length > 0 && <section className="panel" aria-labelledby="shared-files"><h2 id="shared-files">{t('portal.sharedFiles')}</h2><ul>{view.sharedFiles.map((f: Row) => <li key={f.file_key}><a href={`${path}/files/${encodeURIComponent(f.file_key)}`}>{f.name}</a> · {Math.ceil(f.size / 1024)} KB</li>)}</ul></section>}
         <PortalOrganizers path={path} busy={busy} act={act} reload={load} />
         <ClientTasks tasks={view.tasks} />
+        <PortalTransactionQuestions questions={view.transactionQuestions ?? []} path={path} busy={busy} act={act} reload={load} />
         <PortalConversation view={view} path={path} busy={busy} act={act} reload={load} />
         <PortalSignatures path={path} busy={busy} act={act} /><PortalDeliverables path={path} busy={busy} act={act} />
         <PortalCredentials path={path} busy={busy} act={act} />
