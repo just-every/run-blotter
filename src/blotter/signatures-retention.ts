@@ -1,6 +1,6 @@
 // SIGN-002 adapters for ERASURE-002's existing preview/approval/journal engine.
 import { lit, type Context, type Step } from './erasure-scope';
-import { rows, type Data } from './model';
+import { rows, stmt, type Data } from './model';
 import { addYears, localDate, type Clocked } from './retention-clock';
 
 // A completed proposal retains its entire version family, including partial prior signatures.
@@ -23,7 +23,7 @@ export function signatureExpiryEffects(requestId:string,at:string) {
     {table:'b_signature_signers',label:'Signer personal fields, entered text, connection evidence and decline reasons',where:`request_id=${r}`,set:"name='[erased]',email='[erased]',values_json=NULL,portal_link_id=NULL,decline_reason=NULL,connection_ip=NULL,connection_user_agent=NULL",action:'redact' as const},
     {table:'b_signature_attestations',label:'Remote-authentication attestations: verifier, items checked and notes (method, dates and recorder stay)',where:`request_id=${r}`,set:"verifier='[erased]',items='[]',secondary_document=NULL,note=NULL",action:'redact' as const},
     {table:'b_signature_events',label:'Signature event detail (action, author and time stay)',where:`request_id=${r}`,set:"detail='[erased]'",action:'redact' as const},
-    {table:'b_signatures',label:'Original, signed PDF, certificate and field labels (ids, authors, dates and SHA-256 stay)',where:`id=${r} AND erased_at IS NULL`,set:`title='[erased]',source_name='[erased]',source_base64=NULL,signed_base64=NULL,certificate_base64=NULL,fields='[]',void_reason=NULL,erased_at=${lit(at)}`,action:'redact' as const},
+    {table:'b_signatures',label:'Original, signed PDF, certificate and field labels (ids, authors, dates and SHA-256 stay)',where:`id=${r} AND erased_at IS NULL`,set:`title='[erased]',source_name='[erased]',source_base64=NULL,signed_base64=NULL,certificate_base64=NULL,fields='[]',void_reason=NULL,reminder_hours=NULL,reminder_set_at=NULL,reminder_set_by=NULL,erased_at=${lit(at)}`,action:'redact' as const},
   ];
 }
 export function signatureErasureSteps(x:Context):Step[] {
@@ -37,7 +37,7 @@ export function signatureErasureSteps(x:Context):Step[] {
       {cls,table:'b_signature_attestations',action:'redact',label:'Uncompleted signature attestations: verifier, items checked and notes',where:child,set:"verifier='[erased]',items='[]',secondary_document=NULL,note=NULL"},
       {cls,table:'b_signature_events',action:'redact',label:'Uncompleted signature timeline details',where:child,set:"detail='[erased]'"},
       {cls,table:'b_signature_deliveries',action:'redact',label:'Signature invitation provider details',where:child,set:"delivery='[erased]'"},
-      {cls,table:'b_signatures',action:'redact',label:'Uncompleted signature request PDFs and fields',where:own,set:`title='[erased]',source_name='[erased]',source_base64=NULL,signed_base64=NULL,certificate_base64=NULL,fields='[]',void_reason=NULL,erased_at=${lit(x.at)}`},
+      {cls,table:'b_signatures',action:'redact',label:'Uncompleted signature request PDFs and fields',where:own,set:`title='[erased]',source_name='[erased]',source_base64=NULL,signed_base64=NULL,certificate_base64=NULL,fields='[]',void_reason=NULL,reminder_hours=NULL,reminder_set_at=NULL,reminder_set_by=NULL,erased_at=${lit(x.at)}`},
     ];
     return x.held.client||x.held.classes.includes(cls)?list.map(s=>({...s,held:true,where:'0'})):list;
   });
@@ -52,6 +52,11 @@ export async function signatureOpenWork(db:D1Database,clientId:string) {
 export async function signatureOutsideCopies(db:D1Database,clientId:string) {
   const out:Data[]=[],mail=await rows(db,`SELECT count(*) n FROM b_signature_deliveries d JOIN b_signatures s ON s.id=d.request_id JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=? AND d.delivery LIKE 'accepted by %'`,clientId);
   if(Number(mail[0].n)){out.push({source:'signature-invitations',label:'Signature invitations delivered through the mail provider',owner:'The mail provider (provider-retained)',count:Number(mail[0].n),kind:'observed'},{source:'signature-recipient-mail',label:'Signature invitations in recipients’ mailboxes',owner:'The recipients (recipient-controlled)',count:Number(mail[0].n),kind:'observed'});}
+  const reminders=await stmt(db,`SELECT count(*) n FROM b_signature_events e JOIN b_signatures s ON s.id=e.request_id
+    JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=? AND e.action='reminder' AND e.detail LIKE 'accepted by %'`,clientId).first<{n:number}>();
+  if(reminders?.n)out.push(
+    {source:'signature-reminder-mail',label:'Signature reminders delivered through the mail provider',owner:'The mail provider (provider-retained)',count:reminders.n,kind:'observed'},
+    {source:'signature-reminder-recipient-mail',label:'Signature reminders in recipients’ mailboxes',owner:'The recipients (recipient-controlled)',count:reminders.n,kind:'observed'});
   const downloads=await rows(db,`SELECT a.actor,count(*) n FROM b_audit a WHERE a.action='signature.downloaded' AND json_valid(a.detail) AND json_extract(a.detail,'$.channel')='staff' AND a.object_id IN (SELECT id FROM b_jobs WHERE client_id=?) GROUP BY a.actor`,clientId);
   for(const d of downloads)out.push({source:'signature-downloads',label:'Signature PDFs and certificates downloaded',owner:d.actor,count:Number(d.n),kind:'observed'});
   const portalDownloads=await rows(db,`SELECT count(*) n FROM b_signature_events e JOIN b_signatures s ON s.id=e.request_id JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=? AND e.action='downloaded'`,clientId);

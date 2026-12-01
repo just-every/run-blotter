@@ -130,8 +130,8 @@ const dueSignatureReminders = `
       WHERE prior.request_id=r.id AND prior.attempt=r.attempt AND prior.ordinal<s.ordinal AND prior.status<>'signed'))
     AND unixepoch(max(r.reminder_set_at,coalesce(a.recorded_at,r.reminder_set_at),
       coalesce((SELECT max(prior.signed_at) FROM b_signature_signers prior
-        WHERE r.mode='sequential' AND prior.request_id=r.id AND prior.attempt=r.attempt AND prior.ordinal<s.ordinal),r.reminder_set_at)))
-      + r.reminder_hours*3600 <= unixepoch(?)
+        WHERE r.mode='sequential' AND prior.request_id=r.id AND prior.attempt=r.attempt AND prior.ordinal<s.ordinal),r.reminder_set_at)),'subsec')
+      + r.reminder_hours*3600 <= unixepoch(?,'subsec')
     AND NOT EXISTS (SELECT 1 FROM b_signature_events e WHERE e.id='signature-reminder:'||r.id||':'||r.attempt||':'||s.ordinal)`;
 
 const reminderClaimed='Portal reminder claimed; provider outcome not recorded';
@@ -139,7 +139,7 @@ const reminderClaimed='Portal reminder claimed; provider outcome not recorded';
 export async function runSignatureReminders(env:Bindings,at:Date) {
   const bindings=runtimeBindings(env),db=bindings.DB,dueAt=at.toISOString();
   const due=await rows(db,`SELECT r.id,r.job_id,r.attempt,r.revision,r.reminder_set_by,s.ordinal,c.id contact_id,c.email,c.language
-    ${dueSignatureReminders} ORDER BY r.reminder_set_at,r.id,s.ordinal LIMIT 100`,dueAt);
+    ${dueSignatureReminders} ORDER BY r.reminder_set_at,r.id,s.ordinal`,dueAt);
   for(const r of due) {
     const staff=await stmt(db,`SELECT o.id,o.email,o.display_name,CASE WHEN o.role='owner' THEN 'owner' ELSE m.role END role
       FROM oa_operators o LEFT JOIN b_members m ON m.email=o.email AND m.active=1 WHERE o.id=? AND o.status='active'`,r.reminder_set_by)
@@ -148,21 +148,24 @@ export async function runSignatureReminders(env:Bindings,at:Date) {
     const actor=await accessActor(db,{id:staff.id,email:staff.email,name:staff.display_name,role:staff.role,channel:'person'});
     if(actor.readOnly)continue;
     const deliveryId=`signature-reminder:${r.id}:${r.attempt}:${r.ordinal}`;
+    let link;
     try {
       await job(db,actor,r.job_id);
-      const link=await issueLink(db,actor,r.job_id,bindings.AUTH_ORIGIN,r.contact_id,{replaceExisting:false});
+      link=await issueLink(db,actor,r.job_id,bindings.AUTH_ORIGIN,r.contact_id,{replaceExisting:false});
       const [stillDue,release]=guard(db,`EXISTS (SELECT 1 ${dueSignatureReminders} AND r.id=? AND r.revision=? AND c.id=? AND c.email=? AND c.language IS ?)`,
         dueAt,r.id,r.revision,r.contact_id,r.email,r.language);
       const [open,closed]=openSignatureJob(db,r.job_id,actor);
       await atomic(db,actor,[stillDue,open,...link.statements,
         ...signatureEvent(db,r,'reminder',actor.email,reminderClaimed,r.contact_id,dueAt,deliveryId),closed,release]);
-      const language=isLanguage(r.language)?r.language:'en';
-      const delivery=await sendMail(bindings,deliveryId,r.email,tr(language,'mail.signature.reminder.subject'),
-        [tr(language,'mail.signature.reminder.body'),link.url,tr(language,'mail.signature.optional')].join('\n'));
-      await stmt(db,'UPDATE b_signature_events SET detail=? WHERE id=? AND detail=?',delivery,deliveryId,reminderClaimed).run();
     } catch(error) {
       // A changed request or authority, or another scheduler's claim, leaves no mail to send.
       if(!(error instanceof Fault)||![403,404,409].includes(error.status))throw error;
+      continue;
     }
+    const language=isLanguage(r.language)?r.language:'en';
+    const delivery=await sendMail(bindings,deliveryId,r.email,tr(language,'mail.signature.reminder.subject'),
+      [tr(language,'mail.signature.reminder.body'),link.url,tr(language,'mail.signature.optional')].join('\n'))
+      .catch(()=> 'failed: mail delivery unavailable');
+    await stmt(db,'UPDATE b_signature_events SET detail=? WHERE id=? AND detail=?',delivery,deliveryId,reminderClaimed).run();
   }
 }

@@ -38,6 +38,38 @@ export async function signatureAppJourney(h,f){
  }finally{await browser.close();}
 }
 
+export async function signatureReminderJourney(h,f,request){
+ const evidence=process.env.BLOTTER_SIGNATURE_EVIDENCE;if(!evidence)return;
+ await mkdir(evidence,{recursive:true});
+ const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});
+ try{
+  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1440,height:1000}});
+  await context.addCookies(h.owner.split('; ').map(c=>{const at=c.indexOf('=');return {name:c.slice(0,at),value:c.slice(at+1),url:h.origin};}));
+  const page=await context.newPage(),url=h.origin+'/app?job='+f.job.id;
+  await page.goto(url);
+  if(new URL(page.url()).pathname==='/setup'){await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Finish setup'}).click();await page.waitForURL('**/app');await page.goto(url);}
+  const requestButton=page.getByRole('button',{name:request.title,exact:true});
+  await requestButton.click();
+  await page.getByText('Automatic signature reminders',{exact:true}).click();
+  await page.getByLabel('Hours before each signer is reminded',{exact:true}).fill('2');
+  await page.getByRole('button',{name:'Schedule portal reminders',exact:true}).click();
+  await page.getByText('On · one portal reminder per signer after 2 hours of waiting',{exact:true}).waitFor();
+  await page.reload();
+  await requestButton.click();
+  const settings=page.locator('details').filter({has:page.getByText('Automatic signature reminders',{exact:true})});
+  await settings.getByText('On · one portal reminder per signer after 2 hours of waiting',{exact:true}).waitFor();
+  for(const width of [1440,390]){
+   await page.setViewportSize({width,height:1000});
+   await settings.scrollIntoViewIfNeeded();
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await settings.screenshot({path:`${evidence}/staff-signature-reminders-${width}.png`});
+  }
+  await settings.getByRole('button',{name:'Turn off reminders',exact:true}).click();
+  await page.getByRole('status').getByText('Signature reminders turned off',{exact:true}).waitFor();
+  await context.close();
+ }finally{await browser.close();}
+}
+
 /** Inspect the three inherited staff screens while the pending requester is active. */
 export async function signatureOwnerJourney(h,f,pending,transfer){
  const evidence=process.env.BLOTTER_SIGNATURE_EVIDENCE;if(!evidence)return;

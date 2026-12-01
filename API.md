@@ -390,6 +390,14 @@ field. Read `/signatures/:id`, then explicitly `/send` with its revision. Declin
 requests resend as a fresh attempt; `/void` needs revision and reason and prevents signing.
 IRS e-file authorizations and KBA-required forms refuse this general-signing door.
 
+Staff with working access can set a schedule for a pending request with
+`POST /signatures/:id/reminders` and `{revision, hours}`. Use 1–168 hours to enable
+reminders or `null` to turn them off. The hourly scheduler sends one portal email
+per eligible contact signer after the configured wait. A sequential signer’s wait
+begins when the preceding signatures are in, or when staff save the schedule if
+that is later. Declining, voiding and completing the request stop dispatch.
+A fresh signing attempt starts with reminders off.
+
 Each invitation uses the existing contact-bound portal. `/portal/:token/signatures/:id`
 returns that signer's fields and consent version. `/sign` needs the current revision/attempt,
 explicit consent/intent, consentVersion and values keyed by field id; `/decline` needs a
