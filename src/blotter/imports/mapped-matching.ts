@@ -30,6 +30,10 @@ export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], mar
       if(!c||c.lifecycle!=='active'||c.entity_type!==g.entity_type||!candidates.some(n=>n.id===c.id)&&!previous)parsed.diagnostics.push({severity:'error',code:'INVALID_MATCH',message:`${g.name}: select a matching active entity of the same type`});
       else{
         matchRevision=c.revision;
+        const existingFields = JSON.parse(c.fields);
+        const differing = Object.entries(JSON.parse(g.fields)).filter(([key, value]) => value !== existingFields[key]).map(([key]) => key);
+        if (differing.length) parsed.diagnostics.push({ severity: 'warning', code: 'MATCH_FIELDS_UNCHANGED',
+          message: `${g.name}: matching keeps the existing fields. These incoming values stay in the original file only: ${differing.map(key => 'field:' + key).join(', ')}` });
         const existing=await rows(db,'SELECT * FROM b_client_contacts WHERE client_id=?',c.id);
         for(const source of contacts){
           const match=existing.find(n=>source.email?n.email===source.email:n.name===source.name);

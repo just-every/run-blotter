@@ -23,10 +23,16 @@ Additional columns stay in the stored original file and produce a warning; they 
 
 The repository includes an [example client list](https://github.com/just-every/run-blotter/blob/main/fixtures/client-list.csv), including an extra column to demonstrate the warning.
 
+For a Blotter client profiles export, define matching client fields in the
+destination and upload the original download. Keep the
+`blotter_profile_csv_v1` column so Blotter can recover spreadsheet-escaped
+values. The file carries client names, source IDs and custom fields. Use a
+practice archive to move complete client records and their related data.
+
 ## Preview and import
 
 1. Open **Move in → Client list file** and choose your CSV, or paste it into **CSV contents**.
-2. Press **Preview (dry run)**. Check the client list, counts, warnings and errors. No records are written by the preview.
+2. Check the mapping under **Map CSV columns**. Press **Preview (dry run)** and check the client list, counts, warnings and errors. The preview writes no records.
 3. Resolve any errors, preview again and press **Import these clients**. This imports exactly the file you reviewed. A changed file needs a new preview. Importing the same file again returns the same import instead of duplicating it.
 4. Under **Import journal**, choose **View journal** to inspect progress, the original file's name and its SHA-256 hash. If a large import stops part-way, use **Resume**.
 

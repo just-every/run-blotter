@@ -28,7 +28,7 @@ export function ImportEntityDecision({ client, decision, change }: { client: Row
       }}>
         <option value="" disabled>Choose how to handle this entity</option>
         <option value="create">Keep separate: create a new entity</option>
-        {candidates.map(candidate => <option key={candidate.id} value={`match:${candidate.id}`}>Match existing: {candidate.name}</option>)}
+        {candidates.map(candidate => <option key={candidate.id} value={`match:${candidate.id}`}>Record source only: {candidate.name}</option>)}
       </select>
     </label>
     <ul>{candidates.map(candidate => <li key={candidate.id}>{candidate.name}: {candidate.reasons.join(', ')}</li>)}</ul>

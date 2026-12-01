@@ -4,7 +4,7 @@
 import { documentAuthority, freshAccess, requireClient, requireDocument } from './permissions';
 import { insist, rows, stmt, type Actor, type Data } from './model';
 
-const lists = new Set(['/state','/inbox','/search','/board','/calendar','/queue','/plan','/v1/work','/v1/clients','/clients/segment','/clients/profiles.csv','/context','/views','/work-types','/messages/templates','/team','/notifications','/notifications/settings','/signatures/awaiting']);
+const lists = new Set(['/state','/inbox','/search','/board','/calendar','/queue','/plan','/v1/work','/v1/clients','/clients/segment','/clients/profiles.csv','/rules','/context','/views','/work-types','/messages/templates','/team','/notifications','/notifications/settings','/signatures/awaiting']);
 const resources:Record<string,string>={
   jobs:'SELECT client_id FROM b_jobs WHERE id=?',
   requests:'SELECT j.client_id FROM b_requests r JOIN b_jobs j ON j.id=r.job_id WHERE r.id=?',
@@ -79,6 +79,11 @@ export async function accessGate(db:D1Database,actor:Actor,request:Request) {
   }
   if(!write && lists.has(path))return;
   if(actor.financial && !write && financialReads.has(path))return;
+  if (write && path === '/rules/preview') {
+    const { clientId } = await request.clone().json() as Data;
+    await requireClient(db, actor, String(clientId ?? ''));
+    return;
+  }
   const [,kind,key]=path.split('/');
   if(kind==='clients' && key && !['fields'].includes(key)) {await requireClient(db,actor,decodeURIComponent(key));return;}
   if(kind==='deliverables' && key==='versions') {

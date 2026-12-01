@@ -73,8 +73,10 @@ test('PORTAL-002 / BASE-001 / ERASURE-002: invited contacts sign in with a secon
     await h.json('/portal-branding', { accent: '#1f6f50', logo: upload }, reviewer, 403);
     await h.json('/portal-branding', { logo: { name: 'logo.svg', mime: 'image/svg+xml', contentBase64: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64') } }, h.owner, 400);
     await h.json('/portal-branding', { accent: 'green' }, h.owner, 400);
-    const branded = await h.json('/portal-branding', { accent: '#1F6F50', logo: upload }, h.owner);
-    assert.deepEqual([branded.accent, await h.json('/client/branding', undefined, '')], ['#1f6f50', branded]);
+    const presentation = { displayName: 'Cedar Books', welcomeMessage: 'Welcome to our client workspace.' };
+    await h.json('/portal-branding', { accent: '#1F6F50', logo: upload }, h.owner);
+    const branded = await h.json('/portal-branding', presentation, h.owner);
+    assert.deepEqual(await h.json('/client/branding', undefined, ''), { ...presentation, accent: '#1f6f50', logo: branded.logo });
     const served = await h.request(branded.logo);
     assert.deepEqual([served.headers.get('content-type'), served.headers.get('x-content-type-options'), Buffer.from(await served.arrayBuffer()).equals(logo)], ['image/png', 'nosniff', true]);
     const tokenFrom = (to, kind, n = -1) => h.mails.filter(m => m.to.includes(to) && m.text.includes(`/client?${kind}=`)).at(n).text.match(new RegExp(`/client\\?${kind}=(p[il]_[0-9a-f]{64})`))[1];
@@ -260,11 +262,13 @@ test('PORTAL-002 / BASE-001 / ERASURE-002: invited contacts sign in with a secon
     const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     assert.ok(!/p[ils]_[0-9a-f]{64}/.test(archive), 'No portal token in the archive');
     restored = await harness({ bindings: { MAIL_API_KEY: 'synthetic-blotter-18' } });
+    assert.deepEqual(await restored.json('/client/branding'), { displayName: null, welcomeMessage: null, logo: null, accent: null });
     await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge }, restored.owner);
     const carried = (await restored.json(`/clients/${birch.id}/portal-access`, undefined, restored.owner)).grants;
     assert.deepEqual(carried.map(g => [g.email, g.status, g.factor]).sort(), [['pat@example.test', 'active', false], ['sam@example.test', 'active', false]]);
     assert.equal((await restored.request(`/api/blotter/client/entities/${birch.id}`, undefined, later.cookie)).status, 401);
     assert.deepEqual(await restored.json('/client/branding', undefined, ''), branded, 'The branding is firm configuration and crosses the archive');
+    assert.deepEqual(await h.json('/client/branding'), branded, 'Restoring another installation leaves the source presentation unchanged');
 
     // Whole-client erasure (ERASURE-002): Birch's grants are revoked, and an account that opens no other entity loses its address and factor.
     const archived = await h.json(`/clients/${birch.id}/detail`, undefined, h.owner);

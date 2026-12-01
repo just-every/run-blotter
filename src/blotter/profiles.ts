@@ -5,8 +5,8 @@
 // previewed bulk field change that only touches the clients it lists.
 import { atomic, audit, date, digest, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 import { clientScopeParams, clientScopeSql } from './access-sql';
-import { readClients } from './client-read';
-import { csvCell } from './export-csv';
+import { profileCsvCell, profileCsvMarker } from './export-csv';
+import { freshAccess } from './permissions';
 
 export type FieldDef = { key: string; label: string; type: 'text' | 'number' | 'date' | 'choice'; choices: string; required: number };
 const RELATIONSHIPS = ['parent', 'subsidiary', 'household', 'member'];
@@ -19,7 +19,12 @@ export function fieldValue(def: FieldDef, raw: unknown): { value: string } | { e
   const value = raw === undefined || raw === null ? '' : String(raw).trim();
   if (!value) return def.required ? { error: `${def.label} is required` } : { value: '' };
   if (value.length > 200) return { error: `${def.label} must be at most 200 characters` };
-  if (def.type === 'number') return /^-?\d+(\.\d+)?$/.test(value) ? { value: String(Number(value)) } : { error: `${def.label} must be a number` };
+  if (def.type === 'number') {
+    const number = Number(value);
+    // Stored numbers use Number's canonical form, including exponents.
+    return /^-?\d+(\.\d+)?(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(number)
+      ? { value: String(number) } : { error: `${def.label} must be a number` };
+  }
   if (def.type === 'date') { try { return { value: date(value, def.label) }; } catch { return { error: `${def.label}: use a valid YYYY-MM-DD date` }; } }
   if (def.type === 'choice') { const choices: string[] = JSON.parse(def.choices); return choices.includes(value) ? { value } : { error: `${def.label} must be one of: ${choices.join(', ')}` }; }
   return { value };
@@ -96,33 +101,50 @@ export async function groups(db: D1Database) {
   return list.map(g => ({ ...g, members: members.filter(m => m.group_id === g.id) }));
 }
 
+function profileSelection(actor: Actor, query: Data) {
+  const groupId = String(query.groupId ?? ''), tag = String(query.tag ?? '').trim().toLowerCase(), field = String(query.field ?? ''), value = String(query.value ?? '');
+  const filtered = !!(groupId || tag || field);
+  if (field) insist(/^[a-z][a-z0-9_]*$/.test(field), 'Unknown client field');
+  return {
+    filtered,
+    from: `FROM b_clients c WHERE c.merged_into IS NULL AND c.erased_at IS NULL AND ${clientScopeSql('c.id')}
+      AND (?='' OR c.id IN (SELECT client_id FROM b_client_group_members WHERE group_id=?))
+      AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?) ORDER BY c.name,c.id`,
+    params: [...clientScopeParams(actor), groupId, groupId, tag, tag, field, field, value],
+  };
+}
+
 /** Clients in a group, with a tag, and/or with one field value. */
 export async function segment(db: D1Database, actor: Actor, query: Data) {
   need(actor, 'owner', 'reviewer');
-  const groupId = String(query.groupId ?? ''), tag = String(query.tag ?? '').trim().toLowerCase(), field = String(query.field ?? ''), value = String(query.value ?? '');
-  insist(groupId || tag || field, 'Choose a group, a tag or a field');
-  if (field) insist(/^[a-z][a-z0-9_]*$/.test(field), 'Unknown client field');
-  return rows(db, `SELECT * FROM b_clients c WHERE c.merged_into IS NULL AND ${clientScopeSql('c.id')}
-    AND (?='' OR c.id IN (SELECT client_id FROM b_client_group_members WHERE group_id=?))
-    AND (?='' OR EXISTS(SELECT 1 FROM json_each(c.tags) WHERE value=?)) AND (?='' OR json_extract(c.fields,'$.'||?)=?) ORDER BY c.name,c.id`,
-    ...clientScopeParams(actor), groupId, groupId, tag, tag, field, field, value);
+  const selection = profileSelection(actor, query);
+  insist(selection.filtered, 'Choose a group, a tag or a field');
+  const clients = await rows(db, `SELECT c.* ${selection.from}`, ...selection.params);
+  return clients.map(client => ({ ...client, ssn_last4: client.ssn_last4 ? '•••••' + client.ssn_last4 : '' }));
 }
 
 /** Export the current client list or the same query used to filter a segment. */
 export async function exportProfiles(db: D1Database, actor: Actor, query: Data) {
   need(actor, 'owner', 'reviewer');
-  const [clients, defs] = await Promise.all([
-    query.groupId || String(query.tag ?? '').trim() || query.field ? segment(db, actor, query) : readClients(db, actor),
-    fieldDefs(db),
+  await freshAccess(db, actor);
+  const selection = profileSelection(actor, query);
+  const since = new Date(Date.now() - 5 * 60_000).toISOString();
+  const [confirmed, done] = guard(db, 'EXISTS(SELECT 1 FROM b_access_stepups WHERE session_id=? AND email=? AND verified_at>?)', actor.sessionId ?? '', actor.email, since);
+  const [, clients, defs] = await atomic(db, actor, [confirmed,
+    stmt(db, `SELECT c.id,c.name,c.fields ${selection.from}`, ...selection.params),
+    stmt(db, 'SELECT key FROM b_client_fields ORDER BY label,key'),
+    audit(db, actor, 'clients.profiles_exported', 'clients', selection.filtered ? 'Filtered client profiles' : 'All visible client profiles'),
+    done,
   ]);
-  const header = ['client_id', 'client_name', ...defs.map(def => `field:${def.key}`)];
-  const data = clients.map(client => {
+  const keys = (defs.results as { key: string }[]).map(def => def.key);
+  const header = ['client_id', 'client_name', ...keys.map(key => `field:${key}`), profileCsvMarker];
+  const data = (clients.results as Data[]).map(client => {
     const fields = JSON.parse(client.fields);
-    return [client.id, client.name, ...defs.map(def => fields[def.key] ?? '')];
+    return [client.id, client.name, ...keys.map(key => fields[key] ?? ''), '1'];
   });
-  await atomic(db, actor, [audit(db, actor, 'clients.profiles_exported', 'clients', `${clients.length} clients`)]);
-  return new Response([header, ...data].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', { headers: {
-    'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="client-profiles.csv"', 'cache-control': 'no-store',
+  return new Response([header, ...data].map(row => row.map(profileCsvCell).join(',')).join('\r\n') + '\r\n', { headers: {
+    'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="client-profiles.csv"',
+    'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
   } });
 }
 

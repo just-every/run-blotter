@@ -5,7 +5,7 @@ import { contactValues } from '../client-contacts';
 import { fieldValue, type FieldDef } from '../profiles';
 import { insist, type Data } from '../model';
 import { MARKETING_FIELDS, sourceMarketing } from './marketing';
-import { parseCsv } from './csv';
+import { parseClientCsv } from './csv';
 import { importTargetId, NAMESPACE } from './client-list';
 
 export const MAPPED_VERSION = 'client-list-v2';
@@ -13,7 +13,7 @@ export const MAPPED_FIELDS = ['client_name','client_id','entity_type','ein','abn
 export const bindingId = (sourceId: string) => 'csv:' + sha256(sourceId);
 export function importColumns(csv: unknown, defs: FieldDef[]) {
   insist(typeof csv === 'string' && Buffer.byteLength(csv) <= 1_000_000, 'Choose a CSV of at most 1 MB');
-  const { headers } = parseCsv(csv), fields = [...MAPPED_FIELDS,...defs.map(d=>'field:'+d.key)];
+  const { headers } = parseClientCsv(csv), fields = [...MAPPED_FIELDS,...defs.map(d=>'field:'+d.key)];
   return { headers, fields, defaults:Object.fromEntries(fields.filter(f=>!MARKETING_FIELDS.includes(f) && headers.includes(f)).map(f=>[f,f])) };
 }
 export function mappedSource(raw: unknown, filename: unknown, defs: FieldDef[], choices: unknown) {
@@ -24,7 +24,7 @@ export function mappedSource(raw: unknown, filename: unknown, defs: FieldDef[], 
   insist(new Set(selected.map(([,v])=>v)).size===selected.length, 'Map each source column only once');
   const columns = Object.fromEntries(selected) as Record<string,string>;
   insist(columns.client_name, 'Map the client name column');
-  const parsed = parseCsv(csv), name = typeof filename==='string' && filename.trim() ? filename.trim().slice(0,200) : 'clients.csv';
+  const parsed = parseClientCsv(csv), name = typeof filename==='string' && filename.trim() ? filename.trim().slice(0,200) : 'clients.csv';
   insist(parsed.rows.length>0 && parsed.rows.length<=2000, 'Import between 1 and 2,000 rows per file');
   insist(!csv.includes('\0'), 'The CSV contains a NUL character');
   const diagnostics: Diagnostic[] = [], groups = new Map<string,Data>();

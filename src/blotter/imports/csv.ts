@@ -1,5 +1,18 @@
 // RFC 4180 reader from just-every/run-satchel src/satchel/imports/csv.ts (MIT).
 import { insist } from '../model';
+import { profileCsvMarker, readProfileCsvCell } from '../export-csv';
+
+export function parseClientCsv(raw: string) {
+  const csv = parseCsv(raw);
+  if (!csv.headers.includes(profileCsvMarker)) return csv;
+  const headers = csv.headers.filter(header => header !== profileCsvMarker);
+  insist(headers.includes('client_id') && headers.includes('client_name') &&
+    headers.every(header => header === 'client_id' || header === 'client_name' || header.startsWith('field:')) &&
+    csv.rows.every(({ value }) => value[profileCsvMarker] === '1'), 'Invalid Blotter client profiles CSV format');
+  return { headers, rows: csv.rows.map(({ line, value }) => ({
+    line, value: Object.fromEntries(headers.map(header => [header, readProfileCsvCell(value[header])])),
+  })) };
+}
 
 /** RFC 4180 fields, including quoted newlines and escaped quotes. */
 export function parseCsv(raw: string) {
