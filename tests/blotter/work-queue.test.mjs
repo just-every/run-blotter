@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium, expect } from '@playwright/test';
+import { harness } from './harness.mjs';
+
+async function openJobs(browser, h, session) {
+  const page = await browser.newPage({ ignoreHTTPSErrors: true });
+  page.setDefaultTimeout(15_000);
+  await page.context().addCookies(session.split('; ').map(cookie => {
+    const at = cookie.indexOf('=');
+    return { name: cookie.slice(0, at), value: cookie.slice(at + 1), url: h.origin };
+  }));
+  await page.goto(h.origin + '/app');
+  if (new URL(page.url()).pathname === '/setup') {
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Finish setup' }).click();
+    await page.waitForURL('**/app');
+  }
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
+  return page;
+}
+
+test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date order within each role’s access', async t => {
+  const h = await harness();
+  t.after(() => h.close());
+  const pat = 'pat@example.test', lee = 'lee@example.test', riley = 'riley@example.test';
+  for (const [email, name, role] of [[pat, 'Pat Morgan', 'preparer'], [lee, 'Lee Chen', 'preparer'], [riley, 'Riley Shah', 'reviewer']]) {
+    await h.json('/team', { email, name, role }, h.owner);
+    await h.json('/team/invite', { email }, h.owner);
+  }
+  const template = await h.json('/templates', {
+    name: 'Monthly close', recurrence: 'monthly', steps: 'Reconcile accounts\nCheck totals', requests: 'Bank statement',
+  }, h.owner);
+  async function start(name, dueDate, preparerEmail, reviewerEmail) {
+    const client = await h.json('/clients', { name }, h.owner);
+    return h.json('/jobs', {
+      clientId: client.id, templateId: template.id, periodStart: '2026-09-01',
+      dueDate, dueNote: 'Agreed close date', preparerEmail, reviewerEmail,
+    }, h.owner);
+  }
+  const late = await start('Alder Books', '2026-10-24', lee, 'owner@example.test');
+  const early = await start('Willow Press', '2026-10-10', pat, riley);
+  const detail = await h.json('/jobs/' + early.id, undefined, h.owner);
+  await h.json('/jobs/' + early.id + '/steps', { ordinal: 1, done: true }, h.owner);
+  const request = '/requests/' + detail.requests[0].id;
+  await h.json(request + '/files', { name: 'statement.txt', mime: 'text/plain', contentBase64: Buffer.from('Statement').toString('base64') }, h.owner);
+  await h.json(request + '/decide', { decision: 'accept' }, h.owner);
+
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const owner = await openJobs(browser, h, h.owner);
+  const table = owner.getByRole('table', { name: 'Jobs queue' });
+  const column = label => table.locator(`td[data-label="${label}"]`);
+  const clients = ['Willow Press', 'Alder Books'];
+  await expect(column('Client')).toHaveText(clients);
+  await expect(column('Due')).toHaveText([/Oct 10/, /Oct 24/]);
+  await expect(column('Job')).toHaveText(Array(2).fill('Monthly close · Sep 2026'));
+  await expect(column('Status')).toHaveText([/Open.*Planned/, /Open.*Planned/]);
+  await expect(column('Preparer')).toHaveText(['Pat Morgan', 'Lee Chen']);
+  await expect(column('Reviewer')).toHaveText(['Riley Shah', 'Principal']);
+  await expect(column('Outstanding')).toHaveText(['1 step · 0 documents', '2 steps · 1 document']);
+
+  const assignee = owner.getByLabel('Assignee', { exact: true });
+  const from = owner.getByLabel('Due from', { exact: true }), to = owner.getByLabel('Due to', { exact: true });
+  const [patQueue] = await Promise.all([
+    owner.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/blotter/queue' && url.searchParams.get('assignee') === pat;
+    }),
+    assignee.selectOption(pat),
+  ]);
+  assert.deepEqual((await patQueue.json()).map(job => job.id), [early.id]);
+  await expect(column('Client')).toHaveText([clients[0]]);
+  await assignee.selectOption(lee);
+  await expect(column('Client')).toHaveText([clients[1]]);
+  await from.fill('2026-10-01');
+  await to.fill('2026-10-10');
+  await expect(owner.getByText('No jobs match these filters.')).toBeVisible();
+  await owner.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(assignee).toHaveValue('');
+  await expect(from).toHaveValue('');
+  await expect(to).toHaveValue('');
+  await expect(column('Client')).toHaveText(clients);
+  await to.fill('2026-10-10');
+  await expect(column('Client')).toHaveText([clients[0]]);
+  await to.fill('');
+  await from.fill('2026-10-24');
+  await expect(column('Client')).toHaveText([clients[1]]);
+
+  const reviewer = await openJobs(browser, h, await h.login(riley));
+  const reviewQueue = reviewer.getByRole('table', { name: 'Jobs queue' });
+  await expect(reviewQueue.locator('td[data-label="Client"]')).toHaveText(clients);
+  await reviewQueue.getByRole('row').filter({ hasText: 'Alder Books' }).getByRole('button', { name: 'Open' }).click();
+  await expect(reviewer.getByRole('heading', { name: 'Alder Books · Monthly close' })).toBeVisible();
+
+  const preparer = await openJobs(browser, h, await h.login(pat));
+  const myQueue = preparer.getByRole('table', { name: 'Jobs queue' });
+  await expect(myQueue.locator('td[data-label="Client"]')).toHaveText([clients[0]]);
+  const myAssignee = preparer.getByLabel('Assignee', { exact: true });
+  await expect(myAssignee.getByRole('option', { name: 'Lee Chen' })).toHaveCount(0);
+  await myAssignee.selectOption(riley);
+  await expect(myQueue.locator('td[data-label="Client"]')).toHaveText([clients[0]]);
+  const filtered = await preparer.request.get(h.origin + '/api/blotter/queue?assignee=' + lee);
+  assert.equal(filtered.status(), 200);
+  assert.deepEqual(await filtered.json(), []);
+  assert.equal((await preparer.request.get(h.origin + '/api/blotter/jobs/' + late.id)).status(), 404);
+});

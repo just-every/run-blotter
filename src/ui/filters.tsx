@@ -1,4 +1,4 @@
-import { type Row } from './common';
+import { Field, type Row } from './common';
 import { statusLabel } from './statuses';
 
 export const PRIORITY: Record<string, string> = { low: 'Low', normal: 'Normal', high: 'High' };
@@ -7,8 +7,10 @@ export const NO_FILTERS = { workType: '', stage: '', subStatus: '', client: '', 
 export function AssigneeAndDueFilters({ people, filter, set }: { people: Row[]; filter: Row; set: (next: Row) => void }) {
   const change = (key: string) => (e: { target: { value: string } }) => set({ ...filter, [key]: e.target.value });
   return <>
-    <label>Assignee<select value={filter.assignee} onChange={change('assignee')}><option value="">Anyone</option>
-      {people.map((p: Row) => <option key={p.email} value={p.email}>{p.name}</option>)}</select></label>
+    <Field label="Assignee" name="assignee"><select name="assignee" value={filter.assignee} onChange={change('assignee')}>
+      <option value="">Anyone</option>
+      {people.map(p => <option key={p.email} value={p.email}>{p.name}</option>)}
+    </select></Field>
     <label>Due from<input type="date" value={filter.dueFrom} onChange={change('dueFrom')} /></label>
     <label>Due to<input type="date" value={filter.dueTo} onChange={change('dueTo')} /></label>
   </>;

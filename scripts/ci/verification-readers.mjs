@@ -51,6 +51,7 @@ const productReaders = new Set([
   'us.test.mjs',
   'vault.test.mjs',
   'work-bulk.test.mjs',
+  'work-queue.test.mjs',
 ]);
 const documents = new Set(['CONTRACT.md', 'ACCEPTANCE.md', 'CLAIMS.md', 'docs/CLAIMS.md', 'HANDOVER.md', 'STATUS.md']);
 const evidence = path => /^(?:evidence|\.artifacts)\/.+\.(?:md|txt|png|jpe?g|pdf)$/.test(path);
