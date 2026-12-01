@@ -40,7 +40,7 @@ function PortalPage({ view, error, setError, path, load }: { view?: Row; error: 
           <div className="split"><h2 id={`request-${r.id}`}>{r.label}</h2><Status value={r.status} /></div>
           {r.note && <p className="notice">{t('portal.asks', { note: r.note })}</p>}
           {r.files.map((f: Row) => <p key={f.uploadedAt + f.name} className="muted">{t('portal.uploadedFile', { name: f.name, when: when(f.uploadedAt) })}</p>)}
-          {view.collecting && r.status !== 'accepted' && <PortalUpload path={path} requestId={r.id} reload={load} />}
+          {view.collecting && r.status !== 'accepted' && <PortalUpload key={path} path={path} requestId={r.id} reload={load} />}
         </section>)}</Blotter>
         {view.sharedFiles?.length > 0 && <section className="panel" aria-labelledby="shared-files"><h2 id="shared-files">{t('portal.sharedFiles')}</h2><ul>{view.sharedFiles.map((f: Row) => <li key={f.file_key}><a href={`${path}/files/${encodeURIComponent(f.file_key)}`}>{f.name}</a> · {Math.ceil(f.size / 1024)} KB</li>)}</ul></section>}
         <PortalOrganizers path={path} busy={busy} act={act} reload={load} />

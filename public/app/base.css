@@ -135,6 +135,15 @@ pre {overflow:auto;max-height:360px;font:13px/1.6 var(--bl-font-mono);background
 .portal main {max-width:920px;margin:28px auto;padding:0 32px;display:grid;gap:16px;}
 .portal h1 {font-size:clamp(34px,4vw,52px);margin:0;line-height:1.16;}
 .portal .requests {display:grid;gap:14px;}
+.statement-scan .scan-preview {display:block;width:min(100%,26rem);border-radius:8px;margin-top:10px;}
+.scan-crop {position:relative;overflow:hidden;}
+.scan-crop img {display:block;width:100%;height:auto;}
+.scan-crop span {position:absolute;outline:2px solid white;box-shadow:0 0 0 100vmax rgb(0 0 0 / .55);pointer-events:none;}
+.scan-pages {list-style:none;padding:0;}
+.scan-pages fieldset {border:0;margin:0;min-width:0;padding:0;}
+.scan-pages legend {font-weight:600;padding:0;}
+.scan-edges {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;max-width:26rem;}
+.scan-edges input {padding:0;}
 
 @media(max-width:1050px) {.grid {grid-template-columns:1fr;}}
 @media(max-width:760px) {
