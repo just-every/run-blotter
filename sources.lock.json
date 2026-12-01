@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "3b2759c7d8c936df7a9f0e0b2b7d3925cf469e4486355d552a8cf897b70761bd",
+      "sha256": "6171b9dec824b260c8bd7c4cdbc59fce4c8ec88278bcc059f0de4695c6151c15",
       "executable": false
     },
     "deploy-demo.json": {
@@ -228,7 +228,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "d9bfd84daa05f2542b1f286796895423abd1554d4b494a278719c91d5f5fa730",
+      "sha256": "a9364f7043f863c8851989c955c803167bb13b5cfd7c19d8004146d97d93c1c5",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
