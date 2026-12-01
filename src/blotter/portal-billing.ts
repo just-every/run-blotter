@@ -26,7 +26,8 @@ export async function portalBilling(db: D1Database, client: Client, clientId: st
       WHERE ${contactInvoicesSql} ORDER BY p.created_at DESC,p.id`, clientId, contactId),
     stmt(db, `SELECT p.*,${invoiceBalanceSql('i')} balance_cents FROM b_invoice_installment_plans p JOIN b_invoices i ON i.id=p.invoice_id
       WHERE ${contactInvoicesSql} AND ${billingContactSql('i', 'p.contact_id')} AND p.status IN ('offered','accepted','held')
-      ORDER BY p.offered_at DESC,p.rowid DESC`, clientId, contactId),
+      AND EXISTS(SELECT 1 FROM b_portal_grants g WHERE g.account_id=? AND g.contact_id=p.contact_id AND g.client_id=i.client_id AND ${liveGrantSql('g')})
+      ORDER BY p.offered_at DESC,p.rowid DESC`, clientId, contactId, client.accountId),
     stmt(db, 'INSERT INTO b_audit(id,actor,action,object_id,detail,at) VALUES(?,?,?,?,?,?)',
       id(), `client portal (${client.email})`, 'portal.billing_read', clientId, `contact ${contactId}; current recorded statement and payment history`, at),
   ]);

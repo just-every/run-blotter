@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "020d88a12b3fcc27ca6c1d4b7b0c33df9032d094adb5ce2cd998ececfaf56f4f",
+      "sha256": "ff386580115a719b5c8ff6ef6a2e574425582986344c2f50f1e89d9f52f001cc",
       "executable": false
     },
     "agent-surface.json": {
@@ -132,7 +132,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "97461ae706f5f89a7fce19df4e7bddbee4c76f3ca6c47f504485372501c23c70",
+      "sha256": "c77c2d1448149744274d8eb2d5279049ac4b5d77f547dfa07fd67d64a889e580",
       "executable": false
     },
     "base-copies.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0d95ed81c8c94cbcfa3e33d98c6f1ba06cc5a362293da14d74419cba9d0963cb",
+      "sha256": "6ec80b1cfda54ca2eef6f4a0e8432e8e96eb9751aa6227e7a8f8e6491a9bdd63",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "47cbeb770d13b31691c535bcd831f26609f708353978a9fb0287cdecb1e068b9",
+      "sha256": "f956aad182e99a03adc0ba2cdaca3b3f1172dda1174e487c5087e5b675912434",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -228,7 +228,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "d9bfd84daa05f2542b1f286796895423abd1554d4b494a278719c91d5f5fa730",
+      "sha256": "67dd00ea7b7a37465992d2cf04cff3f078ce75fa03e7dd5752c8c84803eda592",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -693,6 +693,10 @@
     },
     "migrations/core/0123_calendar_consent.sql": {
       "sha256": "96d9742edc502e403766a6c18a3dd441638fbf2384899930d79cd9fe979a8734",
+      "executable": false
+    },
+    "migrations/core/0124_invoice_installment_plans.sql": {
+      "sha256": "1c5c09a8da5d41cc8766e73739608fbcbd2886fd5d7280cef2168a0a0dda48dc",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1984,7 +1988,7 @@
       "executable": false
     },
     "src/blotter/archive-policy.mjs": {
-      "sha256": "1924ca1dd4bce2ff136203d81639eedc42d5d2b510d9b88d850a880d97df5b0b",
+      "sha256": "f46c709026bc4207bb697e2667b9e9641cb2112c1c0e076706a7888cba80ca90",
       "executable": false
     },
     "src/blotter/archive-transfers.ts": {
@@ -2228,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "1f1445c3e0c1fbe8ec0a6737d42f5eca9077fdff9327c6f86b91ab63a639219c",
+      "sha256": "f9f67f8e9fae0b35223ac2db78348cc4c2bfeead442c3377a1a1492577623461",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2351,12 +2355,16 @@
       "sha256": "f96821f4d2d829c11f33caac26edcee8afc48175e5de7e9878cb4b64c3d55fcf",
       "executable": false
     },
+    "src/blotter/invoice-installments.ts": {
+      "sha256": "e43eece76268789e16c50f34a094ccfa40af61c18b8f35a144a46473e112ac50",
+      "executable": false
+    },
     "src/blotter/invoice-routes.ts": {
-      "sha256": "766769cc09bdbc4391ffc295a984b4892c8eb9aa0fc5af38f5bae90920f21013",
+      "sha256": "2466c23a4b6741a71efe9c1fb40e8b60c364173562f5a98059d2416fec052f80",
       "executable": false
     },
     "src/blotter/invoices-collections.ts": {
-      "sha256": "98b33a80b4cf28a44c6165689a5b5e83d9c6a18115604155cb1eb5bee82297a5",
+      "sha256": "a07ae09cc2349eac76d587eb558357b7819643577739b593edcab936ae01c3c6",
       "executable": false
     },
     "src/blotter/invoices-credits.ts": {
@@ -2368,7 +2376,7 @@
       "executable": false
     },
     "src/blotter/invoices-erasure.ts": {
-      "sha256": "0f64d654636b34d958c7232e5a93766d4df8786353b4bb6b75d29b4160c6b3b7",
+      "sha256": "3a5e9037a1fce8ebe58799025059b367fadf7b18eac5367311d29cc5f3b06b4c",
       "executable": false
     },
     "src/blotter/invoices-pdf.ts": {
@@ -2376,7 +2384,7 @@
       "executable": false
     },
     "src/blotter/invoices-registry.ts": {
-      "sha256": "40d0d917bc65fd2f07cdfaf87d62ea062fa4b3ec1d05442aeec7c1e758f7a32c",
+      "sha256": "1bfe8e12402f2024e82415e6f8724dee73036a6b9991dd2d074ab533e032b47e",
       "executable": false
     },
     "src/blotter/invoices-retainers.ts": {
@@ -2392,7 +2400,7 @@
       "executable": false
     },
     "src/blotter/invoices.ts": {
-      "sha256": "2cf27291a109502f2f8f1a053e0a8875f1a0c338b24df51a56d7fdd84a87b602",
+      "sha256": "b41b3a764de3232662912b523d138ecbe058be42e3a489b1f458327211bc6b2d",
       "executable": false
     },
     "src/blotter/jobs.ts": {
@@ -2440,7 +2448,7 @@
       "executable": false
     },
     "src/blotter/notification-authority.ts": {
-      "sha256": "8fe60ecee6b063436ce2b0067b6fd4ece0fa30cdf809fe4be4a2deabe4af7270",
+      "sha256": "0e757da8c8dbd10db633507d3300150f80ae77d5dc74e29fe720b461c8abf5c0",
       "executable": false
     },
     "src/blotter/notification-digest.ts": {
@@ -2456,7 +2464,7 @@
       "executable": false
     },
     "src/blotter/notifications.ts": {
-      "sha256": "8196094e0b40b04721897e30c0220cdb7866951bd7c676f31b5cc08ead14b434",
+      "sha256": "ec96040ef102f4e16c0e30f524e835ae6198c1aeb7c1d1fd6c8b8539c36865e8",
       "executable": false
     },
     "src/blotter/offboarding.ts": {
@@ -2524,7 +2532,7 @@
       "executable": false
     },
     "src/blotter/portal-account-routes.ts": {
-      "sha256": "9c151a7dd69b90fdea32acd5d3b8aa3201503c4dcc2b7cf610675aecad7c2de3",
+      "sha256": "1d485f25057f34d9d3a28192593a42e8398611cb5b064bef7d5f2d52ba789a15",
       "executable": false
     },
     "src/blotter/portal-accounts.ts": {
@@ -2532,7 +2540,7 @@
       "executable": false
     },
     "src/blotter/portal-billing.ts": {
-      "sha256": "c196edf0ee5f7ef7c6358c9323fd721f73fedd76c9ecab45951ee58b1efc8ac8",
+      "sha256": "5297fecfbdaa5a8467a047a3a686c60cfffcf3c740ae2bb6612c6cc2192c53bc",
       "executable": false
     },
     "src/blotter/portal-branding.ts": {
@@ -2940,7 +2948,7 @@
       "executable": false
     },
     "src/i18n/catalog.ts": {
-      "sha256": "d5c98caddd014df38bb7fefb0adce9b297d9840a8a87d214f2ce9f401b6900ca",
+      "sha256": "21954c85c12172d2684627346273d11551a5223aa2a8a9f3e7afe4f56c10d76b",
       "executable": false
     },
     "src/identity.ts": {
@@ -5420,11 +5428,11 @@
       "executable": false
     },
     "src/ui/client-account.tsx": {
-      "sha256": "d54f106bfe7b73b1c4c80569e134c61392fbf1b6389b614941f395f56aea0791",
+      "sha256": "0a16583687f26e1a9b1f2fdd14b758f5f2cf093302a4d74729b9193c0f015247",
       "executable": false
     },
     "src/ui/client-billing.tsx": {
-      "sha256": "b40472e59728dea9df8e4918cea889689a1fd6f55ebcb15a59d341ab79d50705",
+      "sha256": "a180bdbbc1e58563c265659177b394bc014b3c8d213783f8e77e1f5285bf2246",
       "executable": false
     },
     "src/ui/client-details.tsx": {
@@ -5532,7 +5540,7 @@
       "executable": false
     },
     "src/ui/invoice-collections.tsx": {
-      "sha256": "46ec153f442d5ebb3462914106534d5998dbf12dc104312480db6e357199daa9",
+      "sha256": "d7167ae5af6af11dffe1839bcf7d112cfbafe5568c3b69cf580015a0c6194c8a",
       "executable": false
     },
     "src/ui/invoice-payment-portal.tsx": {
@@ -5544,7 +5552,7 @@
       "executable": false
     },
     "src/ui/invoices.tsx": {
-      "sha256": "435a00f4fe9d1b7b40cfbdb0c5ae63be5708da81b585873261d4051e2251e48b",
+      "sha256": "fc25178b719e579a0f4116605a10d7525b1254c35e8c15e941c02bb25c2b9098",
       "executable": false
     },
     "src/ui/job.tsx": {
@@ -5568,7 +5576,7 @@
       "executable": false
     },
     "src/ui/notifications.tsx": {
-      "sha256": "7bc84042ed2706ebac3b2ecb3bd881bd058a439939147596507ee2126f607db8",
+      "sha256": "67b486c3542f2750f0dec69dc8f1a77d2143a7499ee88f638a563f985fe725ba",
       "executable": false
     },
     "src/ui/offboarding.tsx": {
@@ -5724,7 +5732,7 @@
       "executable": false
     },
     "src/ui/workspace.tsx": {
-      "sha256": "f7c0653759a7cebca925754d5a91aab66a9d8e9c186927780214f246953aa23b",
+      "sha256": "70030301157f39d04ef8e37963e8ae32de9212f7bc59ee8373db310924275d35",
       "executable": false
     },
     "STRIPE.md": {
@@ -5917,6 +5925,10 @@
     },
     "tests/blotter/import-marketing-ui.mjs": {
       "sha256": "2981fccbb7fc3be4aa975d467c87727f1b02dde239ac27dac760fc2bbd14e99f",
+      "executable": false
+    },
+    "tests/blotter/installment-plans.test.mjs": {
+      "sha256": "45cdcb8e20958d4adcdf64d179b983ea224df45e025f34258d52c1e23e18e7eb",
       "executable": false
     },
     "tests/blotter/intake.test.mjs": {

@@ -23,6 +23,7 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
   let browser, restored;
   try {
     const s = await paymentFixture(h, 90000);
+    await closeBillingWork(h, s);
     const { id: invoiceId } = s.invoice, invoicePath = `/invoices/${invoiceId}`, staffPath = `${invoicePath}/installment-plans`;
     const portalPath = `/client/entities/${s.client.id}/billing`;
     const detail = () => h.json(invoicePath, undefined, h.owner);
@@ -33,11 +34,11 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     }, h.owner);
     const otherContact = await billingSession(h, { client: s.client, billing: other });
     const foreign = await h.json('/clients', { name: 'Another entity' }, h.owner);
-    await h.json('/team/invite', { email: 'preparer@example.test' }, h.owner);
     const preparer = await h.login('preparer@example.test');
     const steps = [2, 4, 9].map((offset, index) => ({ dueDate: firmDay(offset), amountCents: [20000, 30000, 40000][index] }));
     await h.json(staffPath, { installments: steps }, preparer, 403);
     await h.json(staffPath, { installments: steps.toReversed() }, h.owner, 400);
+    await h.json(staffPath, { installments: [{ ...steps[0], dueDate: '2027-99-99' }, ...steps.slice(1)] }, h.owner, 400);
     await h.json(staffPath, { installments: steps.slice(0, 2) }, h.owner, 409);
 
     browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM_PATH ? { executablePath: process.env.BLOTTER_CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
@@ -58,6 +59,7 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     await billing.getByRole('button', { name: 'Offer plan in portal' }).click();
     await expect(billing.getByText('Awaiting portal acceptance')).toBeVisible();
     const [offer] = (await detail()).installmentPlans;
+    await h.json(staffPath, { installments: steps }, h.owner, 409);
     const accept = `${portalPath}/installment-plans/${offer.id}/accept`;
     const receipt = `${staffPath}/${offer.id}/receipts`;
     await h.json(receipt, { amountCents: 20000, reference: 'unaccepted-receipt' }, h.owner, 409);
@@ -69,10 +71,10 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
 
     const template = await h.json('/messages/templates', { name: 'Bill reminder for plan test', scope: 'firm',
       subject: 'Ordinary installment-test invoice reminder', body: '{{invoice_amount}} due {{invoice_due_date}}.' }, h.owner);
-    await h.json('/invoices/reminders', { offsets: [-60, -59, 0, 7], templateId: template.id, reason: 'Consent to invoice reminders' }, h.owner);
+    await h.json('/invoices/reminders', { offsets: [-30, -29, 0, 7], templateId: template.id, reason: 'Consent to invoice reminders' }, h.owner);
     const countReminders = () => h.mails.filter(mail => mail.subject === 'Ordinary installment-test invoice reminder').length;
     const invoiceDay = Date.parse(s.invoice.due_date + 'T17:00:00Z');
-    await h.scheduled(new Date(invoiceDay - 60 * 86_400_000));
+    await h.scheduled(new Date(invoiceDay - 30 * 86_400_000));
     assert.equal(countReminders(), 1, 'An offer alone does not pause ordinary reminders');
 
     const portal = await browserPage(browser, h, customer);
@@ -92,8 +94,12 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     await staff.reload();
     await billing.getByLabel('Received amount in USD cents').fill('25000');
     await billing.getByLabel('External receipt reference').fill('receipt-1');
-    await billing.getByRole('button', { name: 'Record receipt', exact: true }).click();
-    await expect(billing.getByText(/650\.00 invoice balance/)).toBeVisible();
+    const [recorded] = await Promise.all([
+      staff.waitForResponse(response => new URL(response.url()).pathname === '/api/blotter' + receipt),
+      billing.getByRole('button', { name: 'Record receipt', exact: true }).click(),
+    ]);
+    assert.equal(recorded.status(), 200, await recorded.text());
+    await expect(billing).toContainText(/650\.00 invoice balance/);
     await h.json(receipt, { amountCents: 25000, reference: 'receipt-1' }, h.owner, 409);
     await h.json(receipt, { amountCents: 65001, reference: 'overpayment' }, h.owner, 409);
     let statement = await h.json(portalPath, undefined, customer);
@@ -101,19 +107,27 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     assert.deepEqual(statement.installmentPlans[0].installments.map(i => i.remainingCents), [0, 25000, 40000]);
     assert.deepEqual(statement.payments, [], 'Manual receipts never create provider observations');
 
-    await h.scheduled(new Date(invoiceDay - 59 * 86_400_000));
+    await h.scheduled(new Date(invoiceDay - 29 * 86_400_000));
     assert.equal(countReminders(), 1, 'Acceptance pauses the next due invoice reminder');
     await h.scheduled(firmDay(4) + 'T17:00:00Z');
     const alerts = async (cookie = h.owner) => (await h.json('/notifications', undefined, cookie)).filter(n => n.invoice_id === invoiceId);
     assert.deepEqual((await alerts()).map(n => n.kind), ['payment_settled'], 'The second installment remains payable on its due day');
+    assert.match((await alerts())[0].delivery, /in-app only/);
+    await h.json('/notifications/settings', { timeZone: 'UTC', quietStart: '16:00', quietEnd: '18:00',
+      digestTime: '07:00', leadDays: 1, emailKinds: ['payment_failed'] }, h.owner);
+    const missedMail = () => h.mails.filter(mail => mail.subject === 'Blotter: Invoice installment missed');
     await h.scheduled(firmDay(5) + 'T17:00:00Z');
+    assert.equal(missedMail().length, 0, 'Quiet hours defer the opted-in email');
     await h.restart();
-    await h.scheduled(firmDay(6) + 'T17:00:00Z');
+    await h.scheduled(firmDay(5) + 'T19:00:00Z');
+    await h.scheduled(firmDay(6) + 'T19:00:00Z');
     const missed = (await alerts()).filter(n => n.kind === 'payment_failed');
     assert.equal(missed.length, 1, 'Repeated runs and restarts flag the same missed installment only once');
     assert.equal(missed[0].to_email, s.invoice.owner_email);
     assert.equal(missed[0].summary, 'Invoice installment missed');
-    assert.match(missed[0].delivery, /in-app only/);
+    assert.match(missed[0].delivery, /^accepted by/);
+    assert.equal(missedMail().length, 1, 'The opted-in email sends once after quiet hours');
+    assert.match(missedMail()[0].text, new RegExp(`invoice=${invoiceId}`));
     assert.deepEqual(await alerts(preparer), []);
 
     const saved = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
@@ -134,7 +148,6 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     await h.json(accept, {}, customer, 404);
     await h.json(portalPath, undefined, customer, 404);
 
-    await closeBillingWork(h, s);
     const client = await h.json(`/clients/${s.client.id}/detail`, undefined, h.owner);
     await h.json(`/clients/${s.client.id}/lifecycle`, { revision: client.revision, lifecycle: 'archived' }, h.owner);
     const erasePath = `/clients/${s.client.id}/erasure`;
@@ -144,8 +157,11 @@ test('PAY-002: a portal contact accepts a three-installment offer once, receipts
     assert.match(JSON.stringify(erased), /b_invoice_installment_plans/);
     assert.deepEqual((await detail()).installmentPlans, []);
     assert.deepEqual(await alerts(), []);
-    const journal = await h.json('/erasure-journal', undefined, h.owner);
-    await restored.json('/restore', { archive: saved, journal, confirm: 'RESTORE', acknowledge }, restored.owner, 409);
+    const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    await restored.close();
+    restored = await harness();
+    const stale = await restored.json('/restore', { archive: saved, journal, confirm: 'RESTORE', acknowledge }, restored.owner, 409);
+    assert.match(stale.error, /predates|older|erasure/i);
   } finally {
     await browser?.close();
     await restored?.close();

@@ -1,4 +1,3 @@
-import { staffInstallmentPlans } from './invoice-installments';
 // BILL-002 native invoice preparation and approval. Every issued PDF is a fixed
 // snapshot; no tax, payment settlement or conversion is inferred by this path.
 import { recipientFor } from './client-recipients';
@@ -6,6 +5,7 @@ import { firmSettings } from './firm';
 import { atomic, audit, canBill, canReadBilling, date, digest, guard, id, insist, integer, job, need, now, rows, stmt, text, type Actor, type Data } from './model';
 import { clientAuthority } from './permissions';
 import { invoiceCredits, previewInvoiceCredits } from './invoices-credits';
+import { staffInstallmentPlans } from './invoice-installments';
 import { invoiceBase64, invoiceNumber, invoicePdf, invoicePdfResponse } from './invoices-pdf';
 import { invoiceWriteOffs } from './invoices-writeoffs';
 import { activeInvoiceClientSql, availableInvoiceSources, billed, invoiceAuthority, invoiceBalanceSql, invoiceAuthorityGuard, invoiceHuman, invoiceSourceGuards, principalHuman } from './invoices-sources';

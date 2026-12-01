@@ -67,11 +67,11 @@ function InstallmentPlans({ detail, billing, run }: { detail: Row; billing: bool
     <h3>Installment plans</h3>
     {plans.map(plan => <div className="stack" key={plan.id}>
       <p><strong>{plan.status === 'accepted' && plan.balanceCents === 0 ? 'Paid' : plan.status === 'held' ? 'Historical plan' : plan.status === 'offered' ? 'Awaiting portal acceptance' : plan.status === 'withdrawn' ? 'Ended' : 'Accepted'}</strong>
-        {' · '}{money(plan.totalCents)} scheduled{plan.status === 'accepted' && ` · ${money(plan.balanceCents)} invoice balance`}
-        {plan.acceptedAt && ` · Accepted ${day(plan.acceptedAt)}`}</p>
+        {' · '}{money(plan.totalCents)} scheduled{plan.status === 'accepted' && <> · {money(plan.balanceCents)} invoice balance</>}
+        {plan.acceptedAt && ` · Accepted ${when(plan.acceptedAt)}`}</p>
       {plan.status === 'accepted' && plan.balanceCents > 0 && <p>Ordinary invoice reminders are paused. Billing owner {plan.ownerEmail}.</p>}
       <ul>{plan.installments.map((line: Row) => <li key={line.ordinal}>{day(line.dueDate)} · {money(line.amountCents)}
-        {plan.acceptedAt && ` · ${money(line.remainingCents)} remaining`}{line.missed && <> · <strong>Missed installment</strong></>}</li>)}</ul>
+        {plan.acceptedAt && plan.status !== 'withdrawn' && <> · {money(line.remainingCents)} remaining</>}{line.missed && <> · <strong>Missed installment</strong></>}</li>)}</ul>
       {billing && plan === active && <>
         {plan.status === 'accepted' && plan.balanceCents > 0 && <Form label="Record receipt" submit={(data, form) => run(async () => {
           await api(`${path}/${plan.id}/receipts`, { amountCents: data.amount, reference: data.reference });

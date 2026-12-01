@@ -9,7 +9,7 @@ import { firmSettings, localClock } from './firm';
 import { currentPlanSql, firmBillingDay, flagMissedInstallments } from './invoice-installments';
 import { firmDayEnd } from './firm-day';
 import { engagementOnly, localize, render, translationWarning, usable } from './messages';
-import { atomic, audit, canReadBilling, date, digest, id, insist, integer, now, optional, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, canReadBilling, date, digest, guard, id, insist, integer, now, optional, rows, stmt, text, type Actor, type Data } from './model';
 import { AGING_BUCKETS, agingBucket } from './invoice-aging';
 import { invoiceNumber } from './invoices-pdf';
 import { invoiceDetail } from './invoices';
@@ -36,7 +36,7 @@ export async function reminderState(db: D1Database, actor: Actor) {
   // Restrict both warnings and their aggregate count to billing contacts on open invoices the reader may access.
   const spanish: Data[] = [];
   for (const contact of await rows(db, `SELECT DISTINCT c.id,c.client_id,c.name,c.email FROM b_invoices i JOIN b_client_contacts c ON c.id=json_extract(i.snapshot,'$.recipient.id') AND c.client_id=i.client_id
-    JOIN b_clients e ON e.id=c.client_id WHERE i.status='issued' AND i.erased_at IS NULL AND ${balanceSql}>0 AND c.active=1 AND c.language='es' AND e.lifecycle='active' AND e.erased_at IS NULL AND e.merged_into IS NULL`)) {
+    JOIN b_clients e ON e.id=c.client_id WHERE i.status='issued' AND i.erased_at IS NULL AND NOT ${currentPlanSql('i')} AND ${balanceSql}>0 AND c.active=1 AND c.language='es' AND e.lifecycle='active' AND e.erased_at IS NULL AND e.merged_into IS NULL`)) {
     if (await canAccessClient(db, actor.email, contact.client_id)) spanish.push(contact);
   }
   const warnings: Data[] = [];
@@ -184,8 +184,9 @@ export async function runInvoiceReminders(env: Bindings, at = new Date()) {
     const reminderId = id(), snapshot = JSON.parse(i.snapshot), at0 = now();
     // Claim the step once; a concurrent run loses on the unique (invoice, step) key.
     try {
-      await db.batch([...due.filter(o => o !== latest && !recorded.has(o)).map(o => stmt(db, "INSERT OR IGNORE INTO b_invoice_reminders(id,invoice_id,step,scheduled_on,status,delivery,policy_revision,created_at) VALUES(?,?,?,?,'skipped','not sent: a later step was already due',?,?)", id(), i.id, o, addDays(i.due_date, o), policy.revision, at0)),
-        stmt(db, "INSERT INTO b_invoice_reminders(id,invoice_id,step,scheduled_on,status,delivery,policy_revision,created_at) VALUES(?,?,?,?,'dispatching','Provider outcome not yet recorded',?,?)", reminderId, i.id, latest, addDays(i.due_date, latest), policy.revision, at0)]);
+      const [checkDispatch, releaseDispatch] = guard(db, `EXISTS(SELECT 1 FROM b_invoices i WHERE i.id=? AND NOT ${currentPlanSql('i')})`, i.id);
+      await db.batch([checkDispatch, ...due.filter(o => o !== latest && !recorded.has(o)).map(o => stmt(db, "INSERT OR IGNORE INTO b_invoice_reminders(id,invoice_id,step,scheduled_on,status,delivery,policy_revision,created_at) VALUES(?,?,?,?,'skipped','not sent: a later step was already due',?,?)", id(), i.id, o, addDays(i.due_date, o), policy.revision, at0)),
+        stmt(db, "INSERT INTO b_invoice_reminders(id,invoice_id,step,scheduled_on,status,delivery,policy_revision,created_at) VALUES(?,?,?,?,'dispatching','Provider outcome not yet recorded',?,?)", reminderId, i.id, latest, addDays(i.due_date, latest), policy.revision, at0), releaseDispatch]);
     } catch { continue; }
     const hold = async (reason: string) => {
       await db.batch([stmt(db, "UPDATE b_invoice_reminders SET status='held',delivery=? WHERE id=?", `held: not sent (${reason})`, reminderId),
