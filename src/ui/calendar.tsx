@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { consultationTime } from '../blotter/consultation-time';
 import { api, day, Empty, Field, Form, today, type Row, type Run } from './common';
 import { FilterBar, JobFlags } from './filters';
 import { statusLabel } from './statuses';
@@ -28,20 +29,35 @@ function MoveDue({ job, run }: { job: Row; run: Run }) {
 export function Calendar({ state, open, run, tick }: { state: Row; open: (id: string) => void; run: Run; tick: number }) {
   const [from, setFrom] = useState(today()), [filter, setFilter] = useState<Row>(), [view, setView] = useState<Row>();
   const to = shift(from, 34), lead = state.actor.role !== 'preparer', model = state.statusModel;
+  const canPublish = lead && !state.actor.readOnly && !state.actor.accessScoped;
+  const timeZone = state.firm.timeZone;
   useEffect(() => { api(`/calendar?from=${from}&to=${to}` + (filter ? '&' + new URLSearchParams(filter) : '')).then(v => { setView(v); if (!filter) setFilter(v.filters); }).catch(e => run(async () => { throw e; })); }, [from, filter, tick]);
   const change = (next: Row) => { setFilter(next); api('/filters/calendar', next).catch(e => run(async () => { throw e; })); };
   if (!filter || !view) return <p>Opening the calendar…</p>;
   return <section className="panel">
     <FilterBar state={state} filter={filter} set={change} client={lead} />
+    {canPublish && <details><summary>Publish a consultation slot</summary>
+      <Form label="Publish slot" submit={async (data, form) => run(async () => {
+        await api('/calendar/consultation-slots', { ...data, timeZone });
+        const date = String(data.start).slice(0, 10);
+        if (date < from || date > to) setFrom(date);
+        form.reset();
+      }, 'Consultation slot published')}>
+        <div className="row"><Field label={`Start (${timeZone})`} name="start" type="datetime-local" /><Field label="Duration in minutes" name="minutes" type="number" value={30} /></div>
+      </Form>
+    </details>}
     <Form label="Show" submit={async data => setFrom(String(data.from))}><Field label="From" name="from" type="date" value={from} /></Form>
     <p className="muted">{day(view.from)} to {day(view.to)}{filter.client && ` · ${state.clients.find((c: Row) => c.id === filter.client)?.name ?? 'one client'}`}</p>
-    {!view.days.length ? <Empty>Nothing falls due in these dates.</Empty> : view.days.map((d: Row) => <div key={d.date} className="calendar-day">
+    {!view.days.length ? <Empty>No calendar entries in these dates.</Empty> : view.days.map((d: Row) => <div key={d.date} className="calendar-day">
       <h3>{day(d.date)}</h3>
       <ul className="list">
         {d.jobs.map((j: Row) => <li key={j.id}><button className="quiet text-action" onClick={() => open(j.id)}>{j.client_name} · {j.title} · {j.period_label}</button>
           <small className="muted"> {j.work_type} · {statusLabel(model, j.stage, j.sub_status)}</small> <JobFlags job={j} />
           {lead && j.status !== 'signed_off' && <MoveDue job={j} run={run} />}</li>)}
         {d.tasks.map((t: Row) => <li key={t.job_id + t.ordinal}><button className="quiet text-action" onClick={() => open(t.job_id)}>{t.label}</button> <small className="muted">task · {t.client} · {t.job} {t.period} · {t.owner}</small></li>)}
+        {d.consultations.map((slot: Row) => <li key={slot.id}><strong>Consultation · {slot.prospect_name}</strong> <small className="muted">{consultationTime(slot.starts_at, slot.ends_at, slot.calendar_time_zone)}</small></li>)}
+        {d.consultationAvailability.map((slot: Row) => <li key={slot.id}>Available consultation slot · {consultationTime(slot.starts_at, slot.ends_at, slot.calendar_time_zone)}
+          {canPublish && <> <button className="quiet" onClick={() => run(() => api(`/calendar/consultation-slots/${slot.id}/withdraw`, {}), 'Consultation slot withdrawn')}>Withdraw slot</button></>}</li>)}
       </ul>
     </div>)}
   </section>;

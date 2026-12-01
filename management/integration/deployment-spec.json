@@ -753,6 +753,12 @@
     },
     {
       "binding": "DB",
+      "name": "0124_prospect_consultations.sql",
+      "sha256": "3e665764a76055a7eb0d80ea255e5f191f5f758b9132f3ca79787f81f431a38a",
+      "sql": "-- The firm publishes one native consultation schedule. Bookings are the\n-- calendar commitments and link to the client through the original prospect.\nCREATE TABLE b_consultation_slots(\n id TEXT PRIMARY KEY, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL CHECK(ends_at>starts_at),\n time_zone TEXT NOT NULL, published_by TEXT NOT NULL, published_at TEXT NOT NULL,\n withdrawn_at TEXT\n);\nCREATE INDEX b_consultation_slots_start ON b_consultation_slots(starts_at) WHERE withdrawn_at IS NULL;\n\nCREATE TABLE b_prospect_consultations(\n prospect_id TEXT PRIMARY KEY REFERENCES b_prospects(id),\n slot_id TEXT NOT NULL UNIQUE REFERENCES b_consultation_slots(id),\n booked_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0)\n);\n\n-- Private link credentials are installation-local and excluded from archives.\nCREATE TABLE b_prospect_consultation_links(\n prospect_id TEXT PRIMARY KEY REFERENCES b_prospects(id),\n digest TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
       "name": "0124_resolution_collection_forms.sql",
       "sha256": "ec7246ff33b29bc22945e08b3a6d45c207c7394a81f75a65100cfedc6067e3d3",
       "sql": "CREATE TABLE b_resolution_cases_next (\n id TEXT PRIMARY KEY,\n job_id TEXT NOT NULL UNIQUE REFERENCES b_jobs(id),\n organizer_id TEXT NOT NULL UNIQUE REFERENCES b_job_organizers(id),\n form TEXT NOT NULL CHECK(form IN ('433-A','433-F')),\n definition_version INTEGER NOT NULL,\n reviewed_by TEXT NOT NULL,\n reviewed_at TEXT NOT NULL\n);\nINSERT INTO b_resolution_cases_next(id,job_id,organizer_id,form,definition_version,reviewed_by,reviewed_at)\n SELECT id,job_id,organizer_id,form,definition_version,reviewed_by,reviewed_at FROM b_resolution_cases;\nDROP TABLE b_resolution_cases;\nALTER TABLE b_resolution_cases_next RENAME TO b_resolution_cases;\nCREATE TRIGGER b_resolution_cases_fixed BEFORE UPDATE ON b_resolution_cases\n BEGIN SELECT RAISE(ABORT,'immutable resolution case review'); END;\n"

@@ -7,10 +7,13 @@
 // before the WORK-004 reschedule commits it. Each person's last board and
 // calendar filters are kept for them.
 import { capacity } from './capacity';
+import { clientScopeParams, clientScopeSql } from './access-sql';
 import { hasFilters, listJobs, parseFilters, PRIORITIES, type Filters } from './filters';
+import { DEFAULT_FIRM, firmSettings, localClock } from './firm';
 import { pendingStep } from './flow';
 import { previewReassign } from './bulk';
-import { atomic, audit, date, email, human, id, insist, integer, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, date, email, guard, human, id, insist, integer, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
+import { localDate } from './retention-clock';
 import { PARTNER_SIGN_OFF, STAGE_LABELS, STAGES } from './statuses';
 import { columns, jobTasks, ownerSql, resolveTask } from './tasks';
 
@@ -65,18 +68,86 @@ async function openTasks(db: D1Database, jobs: Data[]) {
   return steps.map((s): Data => { const j = byId.get(s.job_id)!; return { ...resolveTask(j, s), client: j.client_name, job: j.title, period: j.period_label, stage: j.stage, sub_status: j.sub_status }; });
 }
 
+function consultationStaff(actor: Actor) {
+  human(actor); need(actor, 'owner', 'reviewer');
+  insist(!actor.accessScoped && actor.channel === 'person', 'Consultation scheduling requires firm-wide staff access', 403);
+}
+
+/** Resolve a wall-clock time in the firm zone. Reject skipped or repeated times. */
+function consultationStart(value: unknown, firm: Data) {
+  const local = text(value, 'Start', 16);
+  insist(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(local), 'Choose a date and time');
+  const wall = Date.parse(local + 'Z');
+  insist(Number.isFinite(wall) && new Date(wall).toISOString().slice(0, 16) === local, 'Choose a valid date and time');
+  const toWall = (instant: number) => {
+    const { localDate, localTime } = localClock(firm, new Date(instant));
+    return `${localDate}T${localTime}`;
+  };
+  // Both offsets around a transition must be tried, then round-tripped.
+  const offsets = new Set([wall - DAY, wall, wall + DAY].map(t => Date.parse(toWall(t) + 'Z') - t));
+  const candidates = [...offsets].map(offset => wall - offset).filter(t => toWall(t) === local);
+  insist(candidates.length === 1, 'Choose a time outside the daylight-saving gap or repeated hour');
+  return candidates[0];
+}
+
+export async function publishConsultationSlot(db: D1Database, actor: Actor, body: Data) {
+  consultationStaff(actor);
+  const firm = await firmSettings(db);
+  insist(body.timeZone === firm.timeZone, 'The firm time zone changed. Refresh the calendar and try again.', 409);
+  const start = consultationStart(body.start, firm), minutes = integer(body.minutes, 'Duration in minutes', 1, 480);
+  const startsAt = new Date(start).toISOString(), endsAt = new Date(start + minutes * 60_000).toISOString(), slotId = id();
+  insist(startsAt > now(), 'Publish a future consultation time');
+  const [check, release] = guard(db, `coalesce((SELECT json_extract(settings,'$.timeZone') FROM b_firm WHERE id=1),?)=?
+    AND ?>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND NOT EXISTS(SELECT 1 FROM b_consultation_slots
+    WHERE withdrawn_at IS NULL AND starts_at<? AND ends_at>?)`, DEFAULT_FIRM.timeZone, firm.timeZone, startsAt, endsAt, startsAt);
+  await atomic(db, actor, [check,
+    stmt(db, 'INSERT INTO b_consultation_slots(id,starts_at,ends_at,time_zone,published_by,published_at) VALUES(?,?,?,?,?,?)',
+      slotId, startsAt, endsAt, firm.timeZone, actor.email, now()),
+    audit(db, actor, 'consultation.slot_published', slotId), release]);
+  return { id: slotId, starts_at: startsAt, ends_at: endsAt, time_zone: firm.timeZone };
+}
+
+export async function withdrawConsultationSlot(db: D1Database, actor: Actor, slotId: string) {
+  consultationStaff(actor);
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_consultation_slots WHERE id=? AND withdrawn_at IS NULL AND starts_at>?)
+    AND NOT EXISTS(SELECT 1 FROM b_prospect_consultations WHERE slot_id=?)`, slotId, now(), slotId);
+  await atomic(db, actor, [check, stmt(db, 'UPDATE b_consultation_slots SET withdrawn_at=? WHERE id=?', now(), slotId),
+    audit(db, actor, 'consultation.slot_withdrawn', slotId), release]);
+  return { ok: true };
+}
+
+async function calendarConsultations(db: D1Database, actor: Actor, f: Filters, lo: string, hi: string) {
+  if (lo > hi || actor.channel !== 'person' || actor.role === 'preparer' || f.workType || f.stage || f.subStatus || f.blocked || f.overdue || f.priority) return [];
+  const { timeZone } = await firmSettings(db);
+  // The original conversion is permanent. Its job follows the surviving client on merge and undo.
+  const client = 'coalesce(j.client_id,p.client_id)';
+  const slots = await rows(db, `SELECT s.id,s.starts_at,s.ends_at,s.time_zone,b.prospect_id,p.name prospect_name,${client} client_id
+    FROM b_consultation_slots s LEFT JOIN b_prospect_consultations b ON b.slot_id=s.id
+    LEFT JOIN b_prospects p ON p.id=b.prospect_id LEFT JOIN b_jobs j ON j.id=p.onboarding_job_id
+    WHERE s.withdrawn_at IS NULL AND s.starts_at>=? AND s.starts_at<?
+      AND ((b.prospect_id IS NULL AND ?='' AND ?='' AND ?=0 AND s.starts_at>?)
+        OR (b.prospect_id IS NOT NULL AND (?='' OR ${client}=?) AND (?='' OR p.owner_email=?)
+          AND (${client} IS NOT NULL OR ?=0) AND ${clientScopeSql(client)}))
+    ORDER BY s.starts_at`, shift(lo, -1), shift(hi, 2), f.client, f.assignee, Number(!!actor.accessScoped), now(),
+    f.client, f.client, f.assignee, f.assignee, Number(!!actor.accessScoped), ...clientScopeParams(actor));
+  return slots.map((slot): Data => ({ ...slot, date: localDate(slot.starts_at, timeZone), calendar_time_zone: timeZone }))
+    .filter(s => s.date >= lo && s.date <= hi);
+}
+
 /** A firm calendar (or one client's, with the client filter): jobs and open tasks on their due dates, from `from` to `to` inclusive (at most 62 days). */
 export async function calendar(db: D1Database, actor: Actor, query: Data) {
   const f: Filters = parseFilters(await filtersFor(db, actor, 'calendar', Object.fromEntries(Object.entries(query).filter(([k]) => k !== 'from' && k !== 'to'))));
   const from = date(query.from, 'From'), to = date(query.to, 'To');
   insist(to >= from && Date.parse(to) - Date.parse(from) <= 61 * DAY, 'Show at most 62 days, To on or after From');
   const lo = f.dueFrom > from ? f.dueFrom : from, hi = f.dueTo && f.dueTo < to ? f.dueTo : to;
-  const jobs = await listJobs(db, actor, { ...f, dueFrom: '', dueTo: '' });
+  const [jobs, consultations] = await Promise.all([listJobs(db, actor, { ...f, dueFrom: '', dueTo: '' }), calendarConsultations(db, actor, f, lo, hi)]);
   const tasks = (await openTasks(db, jobs.filter(j => j.status !== 'signed_off'))).filter(t => t.due_date && t.due_date >= lo && t.due_date <= hi);
   const due = jobs.filter(j => j.due_date >= lo && j.due_date <= hi), days: Data[] = [];
   for (let d = from; d <= to; d = shift(d, 1)) {
-    const entry = { date: d, jobs: due.filter(j => j.due_date === d), tasks: tasks.filter(t => t.due_date === d) };
-    if (entry.jobs.length || entry.tasks.length) days.push(entry);
+    const slots = consultations.filter(s => s.date === d);
+    const entry = { date: d, jobs: due.filter(j => j.due_date === d), tasks: tasks.filter(t => t.due_date === d),
+      consultations: slots.filter(s => s.prospect_id), consultationAvailability: slots.filter(s => !s.prospect_id) };
+    if (entry.jobs.length || entry.tasks.length || slots.length) days.push(entry);
   }
   return { from, to, filters: f, days };
 }

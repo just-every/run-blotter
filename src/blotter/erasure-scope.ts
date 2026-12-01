@@ -15,7 +15,7 @@ export type Action = 'redact' | 'delete' | 'cascade';
 export type StepClass = ClientClass | 'audit' | 'structure';
 export type Step = { table: string; action: Action; label: string; where: string; set?: string; cls: StepClass; held?: boolean };
 /** What the principal's active marks preserve: the whole client, record classes, jobs and files. */
-export type Held = { client: boolean; classes: string[]; jobs: string[]; files: string[] };
+export type Held = { client: boolean; classes: string[]; jobs: string[]; files: string[]; prospectClients: string[] };
 export type Context = { client: string; today: string; at: string; who: string; reason: string; label: string; held: Held };
 
 const MARK = '[erased]';
@@ -44,7 +44,8 @@ export function selectors(x: Context) {
     SUBE: `(SELECT id FROM b_organizer_submissions WHERE organizer_id IN ${ORG} AND id NOT IN ${CONSUMED})`,
     RQE: `(SELECT id FROM b_readiness_questions WHERE job_id IN ${JE} AND id NOT IN ${RQR})`,
     BR: `(SELECT id FROM b_bulk_recipients WHERE client_id=${c})`,
-    P: `(SELECT id FROM b_prospects WHERE client_id=${c})`,
+    P: `(SELECT id FROM b_prospects WHERE client_id IN ${integrationFamilySql(c)})`,
+    PE: `(SELECT id FROM b_prospects WHERE client_id IN ${integrationFamilySql(c)} AND client_id NOT IN ${list(x.held.prospectClients)})`,
     TH: `(SELECT id FROM b_threads WHERE client_id=${c} AND (job_id IS NULL OR job_id IN ${JE}))`,
     NT: `(SELECT id FROM b_notices WHERE client_id=${c} AND job_id IN ${JE})`,
     TIME: `(SELECT id FROM b_time WHERE job_id IN ${JE} AND id NOT IN ${snapshot('time:')})`,
@@ -119,9 +120,11 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     { cls: 'link', table: 'b_portal_links', action: 'redact', label: 'Client upload links (revoked)', where: `job_id IN ${s.JALL} AND revoked_at IS NULL`, set: `revoked_at=${at}` },
     { cls: 'contact', table: 'b_client_contacts', action: 'redact', label: 'Contacts: name, email, phone, roles, consent flags and language preference (a random Erased contact label)', where: `client_id=${s.c}`,
       set: `name=${opaque('Erased contact ')},first_name='',last_name='',email='',phone='',roles='[]',authorized=0,signer=0,portal=0,request_consent=0,email_consent=0,active=0,consent_note='',language='en',revision=lower(hex(randomblob(16))),updated_by=${who},updated_at=${at}` },
-    { cls: 'prospect', table: 'b_prospect_events', action: 'redact', label: 'Prospect pipeline notes', where: `prospect_id IN ${s.P}`, set: `note=''` },
-    { cls: 'prospect', table: 'b_prospect_files', action: 'redact', label: 'Intake upload bytes', where: `prospect_id IN ${s.P} AND erased_at IS NULL`, set: `content_base64=NULL,erased_at=${at}` },
-    { cls: 'prospect', table: 'b_prospects', action: 'redact', label: 'Intake prospects: name, contacts, answers', where: `client_id=${s.c}`,
+    { cls: 'link', table: 'b_prospect_consultation_links', action: 'delete', label: 'Private consultation links', where: `prospect_id IN ${s.P}` },
+    { cls: 'prospect', table: 'b_prospect_consultations', action: 'delete', label: 'Prospect consultation bookings', where: `prospect_id IN ${s.PE}` },
+    { cls: 'prospect', table: 'b_prospect_events', action: 'redact', label: 'Prospect pipeline notes', where: `prospect_id IN ${s.PE}`, set: `note=''` },
+    { cls: 'prospect', table: 'b_prospect_files', action: 'redact', label: 'Intake upload bytes', where: `prospect_id IN ${s.PE} AND erased_at IS NULL`, set: `content_base64=NULL,erased_at=${at}` },
+    { cls: 'prospect', table: 'b_prospects', action: 'redact', label: 'Intake prospects: name, contacts, answers', where: `id IN ${s.PE}`,
       set: `name='Erased prospect',contact_name='',contact_email='',answers='{}',lost_reason=NULL,contacts='[]'` },
     { cls: 'link', table: 'b_document_upload_chunks', action: 'delete', label: 'Unfinished upload chunks', where: `upload_id IN (SELECT id FROM b_document_uploads WHERE job_id IN ${s.JALL})` },
     { cls: 'link', table: 'b_document_uploads', action: 'delete', label: 'Unfinished upload sessions', where: `job_id IN ${s.JALL}` },
@@ -191,8 +194,8 @@ export function steps(x: Context, audited: { where: string; set: string } | null
 
 /** The unheld form of a step list: what each class would do with no hold at all, to count what the holds preserve. */
 export const unheld = (x: Context, audited: { where: string; set: string } | null) => {
-  const free = steps({ ...x, held: { client: false, classes: [], jobs: x.held.jobs, files: x.held.files } }, audited);
-  const aiFree = steps({ ...x, held: { client: false, classes: [], jobs: [], files: [] } }, audited);
+  const free = steps({ ...x, held: { ...x.held, client: false, classes: [], prospectClients: [] } }, audited);
+  const aiFree = steps({ ...x, held: { client: false, classes: [], jobs: [], files: [], prospectClients: [] } }, audited);
   return free.map(step => ['b_ai_drafts','b_ai_decisions','b_ai_reply_reviews','b_efile_authorizations'].includes(step.table) ? aiFree.find(candidate=>candidate.table===step.table)! : step);
 };
 

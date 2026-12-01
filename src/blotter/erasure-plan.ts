@@ -11,6 +11,7 @@ import { lit, retained, rowsOf, selectors, steps, suppressionDigest, unheld, typ
 import { identityOf } from './retained-records';
 import { clocks } from './retention-clock';
 import { taxDomeErasure, TAXDOME_ERASURE_LABEL } from './imports/taxdome-erasure';
+import { integrationFamilySql } from './integration-policy';
 import { digest, insist, now, rows, stmt, type Actor, type Data } from './model';
 import { karbonErasure } from './imports/karbon-erasure';
 import { KARBON_VERSION } from './imports/mapped-source';
@@ -31,8 +32,16 @@ async function auditedValues(db: D1Database, clientId: string) {
 
 /** The marks that preserve records: the client, record classes (this client or the whole firm), jobs and files. */
 async function heldBy(db: D1Database, clientId: string, today: string) {
-  const marks = await rows(db, `SELECT id,scope,target_id,class,kind,until,owner,review_date,reason,placed_by FROM b_retention_marks WHERE (client_id=? OR (client_id IS NULL AND scope='class')) AND ${active(today)} ORDER BY placed_at,id`, clientId);
-  const held: Held = { client: marks.some(m => m.scope === 'client'), classes: marks.filter(m => m.scope === 'class').map(m => String(m.class)), jobs: marks.filter(m => m.scope === 'job').map(m => String(m.target_id)), files: marks.filter(m => m.scope === 'file'||m.scope==='signature').map(m => String(m.target_id)) };
+  const marks = await rows(db, `SELECT id,client_id,scope,target_id,class,kind,until,owner,review_date,reason,placed_by
+    FROM b_retention_marks WHERE (client_id=? OR (client_id IS NULL AND scope='class')
+      OR ((scope='client' OR (scope='class' AND class='prospect')) AND client_id IN
+        (SELECT client_id FROM b_prospects WHERE client_id IN ${integrationFamilySql(lit(clientId))}))) AND ${active(today)}
+    ORDER BY placed_at,id`, clientId);
+  const current = marks.filter(m => !m.client_id || m.client_id === clientId);
+  const held: Held = { client: current.some(m => m.scope === 'client'), classes: current.filter(m => m.scope === 'class').map(m => String(m.class)),
+    jobs: current.filter(m => m.scope === 'job').map(m => String(m.target_id)),
+    files: current.filter(m => m.scope === 'file' || m.scope === 'signature').map(m => String(m.target_id)),
+    prospectClients: marks.filter(m => m.client_id && m.client_id !== clientId).map(m => String(m.client_id)) };
   return { marks, held };
 }
 
@@ -106,7 +115,9 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
     : undefined;
   if (importCustody && held.classes.includes('contact')) blockers.push('Release the contact hold before erasing the client. The TaxDome original contains both account and contact data.');
   // Which marks preserve what, so the preview can say held with the hold.
-  const holders = (cls: string) => marks.filter(m => m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file').map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
+  const holders = (cls: string) => marks.filter(m => (!m.client_id || m.client_id === clientId || cls === 'prospect')
+    && (m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file'))
+    .map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
   const classes = (Object.keys(CLIENT_CLASSES) as ClientClass[]).map(cls => {
     const mine = counts.filter(c => c.cls === cls);
     return { class: cls, label: CLIENT_CLASSES[cls], removed: mine.filter(c => c.action !== 'redact').reduce((n, c) => n + c.count, 0), marker: mine.filter(c => c.action === 'redact').reduce((n, c) => n + c.count, 0),
