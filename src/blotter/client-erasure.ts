@@ -7,6 +7,7 @@ import policy from './archive-policy.mjs';
 import { carrySql, digestsOf, fingerprintSql, plan } from './erasure-plan';
 import { sealIdentity, identityOf } from './retained-records';
 import { steps } from './erasure-scope';
+import { TAXDOME_ERASURE_LABEL } from './imports/taxdome-erasure';
 import type { VaultSite } from './vault';
 import { atomic, audit, guard, human, id, insist, need, now, rows, stmt, text, type Actor, type Data } from './model';
 
@@ -30,7 +31,7 @@ export async function eraseClient(db: D1Database, actor: Actor, site: VaultSite,
   const x = { ...p.x, reason }, list = steps(x, p.audited), service = await createPortability({ db, policy });
   const triggers = await rows(db, `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${GUARDS.map(() => '?').join(',')})`, ...GUARDS);
   const fp = p.fingerprint, [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_clients WHERE id=? AND revision=? AND erased_at IS NULL) AND ${fingerprintSql} AND ${noInvoiceOpenBalanceSql}`, clientId, p.client.revision, fp.marks, fp.periods,clientId,clientId);
-  const batch: D1PreparedStatement[] = [check,
+  const batch: D1PreparedStatement[] = [check, ...p.importCustody?.before ?? [],
     stmt(db, `INSERT INTO b_client_erasures(id,client_id,client_ref,subject_kind,subject_id,request_id,reason,plan_hash,requested_by,approved_by,approved_at,counts,retained,journal_epoch) VALUES(?,?,?,'client',?,?,?,?,?,?,?,'{}','[]',0)`,
       erasureId, clientId, clientId.slice(0, 8), clientId, body.requestId ?? null, reason, p.planHash, actor.email, actor.email, x.at),
     ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
@@ -46,9 +47,10 @@ export async function eraseClient(db: D1Database, actor: Actor, site: VaultSite,
     batch.push(stmt(db, `INSERT INTO b_client_erasure_steps(erasure_id,ordinal,table_name,action,label,count) SELECT ?,?,?,?,?,count(*) FROM ${step.table} WHERE ${step.where}`, erasureId, n, step.table, step.action, step.label));
     if (step.action !== 'cascade') batch.push(stmt(db, step.action === 'delete' ? `DELETE FROM ${step.table} WHERE ${step.where}` : `UPDATE ${step.table} SET ${step.set} WHERE ${step.where}`));
   }
+  if (p.importCustody) batch.push(stmt(db, "INSERT INTO b_client_erasure_steps(erasure_id,ordinal,table_name,action,label,count) VALUES(?,?,'ik_jobs','redact',?,?)", erasureId, list.length, TAXDOME_ERASURE_LABEL, p.importCustody.records));
   if (body.requestId) batch.push(stmt(db, 'UPDATE b_deletion_requests SET erasure_id=? WHERE id=?', erasureId, body.requestId));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(),
-    audit(db, actor, 'client.erased', clientId, `${clientId.slice(0, 8)}; ${reason}`), release);
+    audit(db, actor, 'client.erased', clientId, `${clientId.slice(0, 8)}; ${reason}`), release, ...p.importCustody?.after ?? []);
   await atomic(db, actor, batch);
   const epoch = Number((await stmt(db, 'SELECT epoch FROM rer_portability_state WHERE id=1').first<Data>())?.epoch ?? 0);
   const record = { classes: p.classes.map(({ class: c, removed, marker, retained, held }) => ({ class: c, removed, marker, retained, held })), exceptions: p.retained, held: p.heldTotal,

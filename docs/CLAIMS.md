@@ -126,7 +126,7 @@ Gap:
 
 Status: **partial**.
 
-Evidence: `src/blotter/imports/taxdome-accounts.ts`; `tests/blotter/taxdome-accounts.test.mjs`; `docs/move-in.md` prove import of accounts, tags and linked contact names from the Accounts CSV or download ZIP through reviewed preview, replay and undo.
+Evidence: `src/blotter/imports/taxdome-accounts.ts`; `src/blotter/imports/taxdome-erasure.ts`; `tests/blotter/taxdome-accounts.test.mjs`; `docs/move-in.md` cover Accounts CSV and ZIP preview, tagged accounts, linked contact names, reviewed replay and undo, principal-only custody, original withdrawal on erasure and the stale-restore fence.
 
 Gap: Separate contact details, workflow and billing history, API extraction and reconciled cutover remain open.
 

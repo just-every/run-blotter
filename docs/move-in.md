@@ -12,6 +12,8 @@ Account IDs distinguish accounts with the same name. Company accounts become bus
 
 Use the UTF-8 export as downloaded. Move in accepts up to 2,000 CSV rows and 1 MB of uncompressed CSV data. A ZIP may be up to 2 MB and must contain a single CSV.
 
+Client erasure withdraws any shared original TaxDome CSV that contains the erased account when the account and contact records are outside a hold. The journal keeps its digest, and other imported accounts keep their records and undo history. Export a fresh file without an erased account before importing again.
+
 ## Prepare your CSV
 
 Use UTF-8 CSV with one header row, 1–2,000 client rows and a maximum file size of 1 MB. Quoted fields may contain commas, quotes and new lines.

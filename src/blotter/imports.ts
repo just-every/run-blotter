@@ -15,7 +15,7 @@ function authority(actor: Actor) {
   need(actor, 'owner'); human(actor);
   return { sql: "EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND email=? AND role='owner' AND status='active')", params: [actor.id, actor.email] };
 }
-function context(db: D1Database, actor: Actor, version = MAPPING_VERSION): D1ImportContext {
+export function clientImportContext(db: D1Database, actor: Actor, version = MAPPING_VERSION): D1ImportContext {
   const guard = authority(actor);
   return {
     destination: 'main', namespace: NAMESPACE, mappingVersion: version, reversalPolicy: 'preserve-conflicts',
@@ -32,6 +32,7 @@ export async function importAction(db: D1Database, actor: Actor, op: string, bod
     if (error instanceof Fault) throw error;
     const message = error instanceof Error ? error.message : String(error);
     if (['IMPORT_JOB_NOT_FOUND', 'JOB_BINDING_MISMATCH'].includes(message)) throw new Fault('Import job not found', 404);
+    if (message === 'IMPORT_SOURCE_ERASED') throw new Fault('The file contains previously erased source data. Export again without the erased accounts.', 409);
     if (['SOURCE_ID_CONTENT_CONFLICT', 'NATIVE_EDIT_CONFLICT', 'TARGET_REVISION_CONFLICT'].includes(message)) throw new Fault('This client already exists with different details or has been edited. Reconcile the client before importing it again.', 409);
     if (message === 'UNDO_REQUIRES_COMPLETED_IMPORT') throw new Fault('Resume the import to completion before undoing it', 409);
     if (/IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD/.test(message)) throw new Fault('Import authority, data or erased marketing consent changed. Refresh before continuing.', 409);
@@ -44,7 +45,7 @@ async function action(db: D1Database, actor: Actor, op: string, body: Data) {
   insist(body && typeof body === 'object' && !Array.isArray(body), 'Supply an import JSON object');
   if (op === 'columns') return importColumns(body.csv, await fieldDefs(db));
   if (op === 'preview' || op === 'commit') {
-    const mapped = body.mapping !== undefined, ctx = context(db,actor,mapped ? MAPPED_VERSION : MAPPING_VERSION);
+    const mapped = body.mapping !== undefined, ctx = clientImportContext(db,actor,mapped ? MAPPED_VERSION : MAPPING_VERSION);
     const { source, mapping, summary, clients, ...extra } = mapped ? await prepareMapped(db,body,await fieldDefs(db),actor.email) : clientListSource(body.csv, body.filename, await fieldDefs(db));
     const plan = await planD1Import(source, mapping, ctx);
     // Each row shows the client it already matches: the one it created, or that client's merge survivor.
@@ -65,7 +66,7 @@ async function action(db: D1Database, actor: Actor, op: string, body: Data) {
   const stored = await stmt(db, "SELECT mapping_version FROM ik_jobs WHERE id=? AND destination='main' AND namespace=? AND principal_id='role:owner'",id,NAMESPACE).first<{mapping_version:string}>();
   insist(stored && [MAPPING_VERSION,MAPPED_VERSION].includes(stored.mapping_version),'Import job not found',404);
   if(body.mappingVersion !== undefined) insist(body.mappingVersion===stored.mapping_version,'Import mapping version does not match',409);
-  const ctx=context(db,actor,stored.mapping_version);
+  const ctx=clientImportContext(db,actor,stored.mapping_version);
   if (op === 'resume') return { job: await resumeD1Import(id, ctx) };
   if (op === 'undo') return { job: await undoD1Import(id, ctx) };
   const offset = body.offset === undefined ? 0 : integer(body.offset, 'Undo report offset');

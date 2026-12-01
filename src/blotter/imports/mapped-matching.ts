@@ -5,7 +5,7 @@ import { erasedAddress } from '../erasure-scope';
 import { mappedSource, mappedBundle, importTargetId, bindingId } from './mapped-source';
 import type { FieldDef } from '../profiles';
 
-export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], marketingActor = ''){
+export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], actorEmail = ''){
   const parsed=mappedSource(body.csv,body.filename,defs,body.mapping), choices=body.decisions??{};
   insist(choices && typeof choices==='object'&&!Array.isArray(choices),'Choose duplicate decisions');
   insist(Object.keys(choices).every(k=>parsed.groups.some(g=>g.sourceId===k)),'A duplicate decision references a client absent from the CSV');
@@ -49,9 +49,10 @@ export async function prepareMapped(db:D1Database,body:Data,defs:FieldDef[], mar
     }
     const first=contacts.filter((c:Data)=>c.active&&c.authorized&&JSON.parse(c.roles).includes('primary')).sort((a:Data,b:Data)=>a.id.localeCompare(b.id))[0];
     const client={name:g.name,abn:g.abn,contact_name:first?.name??'',contact_email:first?.email??'',source:'client-list',fields:g.fields,tags:g.tags,entity_type:g.entity_type};
-    const consent = marketing.length ? {marketing, marketingActor} : {};
+    const consent = marketing.length ? {marketing, marketingActor: actorEmail} : {};
     const sourceReview = reviewed ? { reviewedDecision: reviewed } : {};
-    values.set(g.sourceId,previous && previous.mode===mode && previous.clientId===clientId ? {...previous,client,contacts,...consent,...sourceReview} : {mode,clientId,client,contacts,...consent,...sourceReview,...(mode==='match'?{matchRevision}:{})});
+    const attribution = parsed.sourceFormat && !previous && actorEmail ? { importedBy: actorEmail } : {};
+    values.set(g.sourceId,previous && previous.mode===mode && previous.clientId===clientId ? {...previous,client,contacts,...consent,...sourceReview} : {mode,clientId,client,contacts,...consent,...sourceReview,...attribution,...(mode==='match'?{matchRevision}:{})});
     clients.push({...g,contactEmail:first?.email??'',candidates,requiresDecision,decision:decision??{action:'create'},matches:await survivorOf(db,clientId)??null});
   }
   const bundle=mappedBundle(parsed,values,reviewedChoices);

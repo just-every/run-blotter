@@ -120,7 +120,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "5aedfb5fbf590c1b4b9ff167a12e7fc8b45223fe2a862d4e089acc93e6192506",
+      "sha256": "f62b70d81bde3075fefb965f7d90f78e31e957ccf8035c42ce750b3dba3ec034",
       "executable": false
     },
     "agent-surface.json": {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "3a563d56caf597f70392ad0fd25a27fb085d5da098839a219f7b9bc5268cb93e",
+      "sha256": "b7bc0a9b7af3a6a9d9cae85d46840f0e99ead3837601d5e6135774922586b58b",
       "executable": false
     },
     "deploy-demo.json": {
@@ -180,7 +180,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "6f4aa767924a0a5ea88a2957c3201461ab6dd51ed1d1c6b922ebac616b532e95",
+      "sha256": "6747ae2825b69e16ef653cf0d4531e41a49a7563b9e66434acc64fa91bcac059",
       "executable": false
     },
     "docs/documents-and-review.md": {
@@ -200,7 +200,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "2e227e9935633b16cd340cabe65ecd18c538fa172db09cfe261fd1328d11d47a",
+      "sha256": "b4d404c52dca2826c8abcf901c4ce82cb2f4277b8e26605bf145e315fcc189a0",
       "executable": false
     },
     "docs/README.md": {
@@ -2056,7 +2056,7 @@
       "executable": false
     },
     "src/blotter/client-erasure.ts": {
-      "sha256": "6b3872091679bfddeec7a18b5f0e929a8157f3aca9ac3810fe2715a390b86ac9",
+      "sha256": "9310ff47ab7b68141e87bcc970acff662d7c6b796db6d0f9afb73dd52142ed0f",
       "executable": false
     },
     "src/blotter/client-lifecycle.ts": {
@@ -2220,7 +2220,7 @@
       "executable": false
     },
     "src/blotter/erasure-plan.ts": {
-      "sha256": "7be86c84c0de99b9038c99a2f4242a914a0f8a45cea145acee7f13b3286b08a0",
+      "sha256": "586acb9cc01c46602d3f96111cc1f56e02629a0f6ba067394de2a166881e6098",
       "executable": false
     },
     "src/blotter/erasure-registry.ts": {
@@ -2232,7 +2232,7 @@
       "executable": false
     },
     "src/blotter/erasure-scope.ts": {
-      "sha256": "1f1445c3e0c1fbe8ec0a6737d42f5eca9077fdff9327c6f86b91ab63a639219c",
+      "sha256": "9089f7063e0dd05b6202027b8265ec3f6cde70f1b000a0aaeb6d2cbabf6dc3fa",
       "executable": false
     },
     "src/blotter/expenses.ts": {
@@ -2288,7 +2288,7 @@
       "executable": false
     },
     "src/blotter/imports.ts": {
-      "sha256": "0df91031903a72e740a39b91205efed6880996106c87c318eadbf89271989272",
+      "sha256": "cdba472dc8886c7d6facc4b622a78a990d3a6ad5e44f37ef64d1668c603e39f9",
       "executable": false
     },
     "src/blotter/imports/client-list.ts": {
@@ -2300,7 +2300,7 @@
       "executable": false
     },
     "src/blotter/imports/mapped-matching.ts": {
-      "sha256": "db833c8bf4190494a7a595f418006e736369d0d79bd48e8b7a677ed364e73262",
+      "sha256": "ac295fce57493190bc3a976754b5d459f33ae9214fc3722b094047ca338a5394",
       "executable": false
     },
     "src/blotter/imports/mapped-source.ts": {
@@ -2308,7 +2308,7 @@
       "executable": false
     },
     "src/blotter/imports/mapped-target.ts": {
-      "sha256": "001ac9f073d40e046278865c88f75a4681d94fc16396eb701f38c7d796b31215",
+      "sha256": "8efbc794a5ccd7884751a5899e88810599c99119c05099a505e6b49c1619e27b",
       "executable": false
     },
     "src/blotter/imports/marketing.ts": {
@@ -2320,7 +2320,11 @@
       "executable": false
     },
     "src/blotter/imports/taxdome-accounts.ts": {
-      "sha256": "eb52fd2700eb67aa20ef7a5ac7e096a331b5895dc87b919510c494f5ffbbb47e",
+      "sha256": "532d44e1774b75f555b2ae586ef3692dae7d8a9ae1c1c8f5209f9e12d490f7a9",
+      "executable": false
+    },
+    "src/blotter/imports/taxdome-erasure.ts": {
+      "sha256": "ed5b7c92a6c91af8376057017b9a684bf8538646c698779707607e184b2a11fa",
       "executable": false
     },
     "src/blotter/inbox.ts": {
@@ -5572,7 +5576,7 @@
       "executable": false
     },
     "src/ui/move-in.tsx": {
-      "sha256": "cc6f081b0b3d6ca383fd9bf9635d3de51c7e497cbafc874ce8ee7011d2700477",
+      "sha256": "22a6108b8899c10649796a44061c5b2ab8f37695df1592c47d5d672de96203a2",
       "executable": false
     },
     "src/ui/notices.tsx": {
@@ -6176,7 +6180,7 @@
       "executable": false
     },
     "tests/blotter/taxdome-accounts.test.mjs": {
-      "sha256": "d6db4d32b99f42d50fccd59de5e1354de7c3bc0581cd6436137a298da58b77e0",
+      "sha256": "8218581ea68999503e6170d97cf41cb8d15c3608c70ab8f2054aa238336ba365",
       "executable": false
     },
     "tests/blotter/us.test.mjs": {

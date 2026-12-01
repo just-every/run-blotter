@@ -140,3 +140,72 @@ test('MIGRATE-002 TaxDome Accounts export opens and commits through Move in', as
   await page.getByRole('button', { name: 'View journal', exact: true }).click();
   await page.locator('pre').filter({ hasText: sha256 }).waitFor();
 });
+
+test('MIGRATE-002 / BASE-001 / ERASURE-002: matched TaxDome accounts keep native rights, erasure withdraws the original and fences stale restore', async t => {
+  const h = await harness();
+  t.after(() => h.close());
+  const restored = await harness();
+  t.after(() => restored.close());
+  const post = (path, body, status = 200) => h.json(path, body, h.owner, status);
+  const archive = async () => {
+    const response = await h.request('/api/blotter/backup', undefined, h.owner);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const native = await post('/clients', { name: 'Existing Local Account', tags: ['native'] });
+  await post('/clients/fields', { key: 'service', label: 'Service tier', type: 'text', required: true });
+  const body = {
+    filename,
+    csv: 'id,Account Name,State,Account Type,Tag #1,Linked contact #1,Service Tier,Linked note #1\r\n'
+      + 'match,Existing Local Account,online,company,source,,Standard,Erased TaxDome note\r\n'
+      + 'keep,Keep Account,online,company,quarterly,Louisa Chen,Premier,Kept note\r\n',
+    mapping: { 'field:service': 'Service Tier' },
+    decisions: { [sourceId('match')]: { action: 'match', clientId: native.id } },
+  };
+  const withoutMapping = await post('/import/preview', { ...body, mapping: {} });
+  assert.match(withoutMapping.summary.errors.join('\n'), /Service tier is required/);
+  const preview = await post('/import/preview', body);
+  assert.deepEqual(preview.summary.errors, []);
+  assert.deepEqual(preview.summary.ignoredColumns, ['State', 'Linked note #1']);
+  const { job } = await post('/import/commit', { ...body, fingerprint: preview.fingerprint });
+  const detail = await post(`/clients/${native.id}/detail`);
+  assert.deepEqual(JSON.parse(detail.tags), ['native']);
+  const peer = (await post('/state')).clients.find(client => client.name === 'Keep Account');
+  assert.deepEqual(JSON.parse(peer.fields), { service: 'Premier' });
+  const audit = (await post('/team')).audit.filter(event => event.action === 'client.taxdome_imported');
+  assert.deepEqual(audit.map(event => [event.object_id, event.actor, event.detail]).sort(), [
+    [native.id, 'owner@example.test', 'TaxDome account matched'],
+    [peer.id, 'owner@example.test', 'TaxDome account created'],
+  ].sort());
+  const old = await archive();
+  const original = (await post('/import/status', { id: job.id })).originals[0];
+  assert.equal(Buffer.from(original.original.base64, 'base64').toString(), body.csv);
+
+  await post(`/clients/${native.id}/lifecycle`, { lifecycle: 'archived', revision: detail.revision });
+  const hold = await post(`/clients/${native.id}/retention`, { scope: 'class', class: 'contact', kind: 'hold', reason: 'Required documents', owner: 'owner@example.test', reviewDate: '2999-01-01' });
+  const held = await post(`/clients/${native.id}/erasure/preview`);
+  assert.equal(held.eligible, false);
+  assert.match(held.blockers.join(' '), /Release the contact hold/);
+  await post(`/retention/${hold.id}/release`, { reason: 'Hold ended' });
+  const erasure = await post(`/clients/${native.id}/erasure/preview`);
+  assert.ok(erasure.erase.some(step => /TaxDome account import/.test(step.label)));
+  const receipt = await post(`/clients/${native.id}/erasure`, { planHash: erasure.planHash, confirm: native.name, reason: 'Client requested erasure' });
+  assert.equal(receipt.approvedBy, 'owner@example.test');
+  assert.ok(receipt.steps.some(step => /TaxDome account import/.test(step.label)));
+  const erased = await post('/import/status', { id: job.id });
+  assert.equal(erased.job.erasedRecords, 1);
+  assert.equal(erased.originals[0].original.status, 'unavailable');
+  assert.equal(erased.originals[0].sha256, original.sha256);
+  assert.equal((await post(`/clients/${peer.id}/contacts`))[0].name, 'Louisa Chen');
+  const reimport = { ...body, decisions: {} };
+  const replay = await post('/import/preview', reimport);
+  await post('/import/commit', { ...reimport, fingerprint: replay.fingerprint }, 409);
+
+  const latest = await archive();
+  assert.match((await restored.json('/restore', { archive: old, journal: latest, confirm: 'RESTORE' }, restored.owner, 409)).error, /erasure/);
+  assert.equal((await restored.json('/restore', { archive: latest, journal: latest, confirm: 'RESTORE' }, restored.owner)).phase, 'complete');
+  const restoredJournal = await restored.json('/import/status', { id: job.id }, restored.owner);
+  assert.equal(restoredJournal.originals[0].original.status, 'unavailable');
+  await restored.json('/import/undo', { id: job.id }, restored.owner);
+  assert.ok(!(await restored.json('/state', undefined, restored.owner)).clients.some(client => client.id === peer.id));
+});

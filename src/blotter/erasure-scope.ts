@@ -158,7 +158,7 @@ export function steps(x: Context, audited: { where: string; set: string } | null
     { cls: 'vault', table: 'b_vault_credentials', action: 'redact', label: 'Stored credentials (ciphertext erased)', where: `client_id=${s.c} AND erased_at IS NULL`, set: `sealed=NULL,erased_at=${at},erased_by=${who},erase_reason=${why},revision=revision+1` },
     { cls: 'vault', table: 'b_vault_reveals', action: 'redact', label: 'Credential reveal labels (the log stays under opaque labels)', where: `client_id=${s.c}`, set: `label=${opaque('Credential ')}` },
     { cls: 'structure', table: 'b_client_group_members', action: 'delete', label: 'Group memberships', where: `client_id=${s.c}` },
-    { cls: 'structure', table: 'b_client_import_bindings', action: 'delete', label: 'Import source bindings', where: `client_id=${s.c}` },
+    { cls: 'structure', table: 'b_client_import_bindings', action: 'delete', label: 'Import source bindings', where: `client_id IN ${integrationFamily}` },
     { cls: 'api', table: 'b_api_time_writes', action: 'delete', label: 'Native time API replay receipts', where: `client_id IN ${integrationFamily}` },
     { cls: 'api', table: 'b_api_client_writes', action: 'delete', label: 'API idempotency receipts', where: `client_id IN ${integrationFamily}` },
     // Erasure covers the survivor and every record merged into it; the merge journal keeps ids and times with the personal values replaced.

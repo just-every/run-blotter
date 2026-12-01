@@ -1,5 +1,6 @@
 // TaxDome Help Center: Export your TaxDome data → Export accounts.
 export const TAXDOME_ACCOUNTS = 'taxdome-accounts';
+export const TAXDOME_ACCOUNT_PREFIX = 'taxdome:account:';
 
 export function taxDomeAccounts(headers: string[]) {
   if (!['id', 'Account Name', 'Account Type', 'State'].every(header => headers.includes(header))) return;
@@ -16,7 +17,7 @@ export function taxDomeAccounts(headers: string[]) {
         id,
         type,
         entity: {
-          client_id: id ? `taxdome:account:${id}` : '',
+          client_id: id ? TAXDOME_ACCOUNT_PREFIX + id : '',
           client_name: row['Account Name'].trim(),
           entity_type: type === 'company' || type === 'other' || !type ? 'business' : type,
         },
