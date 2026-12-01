@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
 import { enroll, team } from './erasure-fixture.mjs';
-import { rescueContextJourney } from './rescue-context-ui.mjs';
+import { rebalanceJourney, rescueContextJourney } from './rescue-context-ui.mjs';
 
 const address = name => [name, 'example.test'].join('@');
 const people = { preparerEmail: address('prep'), reviewerEmail: address('reviewer') };
@@ -74,7 +74,7 @@ test('Principal inspects live source-linked deadline risks without execution, wi
     }
     const p = view.people.find(p => p.email === people.preparerEmail);
     assert.deepEqual([p.weeklyMinutes, p.availableMinutes, p.leaveMinutes, p.demandMinutes, p.skills], [600, 0, 600, 240, ['1040']]);
-    assert.match(view.coverage.ledger, /Unavailable/); assert.match(view.coverage.estimates, /unknown demand/); assert.match(view.coverage.plan, /not a source-complete feasible rescue plan/);
+    assert.match(view.coverage.ledger, /Unavailable/); assert.match(view.coverage.estimates, /unknown demand/); assert.match(view.coverage.plan, /Other deadline risks/);
     assert.ok(second.risks.some(r => r.code === 'skills_unknown')); assert.ok(second.risks.some(r => r.code === 'capacity_default'));
     assert.deepEqual(sources(await backup(h)), sources(before)); assert.equal(h.mails.length, mails); assert.equal(h.aiCalls.length, ai);
     const audit = archiveRows(await backup(h)).filter(r => r.table === 'b_audit' && r.row.action === 'rescue.context_inspected');
@@ -132,4 +132,114 @@ test('Principal inspects live source-linked deadline risks without execution, wi
     await stale.json('/restore', { archive, journal: latest, confirm: 'RESTORE' }, stale.owner, 409);
     console.log('PROBE RESCUE-001 erasure: archived client and erased document source -> refused; older archive with newer erasure journal -> stale restore refused');
   } finally { for (const copy of copies) await copy.close(); await h.close(); }
+});
+
+test('Principal rebalances two jobs, rejects an overloaded alternative and stale preview, and approves preparation moves once', async () => {
+  const h = await harness();
+  let restored;
+  try {
+    const staff = await team(h);
+    const prep = people.preparerEmail, reviewer = people.reviewerEmail;
+    const marcus = address('marcus'), lauren = address('lauren'), away = address('away');
+    for (const [email, name] of [[marcus, 'Marcus Bell'], [lauren, 'Lauren Hughes'], [away, 'Away Preparer']]) {
+      await h.json('/team', { email, name, role: 'preparer' }, h.owner);
+      await h.json('/capacity/people', { email, weeklyMinutes: 2400, skills: ['1040'] }, h.owner);
+    }
+    await h.json('/capacity/people', { email: reviewer, weeklyMinutes: 2400, skills: ['1040'] }, h.owner);
+    await h.json('/capacity/blocks', { email: away, kind: 'leave', startsOn: '2026-10-14', endsOn: '2026-10-16', label: 'Out for the filing deadline' }, h.owner);
+    const clients = [];
+    for (const name of ['Synthetic Delgado', 'Synthetic Brooks', 'Unselected commitments']) {
+      clients.push(await h.json('/clients', { name, entityType: 'individual' }, h.owner));
+    }
+    const [delgado, brooks, other] = clients;
+    const returns = await h.json('/templates', { name: '1040', recurrence: 'annual', requests: '', tasks: [
+      { label: 'Prepare return', assignee: 'preparer', dueFrom: 'due', dueDays: -1, estimateMinutes: 210 },
+      { label: 'Named follow-up', assignee: prep, estimateMinutes: 30 },
+    ] }, h.owner);
+    const backlog = await h.json('/templates', { name: 'Weekly commitment', recurrence: 'monthly', requests: '', tasks: [
+      { label: 'Booked preparation', assignee: 'preparer', estimateMinutes: 2040 },
+    ] }, h.owner);
+    const periodStart = '2025-01-01';
+    const start = async (client, template, preparerEmail, details) => {
+      const j = await h.json('/jobs', { clientId: client.id, templateId: template.id, periodStart,
+        preparerEmail, reviewerEmail: reviewer, ...details }, h.owner);
+      await h.json(`/jobs/${j.id}/estimates`, { review: true, minutes: 30 }, h.owner);
+      return j;
+    };
+    await h.json('/deadlines/rules/us-1040/approve', {}, h.owner);
+    const obligation = await h.json(`/clients/${delgado.id}/obligations`, { ruleKey: 'us-1040', state: 'CA', internalDays: 0 }, h.owner);
+    const first = await start(delgado, returns, prep, { obligationId: obligation.id });
+    await h.json(`/jobs/${first.id}/deadline/extension`, {}, h.owner);
+    const second = await start(brooks, returns, prep, { dueDate: '2026-10-16', dueNote: 'Practitioner target' });
+    const estimate = (j, minutes) => h.json(`/jobs/${j.id}/estimates`, { ordinal: 1, minutes }, h.owner);
+    await estimate(second, 150);
+    const booked = [];
+    for (const [preparerEmail, minutes, period] of [[prep, 2340, '01'], [marcus, 2040, '02'], [lauren, 2280, '03']]) {
+      const j = await start(other, backlog, preparerEmail, {
+        periodStart: `2026-${period}-01`, dueDate: '2026-10-16', dueNote: 'Practitioner target',
+      });
+      await estimate(j, minutes);
+      booked.push(j);
+    }
+
+    const selection = { week, clients: [delgado.id, brooks.id].join(','), person: prep };
+    const previewDoor = '/rescue-context/rebalance?' + new URLSearchParams(selection);
+    const approveDoor = '/rescue-context/rebalance/approve';
+    const preview = () => h.json(previewDoor, undefined, h.owner);
+    const detail = j => h.json('/jobs/' + j.id, undefined, h.owner);
+    const before = await Promise.all([first, second].map(detail));
+    const plan = await preview();
+    const request = { ...selection, fingerprint: plan.fingerprint };
+    const loads = plan => plan.workloads.map(p => [p.email, p.demandBefore, p.demandAfter, p.availableMinutes]);
+    assert.deepEqual(plan.recommended.lines.map(l => [l.jobId, l.minutes, l.to.preparer, l.to.reviewer, l.to.dueDate]), [
+      [first.id, 210, marcus, reviewer, '2026-10-15'], [second.id, 150, marcus, reviewer, '2026-10-16'],
+    ]);
+    assert.deepEqual(loads(plan.recommended), [[prep, 2760, 2400, 2400], [marcus, 2040, 2400, 2400]]);
+    assert.deepEqual(loads(plan.alternative), [[prep, 2760, 2400, 2400], [lauren, 2280, 2640, 2400]]);
+    assert.ok(!JSON.stringify(plan).includes(other.id));
+    assert.deepEqual(await h.json('/coverage', undefined, h.owner), []);
+    await h.json(previewDoor, undefined, staff.reviewer, 403);
+    await h.json(approveDoor, request, staff.reviewer, 403);
+    await h.json(approveDoor, request, '', 401);
+
+    // Competing work outside the preview selection changes the recipient's fit.
+    await estimate(booked[1], 2100);
+    assert.match((await h.json(approveDoor, request, h.owner, 409)).error, /Preview it again/);
+    assert.deepEqual(await Promise.all([first, second].map(detail)), before);
+    assert.deepEqual(await h.json('/coverage', undefined, h.owner), []);
+    assert.equal((await preview()).recommended.lines.length, 1);
+    await estimate(booked[1], 2040);
+
+    // Approve through the built screen and refuse replay through the HTTP door.
+    const fresh = await preview();
+    await rebalanceJourney(h, [delgado, brooks], week);
+    await h.json(approveDoor, { ...selection, fingerprint: fresh.fingerprint }, h.owner, 409);
+    const after = await Promise.all([first, second].map(detail));
+    for (const [n, current] of after.entries()) {
+      assert.equal(current.job.preparer_email, marcus);
+      assert.equal(current.steps[0].owner, marcus);
+      assert.equal(current.steps[1].owner, prep);
+      for (const field of ['reviewer_email', 'due_date', 'due_note', 'status']) assert.equal(current.job[field], before[n].job[field]);
+      assert.deepEqual(current.deadline, before[n].deadline);
+    }
+    assert.deepEqual((await Promise.all(booked.map(detail))).map(j => j.job.preparer_email), [prep, marcus, lauren]);
+    const actual = (await h.json('/capacity?week=' + week, undefined, h.owner)).people;
+    assert.deepEqual([prep, marcus, lauren].map(email => actual.find(p => p.email === email).demandMinutes), [2400, 2400, 2280]);
+    const coverage = await h.json('/coverage', undefined, h.owner);
+    assert.equal(coverage.length, 1);
+    assert.equal(coverage[0].approved_by, address('owner'));
+    assert.deepEqual(coverage[0].lines.map(l => l.jobId), [first.id, second.id]);
+    assert.ok(!JSON.stringify(coverage).includes('Synthetic Delgado'));
+    const archive = await backup(h);
+    const effects = archiveRows(archive);
+    assert.equal(effects.filter(r => r.table === 'b_audit' && r.row.action === 'job.reassigned' && r.row.actor === address('owner')).length, 2);
+    assert.equal(effects.filter(r => r.table === 'b_notifications' && r.row.kind === 'coverage' && r.row.to_email === marcus).length, 2);
+    restored = await harness();
+    await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.deepEqual(await restored.json('/coverage', undefined, restored.owner), coverage);
+    await restored.json(approveDoor, { ...selection, fingerprint: fresh.fingerprint }, restored.owner, 409);
+  } finally {
+    if (restored) await restored.close();
+    await h.close();
+  }
 });
