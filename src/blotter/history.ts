@@ -8,9 +8,10 @@
 // may read; client-wide records are for reviewers and the principal. A
 // reviewer or the principal hands any unresolved item to another person.
 import {invoiceBalanceSql} from './invoices-sources';
-import { atomic, audit, email, guard, human, id, insist, need, optional, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
+import { atomic, audit, email, guard, human, id, insist, need, now, optional, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
 import { eligible } from './jobs';
 import { canAccessClient, documentAuthority } from './permissions';
+import { changeQuestionTriage } from './portal-items';
 
 /** Each history kind and the audit actions it covers. */
 const KINDS: Record<string, string> = {
@@ -65,14 +66,14 @@ async function openItems(db: D1Database, ids: string, clientId: string | null) {
     rows(db, `SELECT j.id job_id,j.title,j.period_label,j.reviewer_email,j.partner_email,j.reviewed_at,j.due_date FROM b_jobs j WHERE j.id IN (${open}) AND j.status='review' ORDER BY j.due_date`, ids),
     rows(db, `SELECT t.id,t.title,t.owner_email,t.follow_up_due,t.job_id FROM b_threads t WHERE t.status='open' AND (t.job_id IN (${open}) OR (?2 IS NOT NULL AND t.client_id=?2 AND t.job_id IS NULL)) ORDER BY t.created_at`, ids, clientId),
     rows(db, `SELECT n.id,n.agency,n.notice_type,n.assignee_email,n.response_due,n.job_id FROM b_notices n WHERE n.status='open' AND n.job_id IN (${open}) ORDER BY n.response_due`, ids),
-    rows(db, `SELECT p.id,p.kind,p.body,p.owner_email,p.due_date item_due,j.id job_id,j.title,j.period_label,j.due_date FROM b_portal_items p JOIN b_jobs j ON j.id=p.job_id
+    rows(db, `SELECT p.id,p.kind,p.body,p.owner_email,p.snoozed_until,p.due_date item_due,j.id job_id,j.title,j.period_label,j.due_date FROM b_portal_items p JOIN b_jobs j ON j.id=p.job_id
       WHERE j.id IN (${open}) AND j.status<>'signed_off' AND p.status='open' ORDER BY p.created_at`, ids),
     rows(db, `SELECT k.id,k.reason,k.owner_email,j.id job_id,j.title,j.period_label,j.due_date FROM b_coverage_conflicts k JOIN b_jobs j ON j.id=k.job_id
       WHERE j.id IN (${open}) AND k.resolved_at IS NULL ORDER BY k.created_at`, ids),
     rows(db,`SELECT i.id,i.title,i.job_id,i.owner_email,i.due_date,(SELECT p.state FROM b_provider_payments p WHERE p.invoice_id=i.id AND p.state IN ('failed','returned','disputed','requires_action','held') ORDER BY p.updated_at DESC LIMIT 1) payment_issue FROM b_invoices i WHERE i.job_id IN (${open}) AND i.status='issued' AND ${invoiceBalanceSql('i')}>0`,ids),
     rows(db,`SELECT s.id,s.title,s.job_id,s.requester_email,j.due_date FROM b_engagement_proposals p JOIN b_signatures s ON s.id=p.id JOIN b_jobs j ON j.id=s.job_id WHERE j.id IN (${open}) AND p.superseded_by IS NULL AND s.status IN ('draft','pending','declined','held')`,ids),
   ]);
-  const work = (j: Data) => `${j.title} · ${j.period_label}`;
+  const work = (j: Data) => `${j.title} · ${j.period_label}`, at = now();
   return [
     ...proposals.map(p=>({kind:'proposal',id:p.id,jobId:p.job_id,work:p.title,owner:p.requester_email,nextAction:'Review or complete the unsigned proposal',due:`job due ${p.due_date}`})),
     ...invoices.map(i=>({kind:'invoice',id:i.id,jobId:i.job_id,work:i.title,owner:i.owner_email,nextAction:i.payment_issue?`Resolve ${i.payment_issue.replaceAll('_',' ')} payment with the client; no automatic retry`:'Resolve the open invoice balance',due:`invoice due ${i.due_date}`})),
@@ -88,7 +89,7 @@ async function openItems(db: D1Database, ids: string, clientId: string | null) {
     ...portal.map(p => {
       const about = p.body.length > 60 ? p.body.slice(0, 59) + '…' : p.body;
       return p.kind === 'question'
-        ? { kind: 'client_question', id: p.id, jobId: p.job_id, work: work(p), owner: p.owner_email, nextAction: `Answer the client: “${about}”`, due: `job due ${p.due_date}` }
+        ? { kind: 'client_question', id: p.id, jobId: p.job_id, work: work(p), owner: p.owner_email, nextAction: `Answer the client: “${about}”`, due: p.snoozed_until > at ? `snoozed until ${p.snoozed_until}` : `job due ${p.due_date}` }
         : { kind: 'client_todo', id: p.id, jobId: p.job_id, work: work(p), owner: p.owner_email, nextAction: `Client to complete “${about}”`, due: p.item_due ? `client due ${p.item_due}` : `job due ${p.due_date}` };
     }),
     ...coverage.map(k => ({ kind: 'coverage', id: k.id, jobId: k.job_id, work: work(k), owner: k.owner_email, nextAction: `Arrange cover: ${k.reason}`, due: `job due ${k.due_date}` })),
@@ -105,9 +106,15 @@ async function openItems(db: D1Database, ids: string, clientId: string | null) {
 export async function changeOwner(db: D1Database, actor: Actor, clientId: string, body: Data) {
   human(actor); need(actor, 'owner', 'reviewer');
   const to = email(body.owner, 'New owner'), itemId = text(body.id, 'Item', 200);
-  const item = (await clientHistory(db, actor, clientId)).unresolved.find(i => i.kind === body.kind && i.id === itemId);
+  const history = await clientHistory(db, actor, clientId);
+  const item = history.unresolved.find(i => i.kind === body.kind && i.id === itemId);
   insist(item, 'Unresolved item not found', 404);
   insist(item.owner !== to, `${to} already owns it`, 409);
+  if (item.kind === 'client_question') {
+    await changeQuestionTriage(db, actor, item.jobId!, itemId, { kind: 'handoff', owner: to, note: null });
+    const due = history.jobs.find(j => j.id === item.jobId)!.due_date;
+    return { ...item, owner: to, due: `job due ${due}` };
+  }
   const j = item.jobId ? await stmt(db, 'SELECT * FROM b_jobs WHERE id=?', item.jobId).first<Data>() : null;
   const can = (roles: string[]) => eligible(db, to, roles);
   let change: D1PreparedStatement[];
@@ -143,13 +150,13 @@ export async function changeOwner(db: D1Database, actor: Actor, clientId: string
   } else if (item.kind === 'coverage') {
     insist(await can(['reviewer']), `${to} must be an active reviewer or the principal`);
     change = [stmt(db, 'UPDATE b_coverage_conflicts SET owner_email=? WHERE id=? AND resolved_at IS NULL', to, itemId)];
-  } else if (item.kind === 'client_question' || item.kind === 'client_todo') {
+  } else if (item.kind === 'client_todo') {
     insist(await can(['reviewer']) || j!.preparer_email === to, `${to} cannot read this job`);
     change = [stmt(db, "UPDATE b_portal_items SET owner_email=? WHERE id=? AND status='open'", to, itemId)];
   } else {
     insist(await can(['preparer', 'reviewer']), 'The assigned practitioner must be an active practice member');
     change = [stmt(db, "UPDATE b_notices SET assignee_email=? WHERE id=? AND status='open'", to, itemId)];
   }
-  await atomic(db, actor, [...change, audit(db, actor, 'item.owner_changed', ['discussion', 'notice', 'client_question', 'client_todo'].includes(item.kind) ? itemId : j!.id, `${item.kind} ${item.nextAction}: ${item.owner} to ${to}`)]);
+  await atomic(db, actor, [...change, audit(db, actor, 'item.owner_changed', ['discussion', 'notice', 'client_todo'].includes(item.kind) ? itemId : j!.id, `${item.kind} ${item.nextAction}: ${item.owner} to ${to}`)]);
   return { ...item, owner: to };
 }

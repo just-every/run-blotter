@@ -154,6 +154,14 @@ Evidence: `src/blotter/portal-items.ts`; `src/blotter/documents.ts`; `src/ui/cli
 
 Gap:
 
+## MAIL-003 — Triage controls snooze and scheduled send
+
+Status: **partial**.
+
+Evidence: `tests/blotter/question-triage.test.mjs` — The staff Inbox moves a portal question to an eligible colleague with an internal note and returns it at the recorded firm-time snooze instant. Marking triage done clears the Inbox item. The portal and engagement history keep its unanswered status until a staff reply. Public doors assert job access and revocation, attributed history, offboarding transfer, exact portal-record archive restore, triage-data erasure and stale-restore refusal.
+
+Gap: Connected mailbox queues, work conversion and linking, scheduled send, no-reply reminders, forwarding addresses, and counts across staff and mailboxes remain open.
+
 ### BASE-AGENT-001 — One MCP door per seed
 
 Status: **partial**.

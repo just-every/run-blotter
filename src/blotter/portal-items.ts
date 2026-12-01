@@ -3,7 +3,8 @@ import { contactRequestSql } from './organizers-requests';
 // shows the engagement's milestones, next action, outstanding requests and
 // review/completion progress, the job's portal messages and the to-dos staff
 // set for the client. A client question is owned by the job's preparer when it
-// is asked and alerts them; answering it closes only that question. Staff may
+// is asked and alerts them. Staff can hand it off, snooze it or mark its triage
+// done. The question stays open for the client until staff answer. Staff may
 // compose a message from a template (MSG-001): previewed for the chosen contact,
 // refused while a placeholder is unresolved, and sent with that version's files,
 // which the client downloads from the link. Completing
@@ -21,7 +22,9 @@ import { notify } from './notifications';
 import { clientStatus } from './statuses';
 import { engagementOnly, localize, render, templateFiles, translationWarning, usable, valuesFor } from './messages';
 import { recipientFor } from './client-recipients';
-import { atomic, audit, date, guard, human, id, insist, now, optional, readableJob, rows, stmt, text, type Actor, type Data } from './model';
+import { clientGrantSql } from './access-sql';
+import { firmSettings, localClock } from './firm';
+import { atomic, audit, date, email, guard, human, id, insist, need, now, optional, readableJob, rows, stmt, text, visibleJobParams, visibleJobSql, type Actor, type Data } from './model';
 
 const CLIENT = 'client (portal link)';
 const MAX_OPEN_QUESTIONS = 20;
@@ -111,6 +114,104 @@ async function staffJob(db: D1Database, actor: Actor, jobId: string) {
   return j;
 }
 
+const triagePeople = `SELECT m.email,m.name,m.role FROM b_members m WHERE m.active=1
+  AND NOT EXISTS(SELECT 1 FROM b_access_members am WHERE am.email=m.email AND am.read_only=1)
+  UNION SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active'`;
+const recipientAccess = (preparer = 'b_jobs.preparer_email') => `(person.role IN ('owner','reviewer') OR ${preparer}=person.email)
+  AND ${clientGrantSql('b_jobs.client_id', 'person.email', "person.role='owner'")}`;
+export const questionAssigneeSql = (preparer?: string) =>
+  `EXISTS(SELECT 1 FROM (${triagePeople}) person WHERE person.email=? AND ${recipientAccess(preparer)})`;
+const activeTriageJob = "b_jobs.status<>'signed_off' AND c.lifecycle='active' AND c.merged_into IS NULL";
+
+/** A question remains in its owner's queue while snoozed, but leaves the ready list until its due instant. */
+export async function questionQueue(db: D1Database, actor: Actor) {
+  human(actor); need(actor, 'owner', 'reviewer', 'preparer');
+  const at = now();
+  const questions = await rows(db, `SELECT p.id,p.job_id,p.body,p.created_at,p.snoozed_until,p.handoff_note,
+      c.name client_name,b_jobs.title,b_jobs.period_label,
+      (SELECT json_group_array(json_object('email',person.email,'name',person.name) ORDER BY person.name,person.email)
+        FROM (${triagePeople}) person WHERE person.email<>p.owner_email AND ${recipientAccess()}) recipients
+    FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id JOIN b_clients c ON c.id=b_jobs.client_id
+    WHERE p.owner_email=? AND p.kind='question' AND p.status='open' AND p.triage_done_at IS NULL
+      AND ${activeTriageJob} AND ${visibleJobSql} ORDER BY p.created_at,p.id`, actor.email, ...visibleJobParams(actor));
+  const ready: Data[] = [], snoozed: Data[] = [];
+  for (const q of questions) {
+    const waiting = q.snoozed_until && q.snoozed_until > at;
+    (waiting ? snoozed : ready).push({ ...q, snoozed_until: waiting ? q.snoozed_until : null, recipients: JSON.parse(q.recipients) });
+  }
+  snoozed.sort((a, b) => a.snoozed_until.localeCompare(b.snoozed_until));
+  return { at, ready, snoozed };
+}
+
+type TriageAction = { kind: 'handoff'; owner: string; note: string | null } | { kind: 'snooze'; until: string } | { kind: 'done' };
+
+/** Accept an explicit UTC instant or a minute on the firm's clock. Reject skipped and repeated local times. */
+async function snoozeInstant(db: D1Database, value: unknown) {
+  const input = text(value, 'Snooze until', 24);
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(input)) {
+    const at = new Date(input);
+    insist(Number.isFinite(+at) && at.toISOString() === input, 'Enter a valid date and time');
+    return input;
+  }
+  insist(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(input), 'Enter a valid date and time');
+  const wall = Date.parse(input + 'Z');
+  insist(Number.isFinite(wall) && new Date(wall).toISOString().slice(0, 16) === input, 'Enter a valid date and time');
+  const firm = await firmSettings(db);
+  const local = (at: number) => {
+    const { localDate, localTime } = localClock(firm, new Date(at));
+    return `${localDate}T${localTime}`;
+  };
+  const day = 86_400_000;
+  const candidates = [...new Set([wall - day, wall, wall + day].map(at => wall + at - Date.parse(local(at) + 'Z')))]
+    .filter(at => local(at) === input);
+  insist(candidates.length === 1, 'Choose an unambiguous time in the firm’s time zone');
+  return new Date(candidates[0]).toISOString();
+}
+
+export async function triageQuestion(db: D1Database, actor: Actor, jobId: string, itemId: string, body: Data) {
+  human(actor); need(actor, 'owner', 'reviewer', 'preparer');
+  const kind = body.action;
+  insist(kind === 'handoff' || kind === 'snooze' || kind === 'done', 'Choose handoff, snooze or done');
+  const action: TriageAction = kind === 'handoff'
+    ? { kind, owner: email(body.owner, 'New owner'), note: text(body.note, 'Handoff note', 1000) }
+    : kind === 'snooze' ? { kind, until: await snoozeInstant(db, body.until) } : { kind };
+  return changeQuestionTriage(db, actor, jobId, itemId, action);
+}
+
+/** The history reassignment door shares the same recipient and write checks. */
+export async function changeQuestionTriage(db: D1Database, actor: Actor, jobId: string, itemId: string, action: TriageAction) {
+  human(actor); need(actor, 'owner', 'reviewer', 'preparer');
+  insist(!actor.readOnly, 'Read-only staff cannot change practice records', 403);
+  await staffJob(db, actor, jobId);
+  const q = await stmt(db, "SELECT * FROM b_portal_items WHERE id=? AND job_id=? AND kind='question'", itemId, jobId).first<Data>();
+  insist(q, 'Question not found', 404);
+  insist(q.status === 'open', 'This question is answered', 409);
+  const handoff = action.kind === 'handoff' ? action : null;
+  const fromHistory = handoff?.note === null;
+  insist(!q.triage_done_at || fromHistory, 'Triage for this question is already done', 409);
+  insist(actor.email === q.owner_email || actor.role !== 'preparer', 'Only the owner or a practice lead can triage this question', 403);
+  const at = now();
+  const recipient = questionAssigneeSql();
+  if (handoff) {
+    insist(handoff.owner !== q.owner_email, 'This person already owns the question', 409);
+    insist(await stmt(db, `SELECT 1 FROM b_jobs WHERE id=? AND ${recipient}`, jobId, handoff.owner).first(),
+      'Choose an active colleague who can work on this job', 409);
+  }
+  if (action.kind === 'snooze') insist(action.until > at, 'Choose a future time');
+  const owner = handoff?.owner ?? q.owner_email, snoozedUntil = action.kind === 'snooze' ? action.until : null;
+  const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id
+    JOIN b_clients c ON c.id=b_jobs.client_id WHERE p.id=? AND p.job_id=? AND p.kind='question'
+    AND p.status='open' AND p.triage_done_at IS ? AND p.owner_email=? AND p.snoozed_until IS ? AND p.handoff_note IS ?
+    AND ${activeTriageJob} AND ${visibleJobSql} ${handoff ? `AND ${recipient}` : ''})`,
+    itemId, jobId, q.triage_done_at, q.owner_email, q.snoozed_until, q.handoff_note, ...visibleJobParams(actor), ...(handoff ? [handoff.owner] : []));
+  const detail = handoff ? `From ${q.owner_email} to ${owner}` : snoozedUntil ? `Until ${snoozedUntil}` : '';
+  await atomic(db, actor, [check,
+    stmt(db, 'UPDATE b_portal_items SET owner_email=?,snoozed_until=?,triage_done_at=?,handoff_note=? WHERE id=?',
+      owner, snoozedUntil, action.kind === 'done' ? at : null, handoff?.note ?? q.handoff_note, q.id),
+    audit(db, actor, `portal.question_${action.kind}`, q.id, detail), release]);
+  return { id: q.id, owner, snoozedUntil, status: action.kind === 'done' ? 'done' : 'open' };
+}
+
 /** In a portal message the placeholder names the page the client is already reading; no new link is created. */
 const THIS_PAGE = 'this secure page';
 
@@ -173,7 +274,11 @@ export async function staffMessage(env: Bindings, actor: Actor, jobId: string, b
     const q = await stmt(db, "SELECT * FROM b_portal_items WHERE id=? AND job_id=? AND kind='question'", replyTo, j.id).first<Data>();
     insist(q, 'Question not found', 404);
     insist(q.status === 'open', 'This question is already answered', 409);
-    statements.push(stmt(db, "UPDATE b_portal_items SET status='answered',closed_at=? WHERE id=? AND status='open'", now(), q.id), audit(db, actor, 'portal.answered', q.id, short(message)));
+    const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id
+      JOIN b_clients c ON c.id=b_jobs.client_id WHERE p.id=? AND p.status='open' AND ${activeTriageJob} AND ${visibleJobSql})`,
+      q.id, ...visibleJobParams(actor));
+    statements.push(check, stmt(db, "UPDATE b_portal_items SET status='answered',closed_at=?,snoozed_until=NULL WHERE id=?", now(), q.id),
+      audit(db, actor, 'portal.answered', q.id, short(message)), release);
   }
   const itemId = id();
   await atomic(db, actor, [

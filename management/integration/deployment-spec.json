@@ -726,6 +726,12 @@
       "name": "0124_portal_account_uploads.sql",
       "sha256": "d42c194bd3c5997a4ac9cf88674db69aab35efa3913f4ca32da42d626f816661",
       "sql": "-- Keep signed-in staging private to the account, even when a reminder link rotates.\n-- Existing staff and emailed-link uploads have no portal account.\nALTER TABLE b_document_uploads ADD COLUMN portal_account_id TEXT REFERENCES b_portal_accounts(id);\nCREATE INDEX b_document_uploads_account ON b_document_uploads(portal_account_id,request_id,expires_at) WHERE portal_account_id IS NOT NULL;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0124_portal_question_triage.sql",
+      "sha256": "938e6929d3efd172637ce38d8da4456fbb9d9581d49f717077e98e65eed4e4a9",
+      "sql": "-- Staff triage belongs to the existing portal question and follows its lifecycle.\nALTER TABLE b_portal_items ADD COLUMN snoozed_until TEXT;\nALTER TABLE b_portal_items ADD COLUMN triage_done_at TEXT;\nALTER TABLE b_portal_items ADD COLUMN handoff_note TEXT CHECK(handoff_note IS NULL OR length(handoff_note) BETWEEN 1 AND 1000);\nCREATE INDEX b_portal_questions_owner ON b_portal_items(owner_email,created_at)\n WHERE kind='question' AND status='open' AND triage_done_at IS NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

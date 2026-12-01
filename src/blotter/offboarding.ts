@@ -11,9 +11,12 @@ import {pendingSignatures,transferSignatures} from './signatures';
 // successor (MSG-002); a moved marketing batch needs the principal's fresh approval.
 import { atomic, audit, digest, email, guard, human, id, insist, need, now, rows, stmt, type Actor, type Data } from './model';
 import { eligible } from './jobs';
+import { questionAssigneeSql } from './portal-items';
 import { weekStart } from './timesheets';
 
 const OPEN_JOB = "b_jobs.status<>'signed_off'";
+const OWNED_QUESTIONS = `FROM b_portal_items p JOIN b_jobs ON b_jobs.id=p.job_id
+  WHERE p.owner_email=? AND p.kind='question' AND p.status='open' AND ${OPEN_JOB}`;
 
 /** Everything a member owns that would be orphaned by their departure. */
 async function owned(db: D1Database, leaver: string) {
@@ -25,7 +28,7 @@ async function owned(db: D1Database, leaver: string) {
       WHERE ?1 IN (r.preparer_email,r.reviewer_email,r.manager_email) ORDER BY c.name`, leaver),
     rows(db, "SELECT n.id,n.agency,n.notice_type,n.response_due FROM b_notices n WHERE n.status='open' AND n.assignee_email=? ORDER BY n.response_due", leaver),
     rows(db, "SELECT id,title,follow_up_due FROM b_threads WHERE status='open' AND owner_email=? ORDER BY created_at", leaver),
-    rows(db, "SELECT p.id,p.kind,p.body,j.title job FROM b_portal_items p JOIN b_jobs j ON j.id=p.job_id WHERE p.status='open' AND p.owner_email=? ORDER BY p.created_at", leaver),
+    rows(db, "SELECT p.id,p.kind,p.body,j.title job FROM b_portal_items p JOIN b_jobs j ON j.id=p.job_id WHERE p.status='open' AND p.owner_email=? ORDER BY p.created_at,p.id", leaver),
     rows(db, "SELECT id,kind,agent_label,created_at FROM b_proposals WHERE status='pending' AND for_email=? ORDER BY created_at", leaver),
     rows(db, "SELECT id,name,steps FROM b_templates WHERE EXISTS(SELECT 1 FROM json_each(b_templates.steps) e WHERE CASE WHEN e.type='object' THEN json_extract(e.value,'$.assigneeEmail') END=?) ORDER BY name", leaver),
     stmt(db, 'SELECT t.*,j.title FROM b_timers t JOIN b_jobs j ON j.id=t.job_id WHERE t.person_email=?', leaver).first<Data>(),
@@ -65,6 +68,9 @@ async function plan(db: D1Database, actor: Actor, body: Data) {
   // Only the principal and reviewers send bulk-message batches, so unsent batches go to the review successor.
   const reviews = [...o.jobs, ...o.rules].some(x => x.reviewer_email === leaver || x.manager_email === leaver || x.partner_email === leaver) || o.proposals.length > 0 || o.batches.length > 0 || o.clients.some(c => c.partner_email === leaver);
   if (reviews && !await eligible(db, review, ['reviewer'])) problems.push(`${review} is not an active reviewer or the principal`);
+  const inaccessible = await rows(db, `SELECT DISTINCT b_jobs.title ${OWNED_QUESTIONS}
+    AND NOT ${questionAssigneeSql('COALESCE(NULLIF(b_jobs.preparer_email,?),?)')} ORDER BY b_jobs.title`, leaver, work, leaver, work);
+  for (const j of inaccessible) problems.push(`${work} cannot take client questions on ${j.title}`);
   for (const line of [...jobs, ...rules]) for (const reason of line.reasons) problems.push(`${line.client} ${line.title ?? line.template}: ${reason}`);
   const result = { email: leaver, name: member.name, active: !!member.active, workSuccessor: work, reviewSuccessor: review, ...o, jobs, rules, problems };
   return { ...result, fingerprint: await digest(JSON.stringify(result)) };
@@ -106,7 +112,10 @@ export async function commitOffboarding(db: D1Database, actor: Actor, body: Data
     const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_recurrence_rules WHERE id=? AND revision=?)', r.id, r.revision);
     statements.push(check, stmt(db, 'UPDATE b_recurrence_rules SET preparer_email=?,reviewer_email=?,manager_email=?,revision=? WHERE id=?', r.to.preparer, r.to.reviewer, r.to.manager, id(), r.id), release);
   }
+  const [questionsAccessible, releaseQuestions] = guard(db, `NOT EXISTS(SELECT 1 ${OWNED_QUESTIONS}
+    AND NOT ${questionAssigneeSql()})`, leaver, p.workSuccessor);
   statements.push(
+    questionsAccessible, releaseQuestions,
     stmt(db, `UPDATE b_job_steps SET assignee_email=? WHERE assignee_email=? AND done_at IS NULL AND job_id IN (SELECT id FROM b_jobs WHERE ${OPEN_JOB})`, p.workSuccessor, leaver),
     stmt(db, "UPDATE b_notices SET assignee_email=? WHERE assignee_email=? AND status='open'", p.workSuccessor, leaver),
     stmt(db, "UPDATE b_threads SET owner_email=? WHERE owner_email=? AND status='open'", p.workSuccessor, leaver),
