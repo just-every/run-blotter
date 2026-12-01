@@ -13,6 +13,7 @@ Blotter keeps recurring client jobs, document requests, reviewer decisions and t
 - [Time and billing](/docs/time-and-billing): record time and approve a fixed CSV export.
 - [Move in](/docs/move-in): preview and import your client list.
 - [Backup and restore](/docs/backup-and-restore): keep a practice archive and restore into an empty installation.
+- [Upgrade an adapted Blotter copy](/docs/upgrading-an-adapted-copy): rehearse a release merge and verify it against restored data.
 - [Agent access](/docs/agent-access): give an agent a key to read context and prepare work for a person to approve.
 
 ## What Blotter covers

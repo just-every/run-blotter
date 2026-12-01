@@ -6,6 +6,7 @@ import documents from '../../../docs/documents-and-review.md?raw'
 import billing from '../../../docs/time-and-billing.md?raw'
 import moveIn from '../../../docs/move-in.md?raw'
 import backup from '../../../docs/backup-and-restore.md?raw'
+import upgrading from '../../../docs/upgrading-an-adapted-copy.md?raw'
 import agents from '../../../docs/agent-access.md?raw'
 import { PATHS, startLine } from '../../base/run-site'
 import { run } from '../run'
@@ -44,5 +45,6 @@ export const docs = [
   compile('time-and-billing', 'time-and-billing.md', billing),
   compile('move-in', 'move-in.md', moveIn),
   compile('backup-and-restore', 'backup-and-restore.md', backup),
+  compile('upgrading-an-adapted-copy', 'upgrading-an-adapted-copy.md', upgrading),
   compile('agent-access', 'agent-access.md', agents),
 ]

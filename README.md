@@ -67,6 +67,8 @@ local run entrypoint is `/run` in the static site built by `rer build --site`.
 The [documentation](docs/README.md) is maintained as repository Markdown and
 ships as `/docs` and its guide pages in that same static build.
 
+If your business has adapted this seed, see [Upgrade an adapted Blotter copy](docs/upgrading-an-adapted-copy.md) before bringing in a new release.
+
 ## Do the first jobs
 
 1. **Team & safety:** set your own hourly rate (in cents, before tax; `15000` is
