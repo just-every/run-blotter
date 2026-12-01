@@ -5672,7 +5672,7 @@
       "executable": false
     },
     "src/ui/security.tsx": {
-      "sha256": "60d015fda1161ff2dd622974bcc2a437e48b2004be7a1999bf1075ad3c91cdb6",
+      "sha256": "2e4edf6706f3c10ae2a5e1ef48204f8ea1f64b10465c1d8376c3e4fe483c97d7",
       "executable": false
     },
     "src/ui/service-costs.tsx": {

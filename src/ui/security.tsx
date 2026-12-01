@@ -82,7 +82,7 @@ export function Security({ actor, run, tick }: { actor: Row; run: Run; tick: num
     </div>
     {owner && firm && <>
       <details><summary>Export access log</summary>
-        <p>Recorded successful document downloads by staff, contacts using the portal, document bearers, and integrations. Sign-ins, other reads, failed attempts and activity before recording began are excluded. Bearer credentials do not identify the person using them.</p>
+        <p>Recorded successful document downloads by staff, contacts using the portal, document bearers, and integrations. Sign-ins, other reads, failed attempts and activity before recording began are excluded. A bearer does not verify a person.</p>
         <p>Both dates are UTC calendar dates, inclusive: start at 00:00 UTC on the first date and stop before 00:00 UTC after the last date. Daylight saving changes do not shift these boundaries. Document contents, names, contact details and sealed or erased audit details are excluded.</p>
         <Form label="Download access log (CSV)" submit={async data => run(() => download('/api/blotter/security/access-log.csv?' + new URLSearchParams({from:data.from,to:data.to})), 'Access log downloaded')}>
           <div className="row"><Field label="Start date (UTC)" name="from" type="date" /><Field label="End date (UTC, inclusive)" name="to" type="date" /></div>
