@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
-import { filingStatusJourney } from './filing-status-ui.mjs';
+import { filingReworkJourney, filingStatusJourney } from './filing-status-ui.mjs';
 
 const b64 = s => Buffer.from(s).toString('base64');
 const people = { preparerEmail: 'prep@example.test', reviewerEmail: 'reviewer@example.test' };
@@ -285,11 +285,109 @@ async function fallbackFile(h, job, bytes = 'synthetic-blotter-20 agency accepta
 }
 async function finishFallbackJob(h, job, prep, reviewer) {
   let d = await h.json('/jobs/' + job.id, undefined, prep);
-  for (const request of d.requests) await h.json(`/requests/${request.id}/decide`, { decision: 'accept' }, prep);
-  for (const step of d.steps) await h.json(`/jobs/${job.id}/steps`, { ordinal: step.ordinal, done: true }, prep);
+  for (const request of d.requests.filter(r => r.status !== 'accepted')) await h.json(`/requests/${request.id}/decide`, { decision: 'accept' }, prep);
+  for (const step of d.steps.filter(s => !s.done_at)) await h.json(`/jobs/${job.id}/steps`, { ordinal: step.ordinal, done: true }, prep);
   d = await h.json(`/jobs/${job.id}/submit`, { revision: (await h.json('/jobs/' + job.id, undefined, prep)).job.revision }, prep);
   await h.json(`/jobs/${job.id}/review`, { revision: d.job.revision, decision: 'signoff', note: 'Reviewed the original' }, reviewer);
 }
+
+test('Practitioner rejection reopens a signed-off return once and preserves both acknowledgments after acceptance', async () => {
+  const h = await harness();
+  const copies = [];
+  try {
+    const { prep, reviewer, outside } = await setup(h);
+    await h.json('/deadlines/rules/us-1040/approve', {}, h.owner);
+    const client = await h.json('/clients', { name: 'Synthetic rework taxpayer', entityType: 'individual' }, h.owner);
+    const annual = await template(h, 'Annual return', 'annual'), o = await obligation(h, client.id, 'us-1040', 'CA');
+    const target = await start(h, client.id, annual, o, '2025-01-01');
+    const previous = await start(h, client.id, annual, o, '2024-01-01');
+    const file = await fallbackFile(h, target);
+    const rework = await h.json('/sub-statuses', { stage: 'in_progress', name: 'Rework', workTypeIds: [target.work_type_id] }, h.owner);
+    await h.json(`/jobs/${target.id}/deadline/override`, { date: '2026-04-13', reason: 'Original working target' }, h.owner);
+    await finishFallbackJob(h, target, prep, reviewer);
+    const detail = (job = target) => h.json('/jobs/' + job.id, undefined, h.owner);
+    const before = await detail(), prior = (await detail(previous)).job;
+    assert.equal(before.job.status, 'signed_off');
+    const read = (worker = h) => worker.json(filingDoor(target), undefined, worker.owner);
+    const base = (await read()).return;
+    const fallback = { ...base, stack: 'UltraTax CS', noStatus: true, noStatusDeclaration: 'The stack exposes no status for this return.' };
+    const attachment = (name, content) => ({ name, mime: 'text/plain', contentBase64: b64(content) });
+    const rejection = { ...fallback, status: 'rejected', submissionId: 'SYNTHETIC-REJECT-1', rejectedOn: '2026-04-09', rejectCode: 'IND-031-04', attachment: attachment('synthetic-rejection.txt', 'Synthetic agency rejection') };
+    const acceptance = { ...fallback, status: 'accepted', submissionId: 'SYNTHETIC-ACCEPT-2', acceptedOn: '2026-04-10', attachment: attachment('synthetic-acceptance.txt', 'Synthetic agency acceptance') };
+    await h.json(filingDoor(target), rejection, outside, 404);
+    await h.json(filingDoor(target), { ...rejection, rejectCode: '' }, prep, 400);
+    await h.json(filingDoor(target), { ...rejection, taxYear: 2024 }, prep, 409);
+    assert.deepEqual((await detail()).requests, before.requests, 'Invalid evidence leaves no attachment');
+    assert.deepEqual((await read()).acknowledgments, []);
+    let rejectionFile;
+    await filingReworkJourney(h, { rejection, acceptance, afterRejection: async () => {
+      const first = await read();
+      rejectionFile = first.source.fileId;
+      assert.equal(await (await h.request('/api/blotter/files/' + rejectionFile, undefined, h.owner)).text(), 'Synthetic agency rejection');
+      const replays = await Promise.all([h.json(filingDoor(target), rejection, prep), h.json(filingDoor(target), rejection, prep)]);
+      assert.deepEqual(replays, [first, first]);
+      await h.json(filingDoor(target), { ...rejection, rejectCode: 'R-OTHER' }, prep, 409);
+      await h.json(filingDoor(target), { ...rejection, attachment: attachment('synthetic-rejection.txt', 'Different original') }, prep, 409);
+      await h.json(filingDoor(target), { ...acceptance, acceptedOn: '2026-04-08' }, prep, 409);
+      await h.json(`/jobs/${target.id}/deadline/filing`, { fileId: file.id, submissionId: acceptance.submissionId, acceptedOn: acceptance.acceptedOn }, prep, 409);
+      const reopened = await detail();
+      assert.equal(reopened.requests.length, before.requests.length + 1, 'Only the first rejection saves an attachment');
+      assert.deepEqual([reopened.job.status, reopened.job.open_stage, reopened.job.sub_status_id, reopened.job.signed_off_at], ['open', 'in_progress', rework.id, null]);
+      assert.equal(reopened.job.due_date, before.job.due_date);
+      assert.deepEqual(reopened.deadline, before.deadline);
+      assert.equal(reopened.statusHistory.filter(e => e.from_stage === 'completed' && e.to_sub_status_id === rework.id).length, 1);
+      assert.deepEqual((await detail(previous)).job, prior);
+      const survivor = await h.json('/clients', { name: client.name, entityType: 'individual' }, h.owner);
+      const merge = await h.json('/clients/merge', { survivor: survivor.id, merged: client.id }, h.owner);
+      const merged = await read();
+      assert.equal(merged.return.clientId, survivor.id);
+      assert.deepEqual(merged.source, first.source, 'An authorized merge keeps the recorded return identity');
+      assert.deepEqual(await h.json(filingDoor(target), { ...rejection, clientId: survivor.id }, prep), merged);
+      await h.json(`/clients/merges/${merge.id}/undo`, {}, h.owner);
+      assert.deepEqual(await read(), first);
+    } });
+    const current = await read();
+    assert.equal(current.status, 'accepted');
+    assert.deepEqual(await h.json(filingDoor(target), acceptance, prep), current);
+    assert.deepEqual(await h.json(filingDoor(target), rejection, prep), current);
+    assert.deepEqual(current.acknowledgments.map(a => [a.status, a.submissionId, a.fileId, a.rejectCode]), [
+      ['rejected', rejection.submissionId, rejectionFile, rejection.rejectCode], ['accepted', acceptance.submissionId, current.source.fileId, null],
+    ]);
+    const after = await detail();
+    assert.equal(after.requests.length, before.requests.length + 2);
+    assert.equal(after.job.due_date, before.job.due_date);
+    assert.equal(after.job.status, 'open', 'Acceptance records filing without signing off rework');
+    const history = (await h.json(`/clients/${client.id}/history?kind=deadlines`, undefined, h.owner)).history.filter(e => e.object_id === target.id);
+    for (const action of ['deadline.filing_rejected', 'deadline.filing_reopened', 'deadline.filing_recorded'])
+      assert.equal(history.filter(event => event.action === action && event.actor === 'owner@example.test').length, 1);
+    await finishFallbackJob(h, target, prep, reviewer);
+    await fallbackFile(h, previous);
+    await finishFallbackJob(h, previous, prep, reviewer);
+    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const copy = await harness(); copies.push(copy);
+    await copy.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, copy.owner);
+    assert.deepEqual(await read(copy), current);
+    assert.deepEqual(await copy.json(filingDoor(target), rejection, copy.owner), current);
+    assert.equal(await (await copy.request('/api/blotter/files/' + rejectionFile, undefined, copy.owner)).text(), 'Synthetic agency rejection');
+    assert.equal(await (await copy.request('/api/blotter/files/' + current.source.fileId, undefined, copy.owner)).text(), 'Synthetic agency acceptance');
+    const filingRows = source => source.trim().split('\n').map(line => JSON.parse(line)).filter(part => part.kind === 'part')
+      .flatMap(part => part.items).filter(item => item.kind === 'row' && ['b_filing_status', 'b_filing_rejections'].includes(item.table));
+    const restored = await (await copy.request('/api/blotter/backup', undefined, copy.owner)).text();
+    assert.equal(filingRows(archive).length, 2);
+    assert.deepEqual(filingRows(restored), filingRows(archive), 'Every filing field survives native restore');
+    await h.json(`/clients/${client.id}/lifecycle`, { lifecycle: 'archived', revision: (await h.json(`/clients/${client.id}/detail`, undefined, h.owner)).revision }, h.owner);
+    const preview = await h.json(`/clients/${client.id}/erasure/preview`, undefined, h.owner);
+    assert.deepEqual(preview.blockers, []);
+    assert.equal(preview.retained.find(item => item.key === 'filing_rejections').count, 1);
+    const receipt = await h.json(`/clients/${client.id}/erasure`, { planHash: preview.planHash, confirm: client.name, reason: 'Synthetic client erasure' }, h.owner);
+    assert.equal(receipt.retained.exceptions.find(item => item.key === 'filing_rejections').count, 1);
+    await h.json(filingDoor(target), undefined, h.owner, 404);
+    await h.json(filingDoor(target), rejection, h.owner, 404);
+    const journal = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const stale = await harness(); copies.push(stale);
+    await stale.json('/restore', { archive, journal, confirm: 'RESTORE' }, stale.owner, 409);
+  } finally { await h.close(); for (const copy of copies) await copy.close(); }
+});
 
 test('Practitioner fallback binds the exact return once, preserves source provenance and refuses unsafe authority, erasure and restore paths', async () => {
   const h = await harness(), copies = [];

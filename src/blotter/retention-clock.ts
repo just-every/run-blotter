@@ -73,9 +73,10 @@ export async function clocks(db: D1Database): Promise<Clocked[]> {
   const tz = (await firmSettings(db)).timeZone, years = Object.fromEntries((await periods(db)).map(p => [p.class, p.years]));
   const out: Clocked[] = [];
   const signOffs = await rows(db, "SELECT id,client_id,signed_off_at FROM b_jobs WHERE status='signed_off' AND signed_off_at IS NOT NULL");
-  for (const j of await rows(db, `SELECT j.id,j.client_id,j.title,j.period_label,j.due_date,j.signed_off_at,d.extension_due,d.extension_recorded_at,d.filing_accepted_on
+  for (const j of await rows(db, `SELECT j.id,j.client_id,j.title,j.period_label,j.due_date,j.signed_off_at,d.extension_due,d.extension_recorded_at,d.filing_accepted_on,
+    (SELECT max(r.rejected_on) FROM b_filing_rejections r WHERE r.job_id=j.id) latest_rejection
     FROM b_jobs j LEFT JOIN b_job_deadlines d ON d.job_id=j.id WHERE j.status='signed_off'`)) {
-    const clock = latest([localDate(j.signed_off_at, tz), j.due_date, j.extension_recorded_at ? j.extension_due : null, j.filing_accepted_on])!;
+    const clock = latest([localDate(j.signed_off_at, tz), j.due_date, j.extension_recorded_at ? j.extension_due : null, j.filing_accepted_on, j.latest_rejection])!;
     out.push({ kind: 'job', id: j.id, cls: 'signed_work', clientIds: [j.client_id], label: `${j.title} · ${j.period_label}`, clock, years: years.signed_work, expiry: addYears(clock, years.signed_work) });
   }
   for (const e of await rows(db, 'SELECT id,client_id,title,signed_date FROM b_engagements WHERE erased_at IS NULL')) {

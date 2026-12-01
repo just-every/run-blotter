@@ -26,13 +26,13 @@ export function decodeFile(body: Data) {
   return { name, mime, encoded, bytes };
 }
 
-async function fileStatements(db: D1Database, request: Data, file: ReturnType<typeof decodeFile>, by: string, channel: 'portal' | 'person') {
-  const fileId = id();
+export async function fileStatements(db: D1Database, request: Data, file: ReturnType<typeof decodeFile>, by: string, channel: 'portal' | 'person') {
+  const fileId = id(), sha256 = await digest(file.bytes);
   return {
-    fileId,
+    fileId, sha256,
     statements: [
       stmt(db, 'INSERT INTO b_files(id,request_id,job_id,name,mime,size,sha256,content_base64,uploaded_by,channel,uploaded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-        fileId, request.id, request.job_id, file.name, file.mime, file.bytes.length, await digest(file.bytes), file.encoded, by, channel, now()),
+        fileId, request.id, request.job_id, file.name, file.mime, file.bytes.length, sha256, file.encoded, by, channel, now()),
       stmt(db, "UPDATE b_requests SET status='received',updated_by=?,updated_at=? WHERE id=? AND status<>'accepted'", by, now(), request.id),
     ],
   };

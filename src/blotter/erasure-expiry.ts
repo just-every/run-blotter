@@ -26,6 +26,7 @@ function effects(record: Clocked, at: string, today: string): Effect[] {
   if (record.kind === 'job') return [
     { table: 'b_efile_authorizations', label: 'Unsigned 8879 originals and spouse roster (no signature evidence or signed-record clock)', where: `job_id=${r} AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM b_retention_marks m WHERE m.released_at IS NULL AND (m.kind='hold' OR m.until>=${lit(today)}) AND (m.client_id IS NULL OR m.client_id=b_efile_authorizations.client_id) AND (m.scope='client' OR (m.scope='class' AND m.class='efile_auth') OR (m.scope='file' AND m.target_id=b_efile_authorizations.file_id)))`, set: `original_base64=NULL,roster='[]',file_name='${MARK}',intent_sha256=NULL,erased_at=${lit(at)}`, action: 'redact' },
     { table: 'b_filing_status', label: 'Practitioner no-status declaration and replay intent (source references and attribution stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `no_status_declaration=NULL,intent_sha256=NULL,erased_at=${lit(at)}`, action: 'redact' },
+    { table: 'b_filing_rejections', label: 'Practitioner rejection declarations, codes and replay intent (source references and attribution stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `no_status_declaration=NULL,reject_code=NULL,intent_sha256=NULL,erased_at=${lit(at)}`, action: 'redact' },
     { table: 'b_files', label: 'Accepted document bytes (name, size and SHA-256 stay)', where: `job_id=${r} AND erased_at IS NULL`, set: `content_base64=NULL,erased_at=${lit(at)},erased_by='retention expiry',erase_reason='retention period ended'`, action: 'redact' },
     { table: 'b_file_text', label: 'Extracted text', where: `file_id IN (SELECT id FROM b_files WHERE job_id=${r})`, action: 'delete' },
     { table: 'b_organizer_submissions', label: 'Consumed organizer originals', where: `organizer_id IN (SELECT id FROM b_job_organizers WHERE job_id=${r}) AND erased_at IS NULL`, set: `answers=NULL,review_note=NULL,erased_at=${lit(at)}`, action: 'redact' },
@@ -82,14 +83,18 @@ export async function confirmExpiry(db: D1Database, actor: Actor, body: Data) {
   insist(held?.heldBy?.[0]?.id !== 'open-scope-amendment', 'Complete or void the open scope amendment before expiring this letter.', 409);
   insist(!held, `This record is preserved by hold ${String(held?.heldBy?.[0]?.id ?? '').slice(0, 8)} (${held?.heldBy?.[0]?.reason}). Release the hold first.`, 409);
   insist(item, 'This record is not past its retention date, was already erased, or is not retained', 409);
+  const jobRevision = item.kind === 'job' ? await stmt(db, "SELECT revision FROM b_jobs WHERE id=? AND status='signed_off'", item.id).first<string>('revision') : null;
   const record = (await clocks(db)).find(c => c.kind === item.kind && c.id === item.id);
-  insist(record && record.clock === item.clock && record.expiry === item.expiry, 'Retention changed; review the record again', 409);
+  insist(record && record.clock === item.clock && record.expiry === item.expiry && record.expiry < list.today, 'This record has changed. Refresh the retention preview.', 409);
   const at = now(), list2 = effects(record, at, list.today);
   const triggers = await rows(db, `SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN (${[...GUARDS, 'b_exports_transition','b_invoice_document_immutable'].map(() => '?').join(',')})`, ...GUARDS, 'b_exports_transition','b_invoice_document_immutable');
   const service = await createPortability({ db, policy }), expiryId = id();
   const [check, release] = guard(db, 'NOT EXISTS(SELECT 1 FROM b_expiry_erasures WHERE kind=? AND record_id=?)', item.kind, item.id);
-  const batch: D1PreparedStatement[] = [check,...(record.kind==='invoice'?guard(db,noInvoiceOpenBalanceSql,record.clientIds[0],record.clientIds[0]):[]),
-    ...(record.familyCompletedAt?proposalExpiryGuard(db,record.id,record.familyCompletedAt):[]), ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
+  const liveRecord = record.kind === 'job' ? guard(db, "EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND status='signed_off' AND revision=?)", record.id, jobRevision)
+    : record.kind === 'invoice' ? guard(db, noInvoiceOpenBalanceSql, record.clientIds[0], record.clientIds[0]) : [];
+  const batch: D1PreparedStatement[] = [check, ...liveRecord,
+    ...(record.familyCompletedAt ? proposalExpiryGuard(db, record.id, record.familyCompletedAt) : []),
+    ...triggers.map(t => stmt(db, `DROP TRIGGER ${t.name}`)),
     stmt(db, 'INSERT INTO b_expiry_erasures(id,kind,record_id,client_id,reason,confirmed_by,confirmed_at,counts,journal_epoch) VALUES(?,?,?,?,?,?,?,?,0)', expiryId, item.kind, item.id, item.clientIds[0] ?? null, reason, actor.email, at, JSON.stringify(item.effects))];
   for (const e of list2) batch.push(stmt(db, e.action === 'delete' ? `DELETE FROM ${e.table} WHERE ${e.where}` : `UPDATE ${e.table} SET ${e.set} WHERE ${e.where}`));
   batch.push(...triggers.map(t => stmt(db, String(t.sql))), ...await service.redactionStatements(), ...await service.invalidateTransfersStatements(), audit(db, actor, 'retention.expired', item.id, `${item.kind}; ${item.class}; ${reason}`), release);

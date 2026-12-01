@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { Board, statusLabel } from './statuses';
 
 export function Jobs({ state, jobId, open, run, tick }: { state: Row; jobId: string; open: (id: string) => void; run: Run; tick: number }) {
-  if (jobId) return <JobDetail jobId={jobId} actor={state.actor} people={state.people} back={() => open('')} open={open} run={run} tick={tick} />;
+  if (jobId) return <JobDetail key={jobId} jobId={jobId} actor={state.actor} people={state.people} back={() => open('')} open={open} run={run} tick={tick} />;
   const jobs: Row[] = state.jobs;
   if (!jobs.length) return <><Blotter className="empty-sheet"><Empty>{state.actor.role === 'preparer' ? 'No jobs are assigned to you yet.' : 'No jobs yet. Add a client and a template under Clients & templates, then start a job.'}</Empty></Blotter><section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /></section></>;
   return <JobList state={state} jobs={jobs} open={open} run={run} tick={tick} />;
