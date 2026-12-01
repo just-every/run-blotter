@@ -228,6 +228,53 @@ test('DUE-003 wider catalog and firm rules: 1040-ES installments with a weekend 
   } finally { await h.close(); }
 });
 
+test('DUE-003 North Carolina quarterly payroll: approved withholding and unemployment obligations keep their dates and agency sources on scheduler retry', async () => {
+  const h = await harness();
+  try {
+    const { prep } = await setup(h);
+    const client = await h.json('/clients', { name: 'Piedmont Books', entityType: 'business' }, h.owner);
+    const payroll = [
+      { key: 'nc-nc5', form: 'NC-5', agency: 'NCDOR', url: 'https://www.ncdor.gov/taxes-forms/withholding-tax/withholding-tax-frequently-asked-questions' },
+      { key: 'nc-ncui101', form: 'NCUI 101', agency: 'North Carolina DES', url: 'https://www.des.nc.gov/employers/file-adjust-or-review-quarterly-tax-wage-report' },
+    ];
+    const filings = new Map();
+    for (const rule of payroll) {
+      await h.json(`/clients/${client.id}/obligations`, { ruleKey: rule.key, state: 'NC' }, h.owner, 409);
+      const approved = await h.json(`/deadlines/rules/${rule.key}/approve`, {}, h.owner);
+      const entry = approved.catalog.find(r => r.key === rule.key);
+      assert.deepEqual([entry.approved, entry.form, entry.frequency, entry.jurisdiction], [true, rule.form, 'quarterly', 'NC']);
+      assert.ok(entry.source.title.includes(rule.agency));
+      assert.equal(entry.source.url, rule.url);
+      const obligationId = await obligation(h, client.id, rule.key, 'NC');
+      const work = await template(h, rule.form, 'quarterly');
+      await h.json('/rules', { clientId: client.id, templateId: work.id, obligationId, firstPeriod: '2026-04-01', endPeriod: '2026-07-01', leadMonths: 3, ...people }, h.owner);
+      filings.set(work.id, { obligationId, rule, source: entry.source });
+    }
+
+    const runAt = '2026-04-01T00:17:00Z'; // Q2 starts today and Q3 is within the three-month lead time.
+    const clientJobs = async () => (await h.json('/state', undefined, h.owner)).jobs.filter(j => j.client_id === client.id);
+    await h.scheduled(runAt);
+    const ids = (await clientJobs()).map(j => j.id).sort();
+    await h.scheduled(runAt);
+    const jobs = await clientJobs();
+    assert.deepEqual(jobs.map(j => j.id).sort(), ids, 'Retry keeps the original jobs');
+    assert.equal(jobs.length, 4);
+    for (const [templateId, { obligationId, rule, source }] of filings) {
+      const quarters = jobs.filter(j => j.template_id === templateId).sort((a, b) => a.period_start.localeCompare(b.period_start));
+      assert.deepEqual(quarters.map(j => j.period_start), ['2026-04-01', '2026-07-01'], rule.form);
+      for (const job of quarters) {
+        const d = await deadline(h, job.id, prep);
+        assert.deepEqual([d.obligation_id, d.rule_key, d.kind, d.source_title, d.source_url], [obligationId, rule.key, 'agency', source.title, source.url]);
+      }
+      const [q2, q3] = quarters;
+      assert.deepEqual([q2.due_date, q3.due_date], ['2026-07-31', '2026-11-02']);
+      const shifted = await deadline(h, q3.id, prep);
+      assert.equal(shifted.statutory_due, '2026-10-31');
+      assert.match(shifted.shift_note, /2026-10-31 is a Saturday/);
+    }
+  } finally { await h.close(); }
+});
+
 // One sanity journey covers the native no-status fallback and its data lifecycle.
 const filingDoor = job => `/jobs/${job.id}/filing-status`;
 async function fallbackFile(h, job, bytes = 'synthetic-blotter-20 agency acceptance') {
