@@ -38,7 +38,7 @@ test('TIME-001 timers and budgets: a timer survives a new session, stops into sn
   await h.json('/timer/stop', {}, reviewer, 404);
   await new Promise(r => setTimeout(r, 1100));
   const first = await h.json('/timer/stop', {}, later);
-  assert.deepEqual([first.minutes, first.date, first.amountCents], [1, running.started_at.slice(0, 10), Math.floor((first.rateCents + 30) / 60)]);
+  assert.deepEqual([first.minutes, first.date, first.rateCents, first.amountCents], [1, running.started_at.slice(0, 10), 18000, 300]);
   await h.json('/timer/stop', {}, later, 404);
   // Restart, then discard: nothing is recorded for a discarded timer.
   await h.json(`/jobs/${work.id}/timer`, { description: 'Payroll check' }, later);
