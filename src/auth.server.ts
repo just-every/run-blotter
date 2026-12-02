@@ -118,7 +118,11 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
    ...auth,
    async getSession(req) {
     const session = await auth.getSession(req)
-    if (url.pathname === '/setup' && req.method === 'GET' && session?.operator.role === 'owner' && hasCompanySetup(env)) {
+    const origin = req.headers.get('origin'), site = req.headers.get('sec-fetch-site')
+    // A top-level cross-site navigation can carry the owner's SameSite=Lax cookie.
+    const admitted = (origin === null || origin === env.AUTH_ORIGIN) &&
+     (site === 'same-origin' || site === 'none' || (site === null && origin === env.AUTH_ORIGIN))
+    if (url.pathname === '/setup' && req.method === 'GET' && admitted && session?.operator.role === 'owner' && hasCompanySetup(env)) {
      await completeCompanySetup(env.DB, session.operator.id)
     }
     return session

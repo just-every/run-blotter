@@ -1,4 +1,3 @@
-import branding from '../branding.json';
 import { Invoices } from './invoices';
 import { Reports } from './reports';
 import { useEffect, useState } from 'react';
@@ -52,7 +51,7 @@ export function Workspace() {
   const open = (id: string) => { setJobId(id); setTab('Jobs'); setNotice(''); setError(''); };
   return <div className="workspace" aria-busy={busy}>
     <header className="topbar">
-      <a className="brand" href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{branding.name}</span></a>
+      <a className="brand" href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{state?.workspaceName ?? 'Blotter'}</span></a>
       <nav aria-label="Workspace" className="tabs">
         {(actor && !gate ? (actor.readOnly || actor.accessScoped ? ['Inbox','Jobs',...(actor.financial&&!actor.readOnly?['Time & billing']:[]),'Team & safety'] as Tab[] : visible(actor.role)) : []).map(t => <button key={t} className={t === tab ? 'selected' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => go(t)}>{t}</button>)}
       </nav>
@@ -75,7 +74,7 @@ export function Workspace() {
         {tab === 'Move in' && <MoveIn run={run} tick={tick} />}
         {tab === 'Team & safety' && <><p><a href="/agent-activity">Inspect shared agent activity</a></p><Team state={state} run={run} tick={tick} /></>}
       </fieldset>}
-      <p className="boundary">Time and fees in their stored currency. New entries default to {state?.firm.currency ?? 'USD'}. No filing, tax calculation or advice.</p>
+      <p className="boundary">Time and fees keep their stored currency. The firm's default currency is {state?.firm.currency ?? 'USD'}. No filing, tax calculation or advice.</p>
     </main>
   </div>;
 }

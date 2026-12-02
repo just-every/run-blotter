@@ -28,6 +28,7 @@ import { clearIntakeChecks } from './blotter/intake'
 import { refreshNotifications } from './blotter/notifications'
 import { runIntegrationWebhooks } from './blotter/integration-webhooks'
 import { runRules } from './blotter/recurrence'
+import { Fault } from './blotter/model'
 
 
 // Start documents keep their own cache policy and add no-transform, so no proxy
@@ -62,7 +63,11 @@ const worker = {
     const bindings = runtimeBindings(env)
     if (hasCompanySetup(bindings) && new URL(request.url).pathname === '/' &&
       ['GET', 'HEAD'].includes(request.method) && admitted(request, bindings.AUTH_ORIGIN)) {
-      const staff = request.headers.has('cookie') && await operatorAuth(bindings).getSession(request)
+      const staff = request.headers.has('cookie') && await operatorAuth(bindings).getSession(request).catch(error => {
+        // A staff cookie rejected by current policy does not prevent public client access.
+        if (error instanceof Fault && error.status === 403) return null
+        throw error
+      })
       return new Response(null, { status: 303, headers: { location: staff ? '/app' : '/client', 'cache-control': 'no-store' } })
     }
     const lobby = await lobbyResponse(request, bindings, identity)

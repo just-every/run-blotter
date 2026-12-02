@@ -46,8 +46,12 @@ form. The other shared contact fields are saved in the setup branding file.
 The default starter is **Monthly bookkeeping** with a review checklist and
 two document requests. To supply your own, set `company.starterTemplate` to
 an object with `name`, `recurrence` (`monthly`, `quarterly` or `annual`),
-`steps` and `requests` (arrays of text). Templates start with a zero fixed
-fee in the firm's currency. Creating a job still requires a real client,
+`steps` and `requests` (arrays of 1–30 non-empty text entries). Templates
+start with a zero fixed fee in the firm's currency. Creating a job still requires a real client,
 an assigned reviewer and a confirmed due date. Setup records the installer
 changes in the practice audit and preserves saved firm settings, custom portal
 branding and existing job templates.
+
+For a whole-practice restore, prepare a fresh checkout without company
+answers. Company setup creates practice records, so it occupies the restore
+destination. See [Backup and restore](docs/backup-and-restore.md).

@@ -15,7 +15,13 @@ function auditWrite(db: D1Database, action: string, objectId: string, detail: st
     id(), installer, action, objectId, detail, at);
 }
 
-export async function applyFirstRun({ DB: db }: Bindings, input: FirstRunContent) {
+function starterLines(value: unknown, field: 'steps' | 'requests') {
+  const label = `company.starterTemplate.${field}`;
+  insist(Array.isArray(value), `${label}: supply an array of text`);
+  return lines(value.map(entry => text(entry, label, 200)), label);
+}
+
+export function validateCompanyContent(input: FirstRunContent) {
   const name = text(input.name, 'Firm name', 120);
   const { locale } = input;
   insist(locale === 'en-US' || locale === 'en-AU', 'Choose en-US or en-AU for the Blotter firm locale');
@@ -30,8 +36,11 @@ export async function applyFirstRun({ DB: db }: Bindings, input: FirstRunContent
   const { name: title, recurrence, steps, requests } = template as Record<string, unknown>;
   insist(recurrence === 'monthly' || recurrence === 'quarterly' || recurrence === 'annual', 'Choose a monthly, quarterly or annual starter job');
   const templateName = text(title, 'Template name', 120);
-  const checklist = lines(steps, 'Checklist steps');
-  const documents = lines(requests, 'Client document requests');
+  return { name, settings, welcome, recurrence, templateName, checklist: starterLines(steps, 'steps'), documents: starterLines(requests, 'requests') };
+}
+
+export async function applyFirstRun({ DB: db }: Bindings, input: FirstRunContent) {
+  const { name, settings, welcome, recurrence, templateName, checklist, documents } = validateCompanyContent(input);
   const at = now();
 
   await db.batch([
