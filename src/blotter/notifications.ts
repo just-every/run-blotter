@@ -1,4 +1,5 @@
 // Durable native staff notices (COLLAB-001 / NOTIFY-001).
+import branding from '../branding.json';
 import { runtimeBindings, type Bindings } from '../auth.server';
 import { sendMail } from './documents';
 import { firmSettings, localClock } from './firm';
@@ -13,7 +14,7 @@ export function noticeStatement(db: D1Database, to: string, alert: Alert) {
     id(), to, alert.kind, alert.jobId ?? null, alert.threadId ?? null, alert.summary, 'deferred: outside firm notification hours', now());
 }
 // Keep legacy subjects useful, but scrub every nine-digit tax identifier including SSN/EIN punctuation.
-export const safeSubject = (summary:string) => `Blotter: ${summary.replace(/\d(?:[\s-]*\d){8}/g,'[tax identifier hidden]').replace(/[\r\n]/g,' ')}`;
+export const safeSubject = (summary:string) => `${branding.name}: ${summary.replace(/\d(?:[\s-]*\d){8}/g,'[tax identifier hidden]').replace(/[\r\n]/g,' ')}`;
 export function notificationStatements(db: D1Database, recipients: string[], alert: Alert, except = '') {
   return [...new Set(recipients)].filter(address => address && address !== except)
     .map(to => noticeStatement(db, to, alert));
@@ -52,7 +53,7 @@ export async function deliverAlerts(env: Bindings, at = new Date()) {
     if(!claimed.meta.changes)continue;
     const canOpen=n.job_id&&await stmt(db,`SELECT 1 FROM b_notifications n WHERE n.id=? AND ${notificationJobAuthority}`,n.id).first();
     const link=n.invoice_id? `${bindings.AUTH_ORIGIN}/app?invoice=${encodeURIComponent(n.invoice_id)}` : canOpen?`${bindings.AUTH_ORIGIN}/app?job=${encodeURIComponent(n.job_id)}`:`${bindings.AUTH_ORIGIN}/app`;
-    const delivery=await sendMail(bindings,n.id,n.to_email,safeSubject(n.summary),`${n.summary}\n\nOpen Blotter: ${link}`);
+    const delivery=await sendMail(bindings,n.id,n.to_email,safeSubject(n.summary),`${n.summary}\n\nOpen ${branding.name}: ${link}`);
     await stmt(db,'UPDATE b_notifications SET delivery=? WHERE id=?',delivery,n.id).run();
     if(n.kind!=='delivery_failed' && /^(failed|not sent|rejected)/.test(delivery)) await stmt(db,"INSERT OR IGNORE INTO b_notifications(id,to_email,kind,job_id,summary,delivery,created_at) VALUES(?,?,'delivery_failed',?,'Staff notification delivery failed','in-app only',?)",'failed:'+n.id,n.to_email,n.job_id,at.toISOString()).run();
   }

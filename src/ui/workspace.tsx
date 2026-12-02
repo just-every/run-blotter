@@ -13,6 +13,7 @@ import { Capacity } from './capacity';
 import { MfaGate } from './security';
 import { Search } from './search';
 import { Account } from './account';
+import branding from '../branding.json';
 
 const TABS = ['Inbox', 'Jobs', 'Capacity', 'Clients & templates', 'Time & billing', 'Preparations', 'Move in', 'Team & safety'] as const;
 export type Tab = typeof TABS[number];
@@ -51,7 +52,7 @@ export function Workspace() {
   const open = (id: string) => { setJobId(id); setTab('Jobs'); setNotice(''); setError(''); };
   return <div className="workspace" aria-busy={busy}>
     <header className="topbar">
-      <a className="brand" href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{state?.workspaceName ?? 'Blotter'}</span></a>
+      <a className={(state?.workspaceName ?? branding.name).length > 14 ? 'brand brand-long' : 'brand'} href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{state?.workspaceName ?? branding.name}</span></a>
       <nav aria-label="Workspace" className="tabs">
         {(actor && !gate ? (actor.readOnly || actor.accessScoped ? ['Inbox','Jobs',...(actor.financial&&!actor.readOnly?['Time & billing']:[]),'Team & safety'] as Tab[] : visible(actor.role)) : []).map(t => <button key={t} className={t === tab ? 'selected' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => go(t)}>{t}</button>)}
       </nav>

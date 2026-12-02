@@ -4,6 +4,7 @@
 // one-time recovery code) before any practice data, so sessions from before the policy
 // step up too. Agent keys stop working while their owner lacks a factor. The
 // principal resets a member's factors, which revokes all of their sessions.
+import branding from '../branding.json';
 import { atomic, audit, digest, email, Fault, human, id, insist, integer, need, now, rows, stmt, text, type Actor, type Data } from './model';
 import { b64url, verifyAssertion, verifyRegistration } from './webauthn';
 
@@ -110,8 +111,8 @@ export async function startTotp(db: D1Database, actor: Actor, sessionSecret: str
   const secret = base32(crypto.getRandomValues(new Uint8Array(20))), factorId = id(), label = text(body.label ?? 'Authenticator app', 'Name', 80);
   await atomic(db, actor, [stmt(db, 'DELETE FROM b_mfa_factors WHERE email=? AND confirmed_at IS NULL', actor.email),
     stmt(db, "INSERT INTO b_mfa_factors(id,email,kind,label,sealed_secret,created_at) VALUES(?,?,'totp',?,?,?)", factorId, actor.email, label, await seal(sessionSecret, secret), now())]);
-  const issuer = 'Blotter';
-  return { id: factorId, secret, uri: `otpauth://totp/${encodeURIComponent(`${issuer}:${actor.email}`)}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}` };
+  const issuer = branding.name;
+  return { id: factorId, secret, uri: `otpauth://totp/${encodeURIComponent(`${issuer}:${actor.email}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}` };
 }
 
 async function failures(db: D1Database, address: string) {
@@ -231,7 +232,7 @@ const passkeyIds = async (db: D1Database, address: string) => (await rows(db, "S
 export async function startPasskey(db: D1Database, actor: Actor, site: Site) {
   human(actor); await mayEnroll(db, actor);
   return {
-    challenge: await newChallenge(db, actor, 'register'), rp: { id: rpId(site), name: 'Blotter' },
+    challenge: await newChallenge(db, actor, 'register'), rp: { id: rpId(site), name: branding.name },
     user: { id: b64url(new TextEncoder().encode(actor.id)), name: actor.email, displayName: actor.name || actor.email },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: CHALLENGE_MINUTES * 60_000, attestation: 'none',
     authenticatorSelection: { userVerification: 'preferred', residentKey: 'preferred' }, excludeCredentials: await passkeyIds(db, actor.email),

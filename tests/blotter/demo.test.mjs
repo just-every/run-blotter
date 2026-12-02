@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
+import branding from '../../src/branding.json' with { type: 'json' };
 
 test('Demo: the sample practice opens with work in every state; approvals complete and nothing is mailed', async () => {
   // The sample has billable time this far into the month.
@@ -68,5 +69,8 @@ test('Demo: the sample practice opens with work in every state; approvals comple
     assert.equal(h.mails.length, 0, 'nothing reaches the mail provider');
     const page = await h.request('/app', undefined, h.owner);
     assert.equal(page.status, 200, page.headers.get('location'));
+    // The signed-in wordmark and browser title are the installation's name, the one sign-in reads.
+    const html = await page.text();
+    for (const at of [/<[a-z]+[^>]*\sdata-rer-name[^>]*>([^<]*)</, /<title>([^<]*)<\/title>/]) assert.ok(html.match(at)?.[1].startsWith(branding.name), String(at));
   } finally { await h.close(); }
 });

@@ -2,6 +2,7 @@
 // (an invitation or a sign-in link), then a second factor when the firm requires one or
 // the account has one. The session is a server-side row behind an HttpOnly cookie; every
 // request rechecks the session, the account and, through liveGrantSql, each entity.
+import branding from '../branding.json';
 import { runtimeBindings, type Bindings } from '../auth.server';
 import { isLanguage, tr, type Key, type Language } from '../i18n/catalog';
 import { sendMail } from './documents';
@@ -125,9 +126,9 @@ export async function signOut(env: Bindings, client: Client) {
 export async function startFactor(env: Bindings, client: Client) {
   const bindings = runtimeBindings(env), db = bindings.DB;
   insist(!client.factor || client.recovered, 'Your authenticator app is already set up', 409);
-  const value = base32(crypto.getRandomValues(new Uint8Array(20))), issuer = 'Blotter';
+  const value = base32(crypto.getRandomValues(new Uint8Array(20))), issuer = branding.name;
   await stmt(db, 'UPDATE b_portal_accounts SET totp_pending_sealed=? WHERE id=?', await seal(bindings.SESSION_SECRET, value), client.accountId).run();
-  return { secret: value, uri: `otpauth://totp/${encodeURIComponent(`${issuer}:${client.email}`)}?secret=${value}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30` };
+  return { secret: value, uri: `otpauth://totp/${encodeURIComponent(`${issuer}:${client.email}`)}?secret=${value}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30` };
 }
 
 async function locked(db: D1Database, accountId: string) {

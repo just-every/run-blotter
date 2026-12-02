@@ -1,4 +1,5 @@
 // The first release's jobs, end to end through the built Worker's HTTP doors.
+import branding from '../../src/branding.json' with { type: 'json' };
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -1845,7 +1846,7 @@ test('BASE-001 / ACCESS-004 enforced MFA: enroll before any client, TOTP and rec
   assert.equal((await h.json('/jobs/' + job.id, undefined, preparer, 403)).mfa, 'enroll');
   await h.json('/agent/context', undefined, '', 403, auth);
   const start = await h.json('/mfa/totp/start', {}, preparer);
-  assert.match(start.uri, /^otpauth:\/\/totp\/Blotter%3Apreparer%40example\.test\?secret=[A-Z2-7]{32}&/);
+  assert.ok(start.uri.startsWith(`otpauth://totp/${encodeURIComponent(`${branding.name}:preparer@example.test`)}?secret=`), start.uri);
   await h.json('/mfa/totp/confirm', { id: start.id, code: wrongCode(start.secret) }, preparer, 400);
   const enrollmentCode = totp(start.secret);
   const enrolled = await h.json('/mfa/totp/confirm', { id: start.id, code: enrollmentCode }, preparer);
