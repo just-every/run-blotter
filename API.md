@@ -1,5 +1,12 @@
 # Blotter API
 
+## Xero file import
+
+Call `POST /api/blotter/import/xero-preview` with `{ organizationId, files, currentStaff }`.
+Each `files` element is the unmodified parsed Xero JSON response object. `currentStaff` maps user IDs verified as current to Blotter roles. Requests use the principal's native session and same-origin header. The response contains `fingerprint`, `counts`, row-by-row `records` and `wouldCreate`.
+
+Call `POST /api/blotter/import/xero-commit` with the same input and the reviewed `fingerprint`. This needs a fresh native step-up. The response replaces `wouldCreate` with `created`. Identical commits return zero new rows after the first commit. A stale fingerprint returns HTTP 409. The [file walkthrough](IMPORTING.md#import-from-xero) includes the manifest, role rules and accounting archive limits.
+
 ## Configuration for a business
 
 These paths are relative to `/api/blotter`. Staff operations use a native staff session, as in the examples below.

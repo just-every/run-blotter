@@ -136,7 +136,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "df607dcf3e84753c7c7bf79f14fdeb6f5ec787e7454e668963cdcf455b1beebe",
+      "sha256": "0b1204d4fa1110a22d6d9c6dcec6449c8e369693cbc39ebc1e8905b5f650244a",
       "executable": false
     },
     "base-copies.json": {
@@ -208,7 +208,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "fc633815ce51947f71afd708e2fb5923ccf5815ef3893beeb4ee2f00e9ed2c6c",
+      "sha256": "d767446dc9a12eec4eec342cfd6d46479db5523149a973036601f0c76a37f422",
       "executable": false
     },
     "docs/README.md": {
@@ -251,8 +251,44 @@
       "sha256": "95e42b871e5f3b686af93172b7210b32582d03f12b98b2ba18c0ac19d98bb04a",
       "executable": false
     },
+    "fixtures/xero/contact-1-attachments.json": {
+      "sha256": "5e59f759d02836145a2f8d4ac59f12345b7bf3374951acec6e8b8931087fa3c4",
+      "executable": false
+    },
+    "fixtures/xero/contact-4-attachments.json": {
+      "sha256": "dbde37ccadd7315a352b3d505e6e24bb7c893fe79cdecba917e358adc0f03945",
+      "executable": false
+    },
+    "fixtures/xero/contacts-page-1.json": {
+      "sha256": "1268e904db1369bd38b000e9757b6b818b42800da75d2eaf25c56adf0fe400df",
+      "executable": false
+    },
+    "fixtures/xero/contacts-page-2.json": {
+      "sha256": "ecc617daa0f8e4d261815b1e0c120452716253186f0c51b03055ab73867c103f",
+      "executable": false
+    },
+    "fixtures/xero/invoices.json": {
+      "sha256": "fc9dc0c3ad704f9a3a641459c9b670b77a127c40f8d45a527e145891da7073d0",
+      "executable": false
+    },
+    "fixtures/xero/move-in.json": {
+      "sha256": "829ad1843da84277d998e4c2ac4f8a7a35412d66322da2403422a4f5fad786e8",
+      "executable": false
+    },
+    "fixtures/xero/README.md": {
+      "sha256": "ee92c0a25b808c3132a24e3f7dc12ab3f6e6b5cd917ef34874c40428ac3792ff",
+      "executable": false
+    },
+    "fixtures/xero/users.json": {
+      "sha256": "3496360d7f9271aef2efc20a0833db59d1f767c60f85b62a668bee63f20f548a",
+      "executable": false
+    },
+    "importers.json": {
+      "sha256": "576e1b98159e715874f1c3611c76fe1d9f559b78f144a58db83a5d911d0a91ee",
+      "executable": false
+    },
     "IMPORTING.md": {
-      "sha256": "e0b5c5f8815e89c39ce3fb2d7f567ac0c5af48762785117cb51fedd98aac225d",
+      "sha256": "72bfaa753f886844ad37ea0380b5a9345428aedc93c994d703a07e3560e9a901",
       "executable": false
     },
     "LICENSE": {
@@ -1072,7 +1108,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "7b2eae6991d2b674d2416c5e694a99aa13f96633bc94a066ed6849f025acb67b",
+      "sha256": "9f5b0f47a50f43e581adecb41572baf2abf23848debcee809a2fae21841dc722",
       "executable": false
     },
     "RELEASE.json": {
@@ -1811,6 +1847,10 @@
       "sha256": "d2a65622a919fb630c9759eb937edb2e06ab1ad7c18212389f6d509fb06db7f3",
       "executable": false
     },
+    "scripts/import-xero.mjs": {
+      "sha256": "3b5552481a82c2bb078d31bf7bdeb006ed2cd94e463417f827d086c3148cc759",
+      "executable": false
+    },
     "scripts/install-chromium-deps.py": {
       "sha256": "d3027108ad8e08ceeddb0ed477d967b1207e40bb6bf5ae941854c534c2cf4004",
       "executable": false
@@ -2004,7 +2044,7 @@
       "executable": false
     },
     "src/blotter/access-gate.ts": {
-      "sha256": "25ffa5f9a31f91dfa0ab2138ef37f8e3766afb0c2e1bccff02905956bc379f3c",
+      "sha256": "f99db6636fde9279abd61ed2e0b5481ae81fa0f10960bf469751cb5ed538f41e",
       "executable": false
     },
     "src/blotter/access-sql.ts": {
@@ -2084,7 +2124,7 @@
       "executable": false
     },
     "src/blotter/api.ts": {
-      "sha256": "eb6f27569937907ced801af14da519f70f186186c7778fbcddf44d71e45e3c05",
+      "sha256": "3f46c9af9ace123981fa01575e7f4adcd3e7924d64c1c458c4c9663a83d022fd",
       "executable": false
     },
     "src/blotter/archive-policy.d.mts": {
@@ -2461,6 +2501,14 @@
     },
     "src/blotter/imports/taxdome-erasure.ts": {
       "sha256": "6b3311b80fa282c80da8d19b6450217eccdb1e17cd9d7f4f3db342821f07d326",
+      "executable": false
+    },
+    "src/blotter/imports/xero-source.ts": {
+      "sha256": "b6dc42ad3b6030c1222ddd4546b23706a799efbd59edd8c0cda26c926f5517cf",
+      "executable": false
+    },
+    "src/blotter/imports/xero.ts": {
+      "sha256": "7127ff70e9a10da879e48a8f1b7095ea52be91aa102a9f9a51179101b5cd9ac6",
       "executable": false
     },
     "src/blotter/inbox.ts": {
@@ -5936,7 +5984,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "aa1d31ae2addc375cce7aac1d319d9c025b86d309d5b2176737b518f841ca190",
+      "sha256": "8a83953d23882428c3d6eb844a34a0cd6c75ade98961f10a315921f9823862c2",
       "executable": false
     },
     "tests/agent-door/activity.mjs": {
@@ -6429,6 +6477,10 @@
     },
     "tests/blotter/work-queue.test.mjs": {
       "sha256": "009b17ce1f8892ee5b1e55c416ad9728aa18e5031379069cdf793364fd9748a7",
+      "executable": false
+    },
+    "tests/blotter/xero-import.test.mjs": {
+      "sha256": "b196b2a9d165cf53a8f27f07de594f52930f6d760b955bafd2435f4b07890c79",
       "executable": false
     },
     "tests/email-link.mjs": {

@@ -1,0 +1,12 @@
+[
+  {
+    "source": "Xero",
+    "status": "available",
+    "door": {
+      "preview": "POST /api/blotter/import/xero-preview",
+      "commit": "POST /api/blotter/import/xero-commit",
+      "script": "scripts/import-xero.mjs"
+    },
+    "guide": "IMPORTING.md#import-from-xero"
+  }
+]

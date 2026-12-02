@@ -1,0 +1,22 @@
+{
+  "Id": "e0000000-2136-484c-a1f0-000000000009",
+  "Status": "OK",
+  "ProviderName": "Accounting API Explorer",
+  "DateTimeUTC": "/Date(1796112000000+0000)/",
+  "Attachments": [
+    {
+      "AttachmentID": "f0000000-2136-484c-a1f0-000000000029",
+      "FileName": "Receipts.pdf",
+      "Url": "https://api.xero.com/api.xro/2.0/Contacts/c0000000-2136-484c-a1f0-000000000004/Attachments/Receipts.pdf",
+      "MimeType": "application/pdf",
+      "ContentLength": "6713"
+    },
+    {
+      "AttachmentID": "f0000000-2136-484c-a1f0-00000000002a",
+      "FileName": "Statement.pdf",
+      "Url": "https://api.xero.com/api.xro/2.0/Contacts/c0000000-2136-484c-a1f0-000000000004/Attachments/Statement.pdf",
+      "MimeType": "application/pdf",
+      "ContentLength": "7426"
+    }
+  ]
+}

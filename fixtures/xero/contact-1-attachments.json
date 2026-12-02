@@ -1,0 +1,22 @@
+{
+  "Id": "e0000000-2136-484c-a1f0-000000000006",
+  "Status": "OK",
+  "ProviderName": "Accounting API Explorer",
+  "DateTimeUTC": "/Date(1796112000000+0000)/",
+  "Attachments": [
+    {
+      "AttachmentID": "f0000000-2136-484c-a1f0-00000000000b",
+      "FileName": "Engagement letter.pdf",
+      "Url": "https://api.xero.com/api.xro/2.0/Contacts/c0000000-2136-484c-a1f0-000000000001/Attachments/Engagement%20letter.pdf",
+      "MimeType": "application/pdf",
+      "ContentLength": "6713"
+    },
+    {
+      "AttachmentID": "f0000000-2136-484c-a1f0-00000000000c",
+      "FileName": "Q3 schedule.pdf",
+      "Url": "https://api.xero.com/api.xro/2.0/Contacts/c0000000-2136-484c-a1f0-000000000001/Attachments/Q3%20schedule.pdf",
+      "MimeType": "application/pdf",
+      "ContentLength": "7426"
+    }
+  ]
+}

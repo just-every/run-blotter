@@ -1,0 +1,134 @@
+{
+  "Id": "e0000000-2136-484c-a1f0-000000000003",
+  "Status": "OK",
+  "ProviderName": "Accounting API Explorer",
+  "DateTimeUTC": "/Date(1796112000000+0000)/",
+  "Users": [
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000001",
+      "EmailAddress": "principal@example.com",
+      "FirstName": "Principal",
+      "LastName": "",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": true,
+      "OrganisationRole": "ADMIN"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000002",
+      "EmailAddress": "chloe.le@example.com",
+      "FirstName": "Chloë",
+      "LastName": "Lê",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "FINANCIALADVISER"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000003",
+      "EmailAddress": "ren.kaur@example.com",
+      "FirstName": "Ren",
+      "LastName": "Kaur",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000004",
+      "EmailAddress": "ishaan.shah@example.com",
+      "FirstName": "Ishaan",
+      "LastName": "Shah",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000005",
+      "EmailAddress": "clara.soderstrom@example.com",
+      "FirstName": "Clara",
+      "LastName": "Söderström",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "FINANCIALADVISER"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000006",
+      "EmailAddress": "mia.burns@example.com",
+      "FirstName": "Mia",
+      "LastName": "Burns",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000007",
+      "EmailAddress": "fatima.kazemi@example.com",
+      "FirstName": "Fatima",
+      "LastName": "Kazemi",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000008",
+      "EmailAddress": "jin.wong@example.com",
+      "FirstName": "Jin",
+      "LastName": "Wong",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-000000000009",
+      "EmailAddress": "eleni.p@example.com",
+      "FirstName": "Eleni",
+      "LastName": "Papadopoulos",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-00000000000a",
+      "EmailAddress": "santiago.diaz@example.com",
+      "FirstName": "Santiago",
+      "LastName": "Díaz",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-00000000000b",
+      "EmailAddress": "owen.morgan@example.com",
+      "FirstName": "Owen",
+      "LastName": "Morgan",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-00000000000c",
+      "EmailAddress": "nina.tran@example.com",
+      "FirstName": "Nina",
+      "LastName": "Tran",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-00000000000d",
+      "EmailAddress": "olivia.pang@example.com",
+      "FirstName": "Olivia",
+      "LastName": "Pang",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "READONLY"
+    },
+    {
+      "UserID": "a0000000-2136-484c-a1f0-00000000000e",
+      "EmailAddress": "morgan.yeo@example.com",
+      "FirstName": "Morgan",
+      "LastName": "Yeo",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "IsSubscriber": false,
+      "OrganisationRole": "STANDARD"
+    }
+  ]
+}

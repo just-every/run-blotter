@@ -1,0 +1,920 @@
+{
+  "Id": "e0000000-2136-484c-a1f0-000000000004",
+  "Status": "OK",
+  "ProviderName": "Accounting API Explorer",
+  "DateTimeUTC": "/Date(1796112000000+0000)/",
+  "Invoices": [
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000001",
+      "InvoiceNumber": "WH-2026-001",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000001",
+        "Name": "Café Órbita — 紙の工房 Pty Ltd"
+      },
+      "Date": "/Date(1790776800000+1000)/",
+      "DateString": "2026-10-01T00:00:00",
+      "DueDate": "/Date(1791986400000+1000)/",
+      "DueDateString": "2026-10-15T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "DELETED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000001",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 0,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/1",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000002",
+      "InvoiceNumber": "WH-2026-002",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000002",
+        "Name": "Ngā Mahi / Atelier Élan Pty Ltd"
+      },
+      "Date": "/Date(1790863200000+1000)/",
+      "DateString": "2026-10-02T00:00:00",
+      "DueDate": "/Date(1792072800000+1000)/",
+      "DueDateString": "2026-10-16T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "VOIDED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000002",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 0,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/2",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000003",
+      "InvoiceNumber": "WH-2026-003",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000003",
+        "Name": "Gum Blossom Studio (archived)"
+      },
+      "Date": "/Date(1790949600000+1000)/",
+      "DateString": "2026-10-03T00:00:00",
+      "DueDate": "/Date(1792159200000+1000)/",
+      "DueDateString": "2026-10-17T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "PAID",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000003",
+          "Description": "Monthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October\nMonthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 0,
+      "AmountPaid": 528,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/3",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000004",
+      "InvoiceNumber": "WH-2026-004",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000004",
+        "Name": "Wattle Bay Joinery Pty Ltd"
+      },
+      "Date": "/Date(1791032400000+1100)/",
+      "DateString": "2026-10-04T00:00:00",
+      "DueDate": "/Date(1792242000000+1100)/",
+      "DueDateString": "2026-10-18T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000004",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/4",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000005",
+      "InvoiceNumber": "WH-2026-005",
+      "Type": "ACCPAY",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000005",
+        "Name": "The Fig Tree and Banksia Community Arts Cooperative Fig Tree and Banksia Community Arts Cooperative Fig Tree and Banksia Community Arts Cooperative Fig Tree and Banksia Community Arts Cooperative Fig Tree and Banksia Community Arts Cooperative Limited"
+      },
+      "Date": "/Date(1791118800000+1100)/",
+      "DateString": "2026-10-05T00:00:00",
+      "DueDate": "/Date(1792328400000+1100)/",
+      "DueDateString": "2026-10-19T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000005",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "INPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "400"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/5",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000006",
+      "InvoiceNumber": "WH-2026-006",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000006",
+        "Name": "Wattle Bay Landscaping Pty Ltd"
+      },
+      "Date": "/Date(1791205200000+1100)/",
+      "DateString": "2026-10-06T00:00:00",
+      "DueDate": "/Date(1792414800000+1100)/",
+      "DueDateString": "2026-10-20T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000006",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/6",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000007",
+      "InvoiceNumber": "WH-2026-007",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000007",
+        "Name": "Wattle Bay Transport Pty Ltd"
+      },
+      "Date": "/Date(1791291600000+1100)/",
+      "DateString": "2026-10-07T00:00:00",
+      "DueDate": "/Date(1792501200000+1100)/",
+      "DueDateString": "2026-10-21T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000007",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/7",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000008",
+      "InvoiceNumber": "WH-2026-008",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000008",
+        "Name": "Wattle Bay Electrical Pty Ltd"
+      },
+      "Date": "/Date(1791378000000+1100)/",
+      "DateString": "2026-10-08T00:00:00",
+      "DueDate": "/Date(1792587600000+1100)/",
+      "DueDateString": "2026-10-22T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000008",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/8",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000009",
+      "InvoiceNumber": "WH-2026-009",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000009",
+        "Name": "Wattle Bay Architecture Pty Ltd"
+      },
+      "Date": "/Date(1791464400000+1100)/",
+      "DateString": "2026-10-09T00:00:00",
+      "DueDate": "/Date(1792674000000+1100)/",
+      "DueDateString": "2026-10-23T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000009",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/9",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-00000000000a",
+      "InvoiceNumber": "WH-2026-010",
+      "Type": "ACCPAY",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-00000000000a",
+        "Name": "Wattle Bay Florist Pty Ltd"
+      },
+      "Date": "/Date(1791550800000+1100)/",
+      "DateString": "2026-10-10T00:00:00",
+      "DueDate": "/Date(1792760400000+1100)/",
+      "DueDateString": "2026-10-24T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-00000000000a",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "INPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "400"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/10",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-00000000000b",
+      "InvoiceNumber": "WH-2026-011",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-00000000000b",
+        "Name": "Wattle Bay Printing Pty Ltd"
+      },
+      "Date": "/Date(1791637200000+1100)/",
+      "DateString": "2026-10-11T00:00:00",
+      "DueDate": "/Date(1792846800000+1100)/",
+      "DueDateString": "2026-10-25T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-00000000000b",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/11",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-00000000000c",
+      "InvoiceNumber": "WH-2026-012",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-00000000000c",
+        "Name": "Wattle Bay Workshop Pty Ltd"
+      },
+      "Date": "/Date(1791723600000+1100)/",
+      "DateString": "2026-10-12T00:00:00",
+      "DueDate": "/Date(1792933200000+1100)/",
+      "DueDateString": "2026-10-26T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-00000000000c",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/12",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-00000000000d",
+      "InvoiceNumber": "WH-2026-013",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-00000000000d",
+        "Name": "Banksia Creek Studio Pty Ltd"
+      },
+      "Date": "/Date(1791810000000+1100)/",
+      "DateString": "2026-10-13T00:00:00",
+      "DueDate": "/Date(1793019600000+1100)/",
+      "DueDateString": "2026-10-27T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-00000000000d",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/13",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-00000000000e",
+      "InvoiceNumber": "WH-2026-014",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-00000000000e",
+        "Name": "Banksia Creek Mechanical Pty Ltd"
+      },
+      "Date": "/Date(1791896400000+1100)/",
+      "DateString": "2026-10-14T00:00:00",
+      "DueDate": "/Date(1793106000000+1100)/",
+      "DueDateString": "2026-10-28T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-00000000000e",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/14",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-00000000000f",
+      "InvoiceNumber": "WH-2026-015",
+      "Type": "ACCPAY",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-00000000000f",
+        "Name": "Banksia Creek Cafe Pty Ltd"
+      },
+      "Date": "/Date(1791982800000+1100)/",
+      "DateString": "2026-10-15T00:00:00",
+      "DueDate": "/Date(1793192400000+1100)/",
+      "DueDateString": "2026-10-29T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-00000000000f",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "INPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "400"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/15",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000010",
+      "InvoiceNumber": "WH-2026-016",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000010",
+        "Name": "Banksia Creek Joinery Pty Ltd"
+      },
+      "Date": "/Date(1792069200000+1100)/",
+      "DateString": "2026-10-16T00:00:00",
+      "DueDate": "/Date(1793278800000+1100)/",
+      "DueDateString": "2026-10-30T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000010",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/16",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000011",
+      "InvoiceNumber": "WH-2026-017",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000011",
+        "Name": "Banksia Creek Ceramics Pty Ltd"
+      },
+      "Date": "/Date(1792155600000+1100)/",
+      "DateString": "2026-10-17T00:00:00",
+      "DueDate": "/Date(1793365200000+1100)/",
+      "DueDateString": "2026-10-31T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000011",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/17",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000012",
+      "InvoiceNumber": "WH-2026-018",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000012",
+        "Name": "Banksia Creek Landscaping Pty Ltd"
+      },
+      "Date": "/Date(1792242000000+1100)/",
+      "DateString": "2026-10-18T00:00:00",
+      "DueDate": "/Date(1793451600000+1100)/",
+      "DueDateString": "2026-11-01T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000012",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/18",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000013",
+      "InvoiceNumber": "WH-2026-019",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000013",
+        "Name": "Banksia Creek Transport Pty Ltd"
+      },
+      "Date": "/Date(1792328400000+1100)/",
+      "DateString": "2026-10-19T00:00:00",
+      "DueDate": "/Date(1793538000000+1100)/",
+      "DueDateString": "2026-11-02T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000013",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/19",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000014",
+      "InvoiceNumber": "WH-2026-020",
+      "Type": "ACCPAY",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000014",
+        "Name": "Banksia Creek Electrical Pty Ltd"
+      },
+      "Date": "/Date(1792414800000+1100)/",
+      "DateString": "2026-10-20T00:00:00",
+      "DueDate": "/Date(1793624400000+1100)/",
+      "DueDateString": "2026-11-03T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000014",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "INPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "400"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/20",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000015",
+      "InvoiceNumber": "WH-2026-021",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000015",
+        "Name": "Banksia Creek Architecture Pty Ltd"
+      },
+      "Date": "/Date(1792501200000+1100)/",
+      "DateString": "2026-10-21T00:00:00",
+      "DueDate": "/Date(1793710800000+1100)/",
+      "DueDateString": "2026-11-04T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000015",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/21",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000016",
+      "InvoiceNumber": "WH-2026-022",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000016",
+        "Name": "Banksia Creek Florist Pty Ltd"
+      },
+      "Date": "/Date(1792587600000+1100)/",
+      "DateString": "2026-10-22T00:00:00",
+      "DueDate": "/Date(1793797200000+1100)/",
+      "DueDateString": "2026-11-05T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000016",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/22",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000017",
+      "InvoiceNumber": "WH-2026-023",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000017",
+        "Name": "Banksia Creek Printing Pty Ltd"
+      },
+      "Date": "/Date(1792674000000+1100)/",
+      "DateString": "2026-10-23T00:00:00",
+      "DueDate": "/Date(1793883600000+1100)/",
+      "DueDateString": "2026-11-06T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000017",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/23",
+      "HasAttachments": false
+    },
+    {
+      "InvoiceID": "b0000000-2136-484c-a1f0-000000000018",
+      "InvoiceNumber": "WH-2026-024",
+      "Type": "ACCREC",
+      "Contact": {
+        "ContactID": "c0000000-2136-484c-a1f0-000000000018",
+        "Name": "Banksia Creek Workshop Pty Ltd"
+      },
+      "Date": "/Date(1792760400000+1100)/",
+      "DateString": "2026-10-24T00:00:00",
+      "DueDate": "/Date(1793970000000+1100)/",
+      "DueDateString": "2026-11-07T00:00:00",
+      "UpdatedDateUTC": "/Date(1796112000000+0000)/",
+      "Status": "AUTHORISED",
+      "CurrencyCode": "AUD",
+      "CurrencyRate": 1,
+      "LineAmountTypes": "Exclusive",
+      "LineItems": [
+        {
+          "LineItemID": "d0000000-2136-484c-a1f0-000000000018",
+          "Description": "Monthly books and reconciliations — October",
+          "Quantity": 1,
+          "UnitAmount": 480,
+          "TaxType": "OUTPUT",
+          "TaxAmount": 48,
+          "LineAmount": 480,
+          "AccountCode": "200"
+        }
+      ],
+      "SubTotal": 480,
+      "TotalTax": 48,
+      "Total": 528,
+      "AmountDue": 528,
+      "AmountPaid": 0,
+      "AmountCredited": 0,
+      "Url": "https://workpapers.example.com/october/24",
+      "HasAttachments": false
+    }
+  ]
+}

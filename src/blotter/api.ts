@@ -94,6 +94,8 @@ import { agentContext, decideProposal, propose, prepareRevenue, decideRevenue } 
 import { recordRevenueAccounting, revenueAccountingState } from './revenue-accounting';
 import { revenueState } from './revenue-map';
 import { importAction, importState } from './imports';
+import { xeroImport } from './imports/xero';
+import { XERO_MAX_BYTES } from './imports/xero-source';
 import { backup, eraseFile, restore } from './archive';
 import { eraseClient, erasureJournal, erasurePreview, erasureReceipt } from './client-erasure';
 import { closeCopy, firmHolds, placeMark, recordCopy, recordRequest, releaseMark, retentionState } from './client-retention';
@@ -557,6 +559,8 @@ api.post(`${P}/keys`, as(async (a, c) => createAgentKey(db(c), a, await body(c))
 api.post(`${P}/keys/:id/revoke`, as((a, c) => revokeAgentKey(db(c), a, param(c))));
 api.post(`${P}/proposals/:id/decide`, as(async (a, c) => decideProposal(c.env, a, param(c), await body(c))));
 api.get(`${P}/import`, as((a, c) => importState(db(c), a)));
+api.post(`${P}/import/xero-preview`, as(async (a, c) => xeroImport(db(c), a, 'preview', await body(c, XERO_MAX_BYTES + 100))));
+api.post(`${P}/import/xero-commit`, as(async (a, c) => xeroImport(db(c), a, 'commit', await body(c, XERO_MAX_BYTES + 100))));
 api.post(`${P}/import/:op`, as(async (a, c) => importAction(db(c), a, param(c, 'op'), await body(c))));
 api.get(`${P}/backup`, as((a, c) => backup(db(c), a)));
 api.post(`${P}/restore`, as(async (a, c) => restore(db(c), a, await body(c, 64_000_000))));

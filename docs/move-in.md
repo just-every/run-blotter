@@ -4,6 +4,10 @@ Bring your client list from a spreadsheet or another practice tool, with a previ
 
 Only the principal can import. For a general CSV, choose its source columns in **Map CSV columns**. For Karbon, use the contact details workbook.
 
+## Move in from Xero
+
+For a reviewed move of Xero client records, additional contacts and confirmed-current staff, use the [Xero import instructions](https://github.com/just-every/run-blotter/blob/main/IMPORTING.md#import-from-xero). The agent submits saved Accounting API JSON to the principal's import door. Preview lists what will carry and why any row or field cannot carry. Commit keeps people active without sending invitations.
+
 ## Move in from Karbon
 
 In Karbon, open **Contacts → Export** and download the contact details `.xlsx` workbook. In Blotter, open **Move in**, select **Karbon contact details (.xlsx)** and choose the downloaded file. Run **Preview (dry run)**, review the warnings and any duplicate decisions, then choose **Import these clients**. [Karbon export help](https://help.karbonhq.com/s/articles/1524449-export-download-and-edit-contact-data)

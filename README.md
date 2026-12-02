@@ -118,8 +118,8 @@ ships as `/docs` and its guide pages in that same static build.
    choices and preview again, then **Import these clients**. **View
    journal** shows the original file and progress; **Undo import** removes the
    untouched imported clients/contacts while keeping native work and edited
-   records. Native matches add source provenance without changing permissions. See
-   [IMPORTING.md](IMPORTING.md) for the CSV shape.
+   records. Native matches add source provenance without changing permissions. For Xero clients, contacts and current staff, use the
+   [reviewed Xero file import](IMPORTING.md#import-from-xero).
 9. **Team & safety:** **Download practice archive**, and **Erase a client file**
    by typing its name and a reason.
 

@@ -1,0 +1,26 @@
+{
+  "organizationId": "ee000000-2136-484c-a1f0-000000000001",
+  "files": [
+    "contacts-page-1.json",
+    "contacts-page-2.json",
+    "users.json",
+    "invoices.json",
+    "contact-1-attachments.json",
+    "contact-4-attachments.json"
+  ],
+  "currentStaff": {
+    "a0000000-2136-484c-a1f0-000000000001": "principal",
+    "a0000000-2136-484c-a1f0-000000000002": "reviewer",
+    "a0000000-2136-484c-a1f0-000000000003": "preparer",
+    "a0000000-2136-484c-a1f0-000000000004": "preparer",
+    "a0000000-2136-484c-a1f0-000000000005": "reviewer",
+    "a0000000-2136-484c-a1f0-000000000006": "preparer",
+    "a0000000-2136-484c-a1f0-000000000007": "preparer",
+    "a0000000-2136-484c-a1f0-000000000008": "preparer",
+    "a0000000-2136-484c-a1f0-000000000009": "preparer",
+    "a0000000-2136-484c-a1f0-00000000000a": "preparer",
+    "a0000000-2136-484c-a1f0-00000000000b": "preparer",
+    "a0000000-2136-484c-a1f0-00000000000c": "preparer",
+    "a0000000-2136-484c-a1f0-00000000000d": "preparer"
+  }
+}
