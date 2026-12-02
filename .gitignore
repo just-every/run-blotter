@@ -12,6 +12,7 @@ dist/
 .rer/local/
 .rer/demo/
 .rer/demo-host/
+.rer-home/
 
 rer-package/
 delivery-artifact/

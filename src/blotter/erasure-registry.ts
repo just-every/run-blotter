@@ -62,6 +62,8 @@ const REGISTRY = new Map<string, TableClass>([
   ...by('policy','b_agent_door_custody','bs_settings','bs_overrides','bs_audit','bs_assert','agent_door_state'),
   // Value-free decision ids and installation Business id only; projections read the erasure-aware audit.
   ...by('structure', 'agent_door_relay', 'agent_door_replay_aliases'),
+  // Value-free digests and markers: retired policy references (agent door) and erased roster tombstones (Business settings).
+  ...by('policy', 'agent_door_retired_refs', 'bs_retired'),
   ...by('staff','bs_team','agent_door_agents'),
   ...by('firm','bs_logo'),
   ...by('derived_ai','agent_door_calls','agent_door_approvals','agent_door_reviews','agent_door_audit','agent_door_events','agent_door_usage'),
