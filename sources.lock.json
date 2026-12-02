@@ -184,7 +184,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "c7847b7dfed97c403d0db9942242db49b798799d4d5902c6d92e0f08e00695f6",
+      "sha256": "a9d0be7f07fe2b7e83fca7c5263e8b7bb12949486f3732f855483f447d2f36a8",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -1844,7 +1844,7 @@
       "executable": false
     },
     "scripts/recover-local-draft-time.py": {
-      "sha256": "649cf2d5c3e6075e7b5e931f283b325c419673423bb0205b2c7dc8de472e9a63",
+      "sha256": "ee76e90ed6528dcc9d952a6477a64598ea4a0f2130a3561b121147ad742f2e8f",
       "executable": false
     },
     "scripts/run-with-child-reaper.py": {
@@ -6437,6 +6437,10 @@
     },
     "tests/email-link.mjs": {
       "sha256": "58493ac97e51f5577356c21319258f8b8f1ed1a767a5aaad470b651732f330ce",
+      "executable": false
+    },
+    "tests/recover-local-draft-time.py": {
+      "sha256": "1c989f8d41998bc3cdc8c77d0139d5e438c05423ce1096586ff3c1dbdece03f1",
       "executable": false
     },
     "tests/site/site.test.mjs": {

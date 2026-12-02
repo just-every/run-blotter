@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import uuid
 
 
@@ -60,19 +61,37 @@ def recover(source, target, entries, owner, reason):
             row = source.execute(f"SELECT {column_names} FROM b_time WHERE id=?", (entry_id,)).fetchone()
             require(row and row["created_channel"] == "person",
                     f"{entry_id}: no matching person-recorded time in the archive")
+            # Timers and suggestions also emit time.added. Only the native API has a replay receipt.
             require(source.execute(
-                "SELECT 1 FROM b_audit WHERE action='time.added' AND object_id=? AND actor=?",
-                (entry_id, row["person_email"]),
+                """SELECT 1 FROM b_audit WHERE action='time.added' AND object_id=? AND actor=?
+                   AND detail NOT GLOB '* from a timer started *'
+                   AND detail NOT GLOB '* from a suggestion for *'
+                   AND NOT EXISTS (SELECT 1 FROM b_api_time_writes WHERE entry_id=?)""",
+                (entry_id, row["person_email"], entry_id),
             ).fetchone(), f"{entry_id}: only manually entered time can be recovered")
             require(not source.execute("SELECT 1 FROM b_time_status WHERE entry_id=?", (entry_id,)).fetchone(),
                     f"{entry_id}: only unsubmitted drafts can be recovered")
             require(not target.execute("SELECT 1 FROM b_time WHERE id=?", (entry_id,)).fetchone(),
                     f"{entry_id}: the later copy already has this entry")
-            deletion_query = "SELECT id FROM b_audit WHERE action='time.deleted' AND object_id=?"
+            require(not target.execute(
+                "SELECT 1 FROM b_audit WHERE object_id=? AND action IN ('time.returned','time.approved')",
+                (entry_id,),
+            ).fetchone(), f"{entry_id}: the entry was reviewed before deletion")
+            deletion_query = "SELECT id,at FROM b_audit WHERE action='time.deleted' AND object_id=?"
             earlier_deletions = set(source.execute(deletion_query, (entry_id,)).fetchall())
-            later_deletions = set(target.execute(deletion_query, (entry_id,)).fetchall())
-            require(later_deletions - earlier_deletions,
+            later_deletions = set(target.execute(deletion_query, (entry_id,)).fetchall()) - earlier_deletions
+            require(later_deletions,
                     f"{entry_id}: the later copy has no matching post-backup deletion")
+            last_deletion = max(event["at"] for event in later_deletions)
+            replacement = target.execute(
+                """SELECT id FROM b_time WHERE job_id=? AND person_email=? AND date=?
+                   AND minutes=? AND description=? AND step_ordinal IS ? AND created_at>=?
+                   ORDER BY created_at,id LIMIT 1""",
+                (row["job_id"], row["person_email"], row["date"], row["minutes"],
+                 row["description"], row["step_ordinal"], last_deletion),
+            ).fetchone()
+            if replacement:
+                raise ValueError(f"{entry_id}: later time entry {replacement['id']} may already record this work")
             old_job = source.execute("SELECT client_id FROM b_jobs WHERE id=?", (row["job_id"],)).fetchone()
             require(old_job, f"{entry_id}: the archive is missing the related job")
             job = target.execute(
@@ -115,17 +134,16 @@ def main():
         require(0 < len(args.reason.strip()) <= 500, "Supply a reason of at most 500 characters")
         with closing(open_existing(args.restored)) as source, closing(open_existing(args.damaged)) as damaged:
             require(not args.restored.samefile(args.damaged), "Use two different input databases")
-            fd = os.open(args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.close(fd)
-            try:
-                with closing(sqlite3.connect(args.output)) as target:
+            with tempfile.TemporaryDirectory(prefix=".blotter-recovery-", dir=args.output.parent) as directory:
+                candidate = Path(directory) / "candidate.sqlite"
+                with closing(sqlite3.connect(candidate)) as target:
+                    candidate.chmod(0o600)
                     target.row_factory = sqlite3.Row
                     damaged.backup(target)
                     target.execute("PRAGMA journal_mode=DELETE")
                     recover(source, target, args.entries, args.principal, args.reason.strip())
-            except (ValueError, sqlite3.Error, OSError):
-                args.output.unlink()
-                raise
+                # Publish the checked, closed database atomically and refuse to replace an existing file.
+                os.link(candidate, args.output)
     except (ValueError, sqlite3.Error, OSError) as error:
         parser.exit(1, f"Recovery refused: {error}\n")
 

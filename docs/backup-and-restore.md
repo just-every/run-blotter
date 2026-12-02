@@ -62,22 +62,32 @@ links and intentional deletions stay in place.
      "$FIRST_DELETED_ENTRY_ID" "$SECOND_DELETED_ENTRY_ID"
    ```
 
-   Pass only IDs the principal confirmed were deleted by mistake. The command
-   writes a new database with each entry's original ID, job, author, date,
-   rate, and cents and a `time.recovered` audit event for each recovery. It
-   requires a matching practice, migration history, erasure journal, open job
-   and billing period. A refusal leaves both inputs intact.
-4. Check the candidate against the historical and current counts. With the
-   installation still stopped, move the original database and any sidecars
-   together to the private undo location and put the candidate at the
-   original database path. Restart on the original port. Check the recovered
-   drafts, later work, intentional absences, the approved billing CSV,
-   principal sign-in and customer access before releasing the write hold. If
-   a check fails, stop, remove the candidate and its sidecars from the running
-   path and move the original database and sidecars back together.
+   Pass only IDs the principal confirmed were deleted by mistake. Check
+   whether anyone re-entered the work, including entries with changed
+   descriptions or minutes. The command rejects an entry if the current
+   history shows it was reviewed or suggests the same work was re-entered.
+   Reconcile those cases with the principal using the current time records.
+   The command writes each accepted entry with its original ID, job, author,
+   date, rate and cents and a `time.recovered` audit event. It requires a
+   matching practice, migration history and erasure journal, and an open job
+   and billing period. It publishes the candidate only after all requested
+   entries and integrity checks pass.
+4. Rehearse the candidate on a stopped copy of the damaged installation with
+   external delivery disabled. Compare the historical and current counts.
+   Check that the candidate adds the requested drafts and audit events, and
+   keeps the later work, intentional absences and approved billing CSV.
+5. With the original installation still stopped, move its database and any
+   sidecars together to the private undo location and put the candidate at
+   the original database path. Restart on the original port. Repeat the
+   recovery checks and verify principal sign-in and customer access before
+   releasing the write hold. If a check fails, stop, remove the candidate
+   and its sidecars from the running path and move the original database and
+   sidecars back together.
 
 For other records or hosted installations, rehearse the recovery on an
 isolated restore and reconcile later work with the principal before any switch.
+
+Run the local recovery regression tests with `python3 tests/recover-local-draft-time.py`.
 
 ## After erasing a file
 
