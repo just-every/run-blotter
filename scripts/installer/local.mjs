@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { operatorInstaller, developmentTarget, previewTarget } from '@runeditrun/rer/operator-installer';
 import { selectLocalState } from '@runeditrun/rer/local/state';
@@ -14,7 +14,13 @@ const lifecycle = operatorInstaller({
   // export and import run prepare without answers; the saved branding stays.
   if (input.APP_NAME === undefined && input.PRIMARY_COLOR === undefined) return;
   await store.step('Saving application branding');
-  await writeFile(join(root, 'src/branding.json'), JSON.stringify({ name: input.APP_NAME, primaryColor: input.PRIMARY_COLOR }, null, 2) + '\n');
+  const path = join(root, 'src/branding.json');
+  const saved = await readFile(path, 'utf8');
+  const branding = JSON.parse(saved);
+  if (input.APP_NAME !== undefined) branding.name = input.APP_NAME;
+  if (input.PRIMARY_COLOR !== undefined) branding.primaryColor = input.PRIMARY_COLOR;
+  const updated = JSON.stringify(branding, null, 2) + '\n';
+  if (updated !== saved) await writeFile(path, updated);
  },
 });
 export const adapter = lifecycle;

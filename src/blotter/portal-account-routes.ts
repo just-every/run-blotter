@@ -2,6 +2,7 @@ import { clientSmsConsent, saveSmsConsent, smsConsentEvidence } from './sms-cons
 // PORTAL-002 HTTP doors: staff manage portal access with their native session; clients
 // sign in with an emailed link and a second factor and hold a server-side session cookie.
 import type { Context, Hono } from 'hono';
+import { companyContent, hasCompanySetup } from './first-run';
 import type { Bindings } from '../auth.server';
 import type { Actor, Data } from './model';
 import { invitePortal, portalAccess, readPortalPolicy, resetPortalFactor, revokePortal, setPortalPolicy } from './portal-accounts';
@@ -26,7 +27,14 @@ export function portalAccountRoutes(api: Hono<{ Bindings: Bindings }>, { as, bod
   api.get(`${P}/portal-branding`, as((a, c) => readPortalBranding(db(c), a)));
   api.post(`${P}/portal-branding`, as(async (a, c) => setPortalBranding(db(c), a, await body(c))));
   // The sign-in page reads only the firm's public presentation before any session.
-  api.get(`${P}/client/branding`, async c => { sameSite(c.req.raw, c.env); return c.json(await portalBranding(db(c))); });
+  api.get(`${P}/client/branding`, async c => {
+    sameSite(c.req.raw, c.env);
+    const branding = await portalBranding(db(c));
+    const contactEmail = companyContent?.email;
+    return c.json(hasCompanySetup(c.env)
+      ? { ...branding, companyPortal: { contactEmail: typeof contactEmail === 'string' ? contactEmail : null } }
+      : branding);
+  });
   api.get(`${P}/client/branding/logo`, async c => { sameSite(c.req.raw, c.env); return brandingLogo(db(c)); });
 
   const withCookie = (c: C, result: { cookie: string; body: Data }) => c.json(result.body, 200, { 'set-cookie': result.cookie, 'cache-control': 'no-store' });

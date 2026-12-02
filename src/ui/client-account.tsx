@@ -8,6 +8,7 @@ import { LanguageProvider, useLanguage, useT } from './i18n';
 import type { Language } from '../i18n/catalog';
 import type { PortalBranding } from '../blotter/portal-branding';
 
+type ClientBranding = PortalBranding & { companyPortal?: { contactEmail: string | null } };
 const BASE = '/api/blotter/client';
 async function call(path: string, body?: Row) {
   const response = await fetch(BASE + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -20,7 +21,7 @@ async function call(path: string, body?: Row) {
 export function ClientAccount() {
   const [me, setMe] = useState<Row | null>(), [entity, setEntity] = useState<Row>(), [chosen, setChosen] = useState(''), [link, setLink] = useState<{ kind: 'invite' | 'signin'; token: string }>();
   const [publicLanguage, setPublicLanguage] = useState<Language>('en');
-  const [notice, setNotice] = useState(''), [failure, setFailure] = useState(''), [codes, setCodes] = useState<string[]>([]), [branding, setBranding] = useState<PortalBranding>();
+  const [notice, setNotice] = useState(''), [failure, setFailure] = useState(''), [codes, setCodes] = useState<string[]>([]), [branding, setBranding] = useState<ClientBranding>();
   const load = async () => {
     try { const m = await call('/me'); setMe(m); const first = m.entities.find((e: Row) => e.clientId === chosen) ?? m.entities[0]; setChosen(first?.clientId ?? ''); setEntity(first ? await call(`/entities/${first.clientId}`) : undefined); }
     catch (e) { if ((e as { status?: number }).status === 401) { setMe(null); setEntity(undefined); } else setFailure((e as Error).message); }
@@ -30,7 +31,7 @@ export function ClientAccount() {
     setPublicLanguage(query.get('lang') === 'es' ? 'es' : 'en');
     // The token leaves the address bar at once; it is spent only when the client presses the button.
     if (invite || signin) { setLink(invite ? { kind: 'invite', token: invite } : { kind: 'signin', token: signin! }); window.history.replaceState(null, '', '/client'); }
-    load(); call('/branding').then(value => setBranding(value as PortalBranding)).catch(() => undefined);
+    load(); call('/branding').then(value => setBranding(value as ClientBranding)).catch(e => setFailure(e.message));
   }, []);
   const act = async (work: () => Promise<string | void>) => { setFailure(''); setNotice(''); try { const message = await work(); if (message) setNotice(message); } catch (e) { setFailure((e as Error).message); } };
   const language = (entity?.language ?? me?.language ?? publicLanguage) as Language;
@@ -42,7 +43,7 @@ export function ClientAccount() {
   </LanguageProvider>;
 }
 
-type PageProps = { branding?: PortalBranding; me?: Row | null; entity?: Row; chosen: string; link?: { kind: 'invite' | 'signin'; token: string }; notice: string; failure: string; codes: string[]; spend: () => void; choose: (clientId: string) => void;
+type PageProps = { branding?: ClientBranding; me?: Row | null; entity?: Row; chosen: string; link?: { kind: 'invite' | 'signin'; token: string }; notice: string; failure: string; codes: string[]; spend: () => void; choose: (clientId: string) => void;
   act: (work: () => Promise<string | void>) => Promise<void>; load: () => Promise<void>; setCodes: (codes: string[]) => void; setEntity: Dispatch<SetStateAction<Row | undefined>>; setMe: (me: Row | null) => void };
 
 function Page(p: PageProps) {
@@ -60,7 +61,7 @@ function Page(p: PageProps) {
     {p.branding?.welcomeMessage && <p className="portal-welcome">{p.branding.welcomeMessage}</p>}
     {p.notice && <p className="notice" role="status">{p.notice}</p>}{p.failure && <p className="error" role="alert">{errorText}</p>}
     {p.link ? <section className="panel"><button onClick={p.spend}>{t(p.link.kind === 'invite' ? 'account.accept' : 'account.continue')}</button></section>
-      : p.me === undefined ? null : p.me === null ? <SignIn act={p.act} />
+      : p.me === undefined ? null : p.me === null ? <SignIn act={p.act} companyPortal={p.branding?.companyPortal} />
       : p.codes.length ? <RecoveryCodes codes={p.codes} done={() => { p.setCodes([]); p.load(); }} />
       : p.me.mfa ? <Factor need={p.me.mfa} act={p.act} load={p.load} setCodes={p.setCodes} />
       : <Home {...p} me={p.me} />}
@@ -68,12 +69,20 @@ function Page(p: PageProps) {
   </main></div>;
 }
 
-function SignIn({ act }: { act: PageProps['act'] }) {
+function SignIn({ act, companyPortal }: { act: PageProps['act']; companyPortal?: ClientBranding['companyPortal'] }) {
   const t = useT();
   return <section className="panel" aria-labelledby="sign-in"><h2 id="sign-in">{t('account.signIn')}</h2>
     <Form label={t('account.sendLink')} submit={async (data, form) => act(async () => { await call('/sign-in', { email: data.email }); form.reset(); return t('account.linkSent'); })}>
       <Field label={t('account.email')} name="email" type="email" />
-    </Form></section>;
+    </Form>
+    {companyPortal && <>
+      <p>{t('account.secureUpload')}</p>
+      <p>{companyPortal.contactEmail
+        ? <a href={`mailto:${encodeURIComponent(companyPortal.contactEmail).replace('%40', '@')}`}>{t('account.contactPractice')}</a>
+        : <a href="/intake">{t('account.contactPractice')}</a>}</p>
+      <p><a href="/signin">{t('account.staffSignIn')}</a></p>
+    </>}
+  </section>;
 }
 
 function Factor({ need, act, load, setCodes }: { need: 'enroll' | 'verify'; act: PageProps['act']; load: () => Promise<void>; setCodes: (codes: string[]) => void }) {

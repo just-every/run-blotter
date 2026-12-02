@@ -56,7 +56,7 @@ const settingsFields = {
     date('2024-' + end, 'Fiscal year end');
     return end;
   },
-  services: (value: unknown) => lines(value, 'Service lines', 30),
+  services: (value: unknown) => lines(value, 'Service lines', 50),
   notificationStart: (value: unknown) => clock(value, 'Notification start'),
   notificationEnd: (value: unknown) => clock(value, 'Notification end'),
   calendars(value: unknown) {

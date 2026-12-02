@@ -26,6 +26,7 @@ export function Inbox({ state, run, open, go, tick }: { state: Row; run: Run; op
   const jobs: Row[] = wall.jobs;
   if (!jobs.length) return <>{head}{queue}<div className="wall-empty"><Empty>{state.actor.role === 'preparer'
     ? 'Nothing to chase yet: none of your jobs has a document request open.'
+    : !state.clients.length && state.templates.length ? <>Your job template is ready. Add your first client to start work and request documents. <button className="quiet" onClick={() => go('Clients & templates')}>Add your first client</button></>
     : <>Nothing to chase yet. Start a job with document requests, then send the client a reminder from the job. <button className="quiet" onClick={() => go('Clients & templates')}>Start a job</button></>}</Empty></div></>;
   const kinds = [...new Set(jobs.map(workOf))].sort((a, b) => jobs.filter(j => workOf(j) === b).length - jobs.filter(j => workOf(j) === a).length);
   const shown = chip ? jobs.filter(j => workOf(j) === chip) : jobs;

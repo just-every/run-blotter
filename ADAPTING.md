@@ -26,3 +26,28 @@ node scripts/test-blotter.mjs tests/blotter/business-adaptation.test.mjs
 ```
 
 Use the pinned Node version in `package.json` for direct test commands. See [toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery) if the normal launch cannot fetch it.
+
+## Open a company installation with its first content
+
+On a fresh checkout, run `rer setup --answers .rer-home/company.json
+--non-interactive` with a private, mode-0600 answers file. Include
+`OWNER_EMAIL` and a `company` object. With company setup, the installed home
+opens the public client portal, with a staff sign-in link. The claimed owner
+opens the workspace on their first sign-in. Set up real customer accounts
+and send document links from their jobs using the normal staff workflow.
+
+Blotter uses the company name for the firm, applies `en-AU` or `en-US`,
+`AUD` or `USD`, and uses the supplied IANA time zone. Offer names become
+service lines. Supply public copy only in `about` and a public practice address
+in `company.email`: clients can see the copy and use the address to ask for
+a secure upload link. Without that address, the portal links to the inquiry
+form. The other shared contact fields are saved in the setup branding file.
+
+The default starter is **Monthly bookkeeping** with a review checklist and
+two document requests. To supply your own, set `company.starterTemplate` to
+an object with `name`, `recurrence` (`monthly`, `quarterly` or `annual`),
+`steps` and `requests` (arrays of text). Templates start with a zero fixed
+fee in the firm's currency. Creating a job still requires a real client,
+an assigned reviewer and a confirmed due date. Setup records the installer
+changes in the practice audit and preserves saved firm settings, custom portal
+branding and existing job templates.

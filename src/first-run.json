@@ -1,0 +1,23 @@
+{
+  "opens": "the client portal at / and the staff workspace with a ready-to-use job template",
+  "takes": {
+    "about": { "label": "client portal welcome" },
+    "offers": { "label": "firm service lines" },
+    "starterTemplate": {
+      "label": "starter job template",
+      "default": {
+        "name": "Monthly bookkeeping",
+        "recurrence": "monthly",
+        "steps": [
+          "Check that the requested records are complete",
+          "Reconcile the period and document any exceptions",
+          "Prepare the work for reviewer sign-off"
+        ],
+        "requests": [
+          "Bank and credit card statements for the period",
+          "Sales and expense records for the period"
+        ]
+      }
+    }
+  }
+}

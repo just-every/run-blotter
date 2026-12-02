@@ -32,7 +32,7 @@ export async function setPortalBranding(db: D1Database, actor: Actor, body: Data
   const accent = optional(body.accent, 'Accent colour', 7).toLowerCase() || null;
   insist(accent === null || /^#[0-9a-f]{6}$/.test(accent), 'Choose the accent colour as #rrggbb');
   const displayName = optional(body.displayName, 'Public display name', 80) || null;
-  const welcomeMessage = optional(body.welcomeMessage, 'Welcome message', 280) || null;
+  const welcomeMessage = optional(body.welcomeMessage, 'Welcome message', 500) || null;
   const uploadNote = optional(body.uploadNote, 'Upload instructions', 500);
   const logoChanged = body.removeLogo === true || !!body.logo;
   let logo: { base64: string | null; mime: string | null; sha256: string | null } = { base64: null, mime: null, sha256: null };

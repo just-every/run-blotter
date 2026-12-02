@@ -137,7 +137,7 @@ function ClientPortalPolicy({ run, tick }: { run: Run; tick: number }) {
       form.reset();
     }, 'Portal branding saved')}>
       <Field label="Public display name" name="displayName" required={false}><input name="displayName" maxLength={80} defaultValue={branding.displayName ?? ''} /></Field>
-      <Field label="Welcome message" name="welcomeMessage" required={false}><textarea name="welcomeMessage" maxLength={280} rows={2} defaultValue={branding.welcomeMessage ?? ''} /></Field>
+      <Field label="Welcome message" name="welcomeMessage" required={false}><textarea name="welcomeMessage" maxLength={500} rows={2} defaultValue={branding.welcomeMessage ?? ''} /></Field>
       <Field label="Logo (PNG or JPEG, up to 256 KiB)" name="logo"><input name="logo" type="file" accept="image/png,image/jpeg" /></Field>
       <Field label="Accent colour" name="accent" required={false} hint="Use #rrggbb, or leave blank for the default."><input name="accent" pattern="#[0-9a-fA-F]{6}" defaultValue={branding.accent ?? ''} /></Field>
       <Field label="Upload instructions" name="uploadNote" required={false} hint="Optional wording for clients using an active upload link.">

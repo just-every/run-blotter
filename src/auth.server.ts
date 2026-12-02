@@ -2,6 +2,7 @@ import { rejectedResponse } from './base/rejected-response'
 import { createDependencies } from './modules/dependencies/index.mjs'
 import { createIdpOwnerClaimHandler, createOwnerClaimHandler } from './modules/owner-claim/index.mjs'
 import { firstRunResponse } from './base/setup'
+import { completeCompanySetup, hasCompanySetup } from './blotter/first-run'
 import { fontDocumentResponse } from './base/font-response'
 import { createOperatorAuth, createAuthHandler, createSignInHandler, AuthError, type AuthConfig } from './modules/operator-auth/index.mjs'
 import { operatorMail } from './mail.server.mjs'
@@ -112,7 +113,17 @@ async function handleAuthResponse(request: Request, original: Bindings): Promise
  }
  if (url.pathname.startsWith('/auth/')) return fontDocumentResponse(await createAuthHandler(operatorAuth(env))(request))
  if (url.pathname === '/setup' || url.pathname === '/app' || url.pathname.startsWith('/app/')) {
-  const setup = await firstRunResponse(request, env, operatorAuth(env), { theme })
+  const auth = operatorAuth(env)
+  const setup = await firstRunResponse(request, env, {
+   ...auth,
+   async getSession(req) {
+    const session = await auth.getSession(req)
+    if (url.pathname === '/setup' && req.method === 'GET' && session?.operator.role === 'owner' && hasCompanySetup(env)) {
+     await completeCompanySetup(env.DB, session.operator.id)
+    }
+    return session
+   },
+  }, { theme })
   if (setup) return setup
  }
  return null
