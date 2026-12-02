@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-export async function automationFixture(h) {
+export async function automationFixture(h, requests = 'W-2') {
  for(const [email,role] of [['prep@example.test','preparer'],['reviewer@example.test','reviewer'],['other@example.test','preparer']]) {
   await h.json('/team',{email,name:email,role},h.owner);await h.json('/team/invite',{email},h.owner);
  }
  const prep=await h.login('prep@example.test'), reviewer=await h.login('reviewer@example.test');
  const client=await h.json('/clients',{name:'Cedar Lane LLC',contactName:'Alex Rivera',contactEmail:'alex@example.test'},h.owner);
  const outside=await h.json('/clients',{name:'Outside scope LLC'},h.owner);
- const template=await h.json('/templates',{name:'1040 preparation',recurrence:'annual',steps:'Prepare return',requests:'W-2'},h.owner);
+ const template=await h.json('/templates',{name:'1040 preparation',recurrence:'annual',steps:'Prepare return',requests},h.owner);
  const model=await h.json('/work-types',undefined,h.owner),workType=model.workTypes.find(t=>t.template_id===template.id);
  const sub=await h.json('/sub-statuses',{name:'on 8879 signature',stage:'waiting',workTypeIds:[workType.id]},h.owner);
  const docs=await h.json('/sub-statuses',{name:'on client documents',stage:'waiting',workTypeIds:[workType.id]},h.owner);

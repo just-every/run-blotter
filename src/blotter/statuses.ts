@@ -9,7 +9,7 @@ import { tr, type Key, type Language } from '../i18n/catalog';
 // a sub-status jobs still use is deleted only by a previewed move of those jobs.
 import { atomic, audit, digest, guard, human, id, insist, integer, need, now, optional, readableJob, readableJobParams, readableJobSql, rows, stmt, text, type Actor, type Data } from './model';
 import { listJobs, parseFilters } from './filters';
-import { EFILE_BLOCKED } from './efile-authorizations';
+import { canEnterEfileReady, efileSessionGuard, EFILE_BLOCKED } from './efile-authorizations';
 
 export const STAGES = ['planned', 'ready', 'in_progress', 'waiting', 'in_review', 'completed'] as const;
 export const STAGE_LABELS: Record<string, string> = { planned: 'Planned', ready: 'Ready to start', in_progress: 'In progress', waiting: 'Waiting', in_review: 'In review', completed: 'Completed' };
@@ -97,15 +97,18 @@ export async function editSubStatus(db: D1Database, actor: Actor, subId: string,
 }
 
 /** Choose a stage (and sub-status) for a job; sub-statuses must belong to the stage and allow the job's work type. */
-async function target(db: D1Database, j: Data, stage: unknown, subId: unknown) {
+async function target(db: D1Database, j: Data, stage: unknown, subId: unknown, actor?: Actor) {
   insist(STAGES.includes(stage as never), 'Choose a stage');
   const sub = subId ? await stmt(db, 'SELECT * FROM b_sub_statuses WHERE id=? AND deleted_at IS NULL', String(subId)).first<Data>() : null;
   if (subId) {
     insist(sub && sub.stage === stage, 'That sub-status is not under this stage', 400);
     insist(allows(sub, j.work_type_id), `${STAGE_LABELS[sub.stage]} – ${sub.name} is not offered for this work type`, 409);
-    insist(!sub.efile_ready, EFILE_BLOCKED, 409);
+    if (sub.efile_ready) {
+      insist(actor?.channel === 'person' && actor.sessionId && !actor.automation && !actor.readOnly, 'A writable staff session must move work to Ready to file', 409);
+      insist(await canEnterEfileReady(db, j.id), EFILE_BLOCKED, 409);
+    }
   }
-  return { stage: stage as string, sub: sub?.id ?? null };
+  return { stage: stage as string, sub: sub?.id ?? null, efileReady: !!sub?.efile_ready };
 }
 
 /** The job's people move it between open stages and sub-statuses; In review and Completed go through submission and sign-off. */
@@ -119,12 +122,17 @@ export async function moveJob(db: D1Database, actor: Actor, jobId: string, body:
   if (body.stage === 'in_review' || body.stage === 'completed') {
     insist(from.stage === body.stage, body.stage === 'in_review' ? 'Submit the job for review: every step done and document accepted' : 'Only the reviewer’s sign-off completes a job', 409);
   } else insist(j.status === 'open', 'A job in review or completed moves only by review', 409);
-  const to = await target(db, j, body.stage, body.subStatusId);
+  const to = await target(db, j, body.stage, body.subStatusId, actor);
   insist(to.stage !== from.stage || to.sub !== from.sub, 'The job is already there', 409);
-  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?)', j.id, j.revision);
-  await atomic(db, actor, [check,
-    stmt(db, 'UPDATE b_jobs SET open_stage=CASE WHEN status=\'open\' THEN ? ELSE open_stage END,sub_status_id=?,revision=? WHERE id=?', OPEN_STAGES.includes(to.stage) ? to.stage : j.open_stage, to.sub, id(), j.id),
-    release, historyRow(db, j.id, from, to, actor.email), audit(db, actor, 'job.status', j.id, `${await label(db, from)} → ${await label(db, to)}`)]);
+  const [check, release] = guard(db, 'EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND sub_status_id IS ?)', j.id, j.revision, j.sub_status_id);
+  const [session, sessionDone] = to.efileReady ? efileSessionGuard(db, actor) : [null, null];
+  const revision = id();
+  await atomic(db, actor, [...(session ? [session] : []), check,
+    stmt(db, `UPDATE b_jobs SET open_stage=CASE WHEN status='open' THEN ? ELSE open_stage END,sub_status_id=?,revision=?,
+      efile_ready_sub_status=?,efile_reviewed_revision=CASE WHEN efile_reviewed_revision=b_jobs.revision THEN ? END WHERE id=?`,
+      OPEN_STAGES.includes(to.stage) ? to.stage : j.open_stage, to.sub, revision, to.efileReady ? to.sub : null, revision, j.id),
+    release, historyRow(db, j.id, from, to, actor.email), audit(db, actor, 'job.status', j.id, `${await label(db, from)} → ${await label(db, to)}`),
+    ...(sessionDone ? [sessionDone] : [])]);
   return { stage: to.stage, subStatusId: to.sub };
 }
 
@@ -145,10 +153,11 @@ async function deletionPlan(db: D1Database, actor: Actor, subId: string, body: D
   const problems: string[] = [];
   if (jobs.length) {
     insist(body.toSubStatusId !== subId, 'Move the jobs to another status');
-    to = await target(db, { work_type_id: null }, body.toStage ?? sub.stage, null);
+    const initial = await target(db, { work_type_id: null }, body.toStage ?? sub.stage, null);
+    to = { stage: initial.stage, sub: initial.sub };
     const into = body.toSubStatusId ? await stmt(db, 'SELECT * FROM b_sub_statuses WHERE id=? AND deleted_at IS NULL', String(body.toSubStatusId)).first<Data>() : null;
     if (body.toSubStatusId) { insist(into && into.stage === to.stage, 'That sub-status is not under this stage'); to.sub = into.id; }
-    if (into?.efile_ready) problems.push(EFILE_BLOCKED);
+    if (into?.efile_ready) problems.push('Move each job into protected e-file readiness individually after reviewing its Form 8879.');
     insist([sub.stage].includes(to.stage) || (OPEN_STAGES.includes(sub.stage) && OPEN_STAGES.includes(to.stage)), 'Jobs move only to an open stage, or within In review or Completed', 409);
     for (const j of jobs) if (into && !allows(into, j.work_type_id)) problems.push(`${j.title} ${j.period_label}: ${into.name} is not offered for its work type`);
   }

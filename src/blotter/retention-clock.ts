@@ -66,22 +66,27 @@ export function addYears(day: string, years: number) {
 }
 const latest = (days: (string | null | undefined)[]) => days.filter((d): d is string => !!d).sort().at(-1) ?? null;
 
-export type Clocked = { jobId?:string; kind: 'job' | 'engagement' | 'export' | 'invoice' | 'signature'; id: string; cls: RetainedClass; clientIds: string[]; label: string; clock: string; years: number; expiry: string };
+export type Clocked = { jobId?:string; fileId?: string; familyCompletedAt?: string; kind: 'job' | 'engagement' | 'export' | 'invoice' | 'signature' | 'efile_auth'; id: string; cls: RetainedClass; clientIds: string[]; label: string; clock: string; years: number; expiry: string };
 
 /** Every retained record with its computed clock and expiry. Records past their date are listed by the expiry module, never erased here. */
 export async function clocks(db: D1Database): Promise<Clocked[]> {
   const tz = (await firmSettings(db)).timeZone, years = Object.fromEntries((await periods(db)).map(p => [p.class, p.years]));
   const out: Clocked[] = [];
   const signOffs = await rows(db, "SELECT id,client_id,signed_off_at FROM b_jobs WHERE status='signed_off' AND signed_off_at IS NOT NULL");
-  for (const j of await rows(db, `SELECT j.id,j.client_id,j.title,j.period_label,j.due_date,j.signed_off_at,d.extension_due,d.extension_recorded_at,d.filing_accepted_on
+  for (const j of await rows(db, `SELECT j.id,j.client_id,j.title,j.period_label,j.due_date,j.signed_off_at,d.extension_due,d.extension_recorded_at,d.filing_accepted_on,
+    (SELECT max(r.rejected_on) FROM b_filing_rejections r WHERE r.job_id=j.id) latest_rejection
     FROM b_jobs j LEFT JOIN b_job_deadlines d ON d.job_id=j.id WHERE j.status='signed_off'`)) {
-    const clock = latest([localDate(j.signed_off_at, tz), j.due_date, j.extension_recorded_at ? j.extension_due : null, j.filing_accepted_on])!;
+    const clock = latest([localDate(j.signed_off_at, tz), j.due_date, j.extension_recorded_at ? j.extension_due : null, j.filing_accepted_on, j.latest_rejection])!;
     out.push({ kind: 'job', id: j.id, cls: 'signed_work', clientIds: [j.client_id], label: `${j.title} · ${j.period_label}`, clock, years: years.signed_work, expiry: addYears(clock, years.signed_work) });
   }
   for (const e of await rows(db, 'SELECT id,client_id,title,signed_date FROM b_engagements WHERE erased_at IS NULL')) {
     const after = signOffs.filter(j => j.client_id === e.client_id).map(j => localDate(j.signed_off_at, tz)).filter(d => d >= e.signed_date);
     const clock = latest([e.signed_date, ...after])!;
     out.push({ kind: 'engagement', id: e.id, cls: 'engagement', clientIds: [e.client_id], label: e.title, clock, years: years.engagement, expiry: addYears(clock, years.engagement) });
+  }
+  for (const e of await rows(db, 'SELECT * FROM b_efile_pdf_retention WHERE clock IS NOT NULL')) {
+    out.push({ kind: 'efile_auth', id: e.id, jobId: e.job_id, fileId: e.file_id, cls: 'efile_auth', clientIds: [e.client_id],
+      label: `Returned Form 8879 · ${e.tax_year}`, clock: e.clock, years: years.efile_auth, expiry: addYears(e.clock, years.efile_auth) });
   }
   for (const x of await rows(db, "SELECT id,title,approved_at FROM b_exports WHERE status='approved'")) {
     const events: (string | null)[] = [localDate(x.approved_at, tz)];

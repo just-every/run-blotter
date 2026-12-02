@@ -1,5 +1,19 @@
 # Blotter API
 
+## Configuration for a business
+
+These paths are relative to `/api/blotter`. Staff operations use a native staff session, as in the examples below.
+
+| Operation | Endpoint and inputs |
+| --- | --- |
+| Set the client-facing presentation | As principal, `POST /portal-branding` with any of `displayName`, `accent` (`#rrggbb`) and `welcomeMessage`. Omitted values are preserved and empty strings clear values. `GET /client/branding` reads the public presentation. |
+| Set reminder wording | As principal, `POST /firm` with `{ "name": "Example" }` and `POST /messages/templates` with `scope: "firm"`, `name`, `category`, `subject` and `body`. Preview against a client with `POST /jobs/:id/reminders/preview` and send with `POST /jobs/:id/reminders`, passing the saved `templateId`. |
+| Create and assign a client field | As principal or reviewer, `POST /clients/fields` with `label`, `key`, `type`, optional `choices`, and `required`. Pass a `fields` object keyed by field key to `POST /clients`. `GET /state` returns client rows and field definitions. `GET /search?type=client&q=VALUE` searches visible clients by field value. |
+| Filter or export client profiles | As principal or reviewer, `GET /clients/segment?field=KEY&value=VALUE` filters by exact value. `GET /clients/profiles.csv` takes the same optional `groupId`, `tag`, `field` and `value` filters, or exports all visible, unerased client profiles when they are omitted. A fresh second-factor confirmation is required. The CSV contains client IDs, names, `field:<key>` columns and the `blotter_profile_csv_v1` format marker. [Move in](IMPORTING.md#bring-in-a-blotter-client-profiles-export) uses the marker to recover spreadsheet-escaped values. |
+| Set or preview a recurring workflow | As principal or reviewer, `POST /templates` with `name`, `recurrence`, `steps`, `requests`, `currency` and `feeCents`. Pass the returned `templateId` (the response's `id`), `clientId`, `firstPeriod`, `leadMonths`, `dueDays`, `dueNote`, `preparerEmail` and `reviewerEmail` to `POST /rules/preview` and then `POST /rules` to approve. `POST /rules/run` runs the scheduler. |
+
+The [Harbour & Vine example](examples/harbour-and-vine/README.md) includes sample inputs for these endpoints.
+
 ## Firm settings
 
 `GET /api/blotter/firm/settings` returns the firm's settings to a signed-in
@@ -196,15 +210,15 @@ For an empty destination, `POST /portability/imports {manifest,confirm:"RESTORE"
 Restored recurrence is paused. `GET /rules/:id/activation` previews held periods and exact pending catch-up; pass its `token` as `previewToken` with `POST /rules/:id/status {status:"active",previewToken}`. A changed plan requires another preview. Past deferred alerts stay held history; source rules and confirmed past effects remain unchanged. No accounts, keys, second factors, client/share bearer credentials or provider secrets travel. Future capability clauses must provide the matching portability and inactive/reactivation journeys before activation.
 
 
-## RESOLVE-001 native 433-A collection
+## RESOLVE-001 native 433-A and 433-F collection
 
-A principal or reviewer publishes a tax organizer with `collectionForm: "433-A"` in its versioned definition, under Settings. Start the authorized native job with that template, then inspect `GET /jobs/:id/resolution-case`. Before collection, the principal or reviewer confirms the frozen question set using `POST /jobs/:id/resolution-case {organizerId,revision,version,reviewed:true}`. The job and organizer must match, remain open and unerased, and belong to a current active client. Concurrent or repeated creation cannot produce a second case or audit event. A preparer may inspect an assigned case and collect its information but cannot approve the question set. Client scopes, session MFA and live native staff authority still apply.
+A principal can adopt the Form 433-F financial organizer from the US starter library in Clients & templates. A principal or reviewer can also publish a tax organizer for either form with `collectionForm: "433-A"` or `collectionForm: "433-F"` in its versioned definition. Start the authorized native job with that template, then inspect `GET /jobs/:id/resolution-case`. Before collection, the principal or reviewer confirms the frozen question set using `POST /jobs/:id/resolution-case {organizerId,revision,version,reviewed:true}`. The job and organizer must match, remain open and unerased, and belong to a current active client. Concurrent or repeated creation cannot produce a second case or audit event. A preparer may inspect an assigned case and collect its information but cannot approve the question set. Client scopes, session MFA and live native staff authority still apply.
 
-The case records its exact organizer id, job id, definition version and review actor and time. Later template publication leaves it unchanged. The same read returns submitted current confirmations, completeness, supporting original file references, and the organizer's attributed submission and review history. Drafts and unconfirmed carry never become case facts or choose workflow branches. Contact collection uses the existing PORTAL-004 doors and explicit per-question responsibility; a designated 433-A organizer cannot be opened or invited before case review. No new client bearer or agency authority is introduced.
+The case records its exact form, organizer id, job id, definition version and review actor and time. Later template publication leaves it unchanged. The same read returns submitted current confirmations, completeness, supporting original file references, and the organizer's attributed submission and review history. Staff inspect drafts separately through the organizer. Contact collection uses the existing PORTAL-004 doors and explicit per-question responsibility. A designated collection organizer opens to assigned contacts after practitioner case review.
 
-Transcript context is unavailable. This is firm-authored financial information collection, not a prepared IRS form, transcript analysis, recommendation or agency action. The practitioner remains responsible for resolution decisions. Form 433-F and the full transcript journey are not implemented.
+Transcript context is unavailable. The starter questionnaire follows the [July 2024 IRS Form 433-F](https://www.irs.gov/pub/irs-pdf/f433f.pdf). The practitioner prepares the form and handles full personal identifiers, signatures and IRS allowances separately.
 
-Case records contain structural links and practitioner attribution only. Archives preserve those links and the existing organizer and file custody; portal tokens remain excluded. Holds refuse answer erasure. Submitted 433-A originals consumed by signed-off work use that work's retention and expiry instead of direct organizer erasure. Whole-client erasure preserves consumed originals while clearing draft facts and revoking links; the ordinary case read hides erased-client content. The existing current-journal restore fence refuses stale archives. No provider deletion is claimed.
+Case records contain structural links and practitioner attribution only. Archives preserve those links and the existing organizer and file custody. Client contacts require fresh portal links after restore. Holds refuse answer erasure. Submitted originals consumed by signed-off work follow that work's retention and expiry rules. Whole-client erasure preserves consumed originals, clears drafts and revokes links. The ordinary case read hides erased-client content, and the current-journal restore fence refuses stale archives.
 
 ## PORTAL-004 conditional organizers
 
@@ -251,13 +265,13 @@ BILL-003 current financial groups: the same performance response includes `finan
 
 ## Native engagement readiness (READY-001, partial)
 
-These authenticated HTTP doors use existing job visibility; they do not change a
-client grant. No new screen or native model execution is claimed.
+These authenticated HTTP doors use existing job visibility and client grants.
 
 | Method | Door | Behavior |
 | --- | --- | --- |
 | GET | `/api/blotter/jobs/:id/readiness` | Live document custody, checklist/answer map, latest accessible prior period, source links, drafted questions and tracked decisions/responses. |
 | GET | `/api/blotter/jobs/:id/readiness/scope?planId=<reviewed mapping id>` | Separate principal-session inspection of an explicitly selected reviewed ONBOARD-001 mapping from a completed current ordinary proposal on this same job. |
+| POST | `/api/blotter/jobs/:id/readiness/bank-reconciliation` | The assigned preparer saves the workpaper on an open job. Supply the job `revision`, distinct `statementFileId` and `ledgerFileId` from the job's active document requests, and `statementCents`, `ledgerCents`, `outstandingChecksCents` and `depositsInTransitCents`. |
 | POST | `/api/blotter/jobs/:id/readiness/questions` | Prepare `{ "sourceKind": "request", "sourceId": "<request id>" }` or `sourceKind: "answer"` with the workflow answer key. Returns the same preparation for the same source fingerprint; sends nothing. |
 | POST | `/api/blotter/jobs/:id/readiness/questions/:question/decide` | A person supplies `decision` (`approve`, `decline`, `resolve`) and a nonempty `reason`. Approval adds one exact link-only portal to-do, without email. Source changes refuse stale approval. Only the assigned reviewer or principal resolves an approved question. |
 | GET | `/api/blotter/agent/jobs/:id/readiness` | Existing agent-key equivalent of the read door. |
@@ -289,7 +303,24 @@ provider call is changed or authorized. Connected books (LEDGER-001), semantic
 conflict detection, ledger variance analysis, broader source joining, scope-bearing
 agent grants and the full engagement-agent journey remain unimplemented.
 ENGAGE-001's KBA-dependent completion and remaining lifecycle, CRM conversion
-and onboarding execution remain held; READY-001 stays partial.
+and onboarding execution from native proposals remain held. READY-001 stays partial.
+
+The staff job screen and `GET /api/blotter/jobs/:id` show the workpaper
+under `bankReconciliation.workpaper` for full-access staff sessions. It uses
+the job's currency and calculates statement balance minus outstanding checks
+plus deposits in transit, then subtracts the ledger balance. The existing
+review door requires a zero difference, both source files current and available
+to the reviewer, and a reviewer independent of the workpaper's preparer.
+Uploading a corrected packet makes the previous version ineligible for the
+workpaper. Reviewers return the job for corrections before the preparer
+relinks the evidence and resubmits. Agent,
+integration, and portal credentials cannot edit the workpaper. Signed
+workpapers follow the job's retention clock and amounts are removed upon
+approved expiry.
+## Portal question triage (MAIL-003, partial)
+
+- `GET /api/blotter/inbox/questions` returns the signed-in staff member's `ready` and `snoozed` portal questions, the server time `at`, and eligible handoff recipients for each question. The list includes questions on active clients' open or in-review jobs where the member has full job access. A question returns to `ready` when its snooze expires.
+- `POST /api/blotter/jobs/:id/portal/questions/:question/triage` accepts `{action:"handoff",owner,note}`, `{action:"snooze",until}` or `{action:"done"}`. The question owner or a practice lead with working access can act. A handoff requires a note of up to 1,000 characters and puts the question in the eligible colleague's ready queue. Enter a future `until` as a firm-local `YYYY-MM-DDTHH:mm` (skipped and repeated local times are refused) or as a UTC ISO timestamp with milliseconds. Job history records the actor and action. Done clears the Inbox item. The question stays unanswered in the client portal and engagement history until a staff member replies from the job. A lead can reassign it from engagement history to put it back in the new owner's ready queue.
 
 ## Bulk client messages and marketing consent (MSG-002, partial)
 
@@ -446,9 +477,22 @@ responses or provider connections. Missing items include an unsent chase draft.
 Removed items cannot acquire progress. All doors require the principal's person
 session; agent keys have no onboarding authority. Reviews are held on restore,
 refuse erased sources, and join the derived-data erasure class and its holds.
-There is no execution or reactivation door. Delegated partner review, native
-engagement generation, agent grants, sending, response ingestion and automatic
-escalation remain explicit contract gaps.
+
+POST `/api/blotter/clients/:id/onboarding/plans/:plan/launch` accepts the
+current `revision` and a `schedules` array, with one entry for every selected
+schedule. Each entry requires `itemId`, `firstPeriod` (YYYY-MM-DD), `dueDays`
+after period end, `dueNote` recording the source of that due rule, and the
+active staff assignments `preparerEmail` and `reviewerEmail`. Use different
+staff for the two roles, or assign the approving principal to both. The server takes
+the client, template and cadence from the reviewed mapping. Launch activates
+the rules together and returns the review with `scheduleLaunch`, whose
+receipt links each rule to the existing signed-source item. Identical retries
+return the saved launch. If any selected template already has a recurring rule
+for the client, the entire launch is refused. The regular scheduler creates eligible periods
+during its hourly run or when staff use Run now. Restored reviews refuse
+launch, and restored rules require the usual recurrence activation review.
+Delegated partner review, native proposal onboarding, agent grants, sending,
+response ingestion and automatic escalation remain explicit contract gaps.
 
 
 ## Stripe invoice payments
@@ -622,15 +666,15 @@ originals start internal and grant no new contact download rights.
 
 ## Practitioner filing source fallback
 
-`GET /jobs/:id/filing-status` returns the native agency return identity (job, client, form, jurisdiction and tax year), the named stack choices and its recorded source, or an explicit absence of stack status. The tax year is the year the obligation period ends, including a fiscal year. Source provenance is always `practitioner-recorded`; this door does not contact a tax provider.
+`GET /jobs/:id/filing-status` returns the current agency return identity (job, client, form, jurisdiction and tax year), the named stack choices, the latest source and the readable `acknowledgments` in recording order. Each acknowledgment keeps the return identity recorded with it. The tax year is the year the obligation period ends, including a fiscal year. Source provenance is always `practitioner-recorded`.
 
-`POST /jobs/:id/filing-status` records only the accepted-acknowledgment fallback. Supply `jobId`, `clientId`, `form`, `jurisdiction`, `taxYear`, `stack` (Lacerte, ProSeries, Drake, UltraTax CS or CCH Axcess), `noStatus: true`, `noStatusDeclaration`, `fileId`, `submissionId` and `acceptedOn` (a calendar date). The declaration records that the chosen stack exposes no status for this exact return. The file must be an unerased original on this job, readable under current document grants. The server checks the identity against the agency obligation rather than trusting a client or year supplied by the caller.
+`POST /jobs/:id/filing-status` records an agency acknowledgment when a stack exposes no status. Supply `jobId`, `clientId`, `form`, `jurisdiction`, `taxYear`, `stack` (Lacerte, ProSeries, Drake, UltraTax CS or CCH Axcess), `noStatus: true`, `noStatusDeclaration` and `submissionId`. Supply `status: "rejected"` with `rejectedOn` and `rejectCode`, or `status: "accepted"` with `acceptedOn`. Dates are calendar dates. Existing callers may omit `status` for acceptance. The server checks the return against the agency obligation. Provide either `fileId` for an unerased original on this job that is readable under current document grants, or an `attachment` object with `name`, `mime` and `contentBase64` (up to 1 MiB). The upload is filed internally in the same write as the acknowledgment, including after job sign-off. An identical retry matches the stored original by name, media type and digest.
 
-The writable staff session needs full current job access. Agents, integration bearers, read-only staff, revoked sessions, foreign files and mismatched return identities are refused. One mapping exists per job: identical concurrent requests return the same source and commit one acknowledgment and source audit; changed intent is refused. If the native deadline acknowledgment already exists, its file, submission and accepted date must match exactly; its original attribution is preserved. Checklist completion, signatures and sign-off never create a filing source.
+The writable staff session needs full current job access. Identical rejection retries for the same submission preserve one acknowledgment and one reopen. A different intent for the same submission is refused. Rejection sends the job to In progress with the active Rework sub-status if that status is offered for the work type. It preserves the working and calculated due dates. Acceptance ends the filing history and retains earlier rejections. If the native deadline acceptance already exists, its file, submission and accepted date must match exactly to add its source, and its original attribution is preserved.
 
-The source mapping and acknowledgment share an atomic write through the deadline authority. Readback includes the declaration, exact file reference and digest, submission, accepted date, original acknowledgment attribution and mapping attribution. Erased files are shown as unavailable evidence and cannot authorize replay. Mappings travel in native archives as historical evidence without connector credentials or outbound authority. They join signed-off work under its existing retention clock and holds; whole-client erasure names the retained mappings in the receipt, refuses ordinary source reads and replay, and fences older archives. Approved retention expiry removes the declaration and replay intent while preserving source references and attribution.
+Readback includes the declaration, file reference and digest, submission, outcome date, reject code for a rejection, and acknowledgment and source attribution. Erased files are shown as unavailable evidence. Acknowledgments travel in native archives and join signed-off work under its existing retention clock and holds. Whole-client erasure names retained evidence in the receipt, closes ordinary reads and replay, and fences older archives. Approved retention expiry removes the declaration, reject code and replay intent while preserving source references and attribution.
 
-This is a native fallback only. Licensed five-stack ingestion, transmitted and rejected outcomes, reject codes, rejection-driven rework, paper-filed proof and disconnect journeys remain unbuilt. No provider verification is implied by practitioner-recorded acceptance.
+Licensed five-stack ingestion, provider-status comparisons, transmitted and paper-filed outcomes and disconnect journeys remain in the contract gap.
 
 ## Client current statement and payment history (PAY-002 partial)
 
@@ -663,8 +707,35 @@ and other contacts' billing records are excluded.
 
 The English and Spanish account page shows the current statement, open invoices,
 recorded payment history and readable invoice PDFs. Reads never change invoices,
-payment records or mandates and never contact a payment provider. Multi-invoice
-payment, method management, auto-pay and installment mandates remain unimplemented.
+payment records or mandates and never contact a payment provider.
+
+### Portal installment plans
+
+Financial staff offer one schedule per open native invoice through
+`POST /api/blotter/invoices/:id/installment-plans`. Supply 2–24
+`installments`, each with a `dueDate` and integer USD `amountCents`. Dates
+must increase and the amounts must total the open invoice balance. The current
+invoice recipient must be an authorized portal billing contact.
+
+The billing response includes `installmentPlans` when visible plans exist. The recipient confirms the
+specific offer at `POST /api/blotter/client/entities/:id/billing/installment-plans/:plan/accept`
+with their current portal session. An accepted plan pauses ordinary invoice
+reminders. Staff record a settled external receipt using `amountCents` and
+`reference` at `POST /api/blotter/invoices/:id/installment-plans/:plan/receipts`.
+Confirmed balance reductions cover the earliest installments first. The
+current invoice owner gets a notice for each unpaid installment after its due
+day in the firm's time zone, while they can read that client's billing records.
+Staff can end the plan with a `reason` at
+`POST /api/blotter/invoices/:id/installment-plans/:plan/withdraw`.
+
+Native archives carry installment schedules, acceptance dates, applied receipts
+and linked notices. Open offers and accepted plans are exported as held history.
+Restoring an archive does not resume plan notices or allow new receipts against
+a held plan.
+
+Plan acceptance only records agreement to the dates and amounts. Multi-invoice
+payment, saved-method management, auto-pay and installment debit mandates
+remain unimplemented.
 
 
 ### Optional engagement-text consent

@@ -155,9 +155,19 @@ export async function agentActivityJourney({request,origin,cookie,email,phase,ou
   assert.equal(await summary.locator('..').getAttribute('open'),'','Keyboard expands complete audit fields');
   await page.keyboard.press('Tab');assert.equal(await page.locator('[data-audit-fields]').first().evaluate(el=>el===document.activeElement),true,'Keyboard reaches long audit details');
   assert.ok((await page.locator('[data-audit-fields]').first().textContent()).length>1000,'Inspect a populated long row');
-  await page.getByLabel('Class',{exact:true}).focus();await page.keyboard.press('Home');await page.keyboard.press('Enter');await ready();
-  await page.getByLabel('Class',{exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await ready();
-  assert.equal(await page.getByLabel('Class',{exact:true}).inputValue(),'standard','Keyboard selects the class filter');
+  // A keyboard change starts a reload before the page renders busy, so ready() alone can pass early and the next key then
+  // reaches a select the reload just disabled. Wait for the reload's response: by then the page is busy and ready() waits it out.
+  const reloadBy=async keys=>{
+   const field=page.getByLabel('Class',{exact:true}),before=await field.inputValue();
+   const loaded=page.waitForResponse(response=>new URL(response.url()).pathname==='/agents/api/agents').catch(error=>error);
+   await field.focus();for(const key of keys)await page.keyboard.press(key);
+   if(await field.inputValue()!==before){const response=await loaded;if(response instanceof Error)throw response;}
+   await ready();
+  };
+  await reloadBy(['Home','Enter']);
+  await reloadBy(['ArrowDown','Enter']);
+  const classState=()=>page.evaluate(()=>{const el=document.getElementById('activity-class');return `value=${el.value} disabled=${el.disabled} focused=${document.activeElement===el} status=${document.querySelector('[role=status]')?.textContent}`;});
+  assert.equal(await page.getByLabel('Class',{exact:true}).inputValue(),'standard',`Keyboard selects the class filter (${await classState()})`);
   await rendered(expected);
   const visibleDetails=page.locator('[data-audit-id]').first().locator('details');
   if(await visibleDetails.getAttribute('open')===null){await visibleDetails.locator('summary').focus();await page.keyboard.press('Enter');}

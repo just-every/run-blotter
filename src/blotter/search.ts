@@ -65,7 +65,7 @@ async function candidates(db: D1Database, actor: Actor): Promise<Hit[]> {
   const clientSql = `(${clientAuthority(actor,'c.id')}) AND (${lead ? '1=1' : `EXISTS(SELECT 1 FROM b_jobs WHERE b_jobs.client_id=c.id AND ${readableJobSql})`})`;
   const threadSql = `(${clientAuthority(actor,'t.client_id')}) AND (${lead ? '1=1' : `EXISTS(SELECT 1 FROM b_jobs WHERE b_jobs.preparer_email=? AND (b_jobs.id=t.job_id OR (t.job_id IS NULL AND b_jobs.client_id=t.client_id)))`})`;
   const [clients, contacts, jobs, tasks, portal, notes, files, invoices] = await Promise.all([
-    rows(db, `SELECT c.* FROM b_clients c WHERE c.merged_into IS NULL AND ${clientSql}`, ...(lead ? [] : job)),
+    rows(db, `SELECT c.* FROM b_clients c WHERE c.merged_into IS NULL AND c.erased_at IS NULL AND ${clientSql}`, ...(lead ? [] : job)),
     rows(db, `SELECT p.*,c.name entity FROM b_client_contacts p JOIN b_clients c ON c.id=p.client_id WHERE c.merged_into IS NULL AND p.active=1 AND ${clientSql}`, ...(lead ? [] : job)),
     rows(db, `SELECT b_jobs.*,c.name client FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id WHERE ${readableJobSql}`, ...job),
     rows(db, `SELECT s.job_id,s.ordinal,s.label,s.instructions,s.done_at,b_jobs.title,b_jobs.period_label,b_jobs.client_id,b_jobs.created_at,c.name client FROM b_job_steps s JOIN b_jobs ON b_jobs.id=s.job_id JOIN b_clients c ON c.id=b_jobs.client_id WHERE ${readableJobSql}`, ...job),
@@ -76,7 +76,7 @@ async function candidates(db: D1Database, actor: Actor): Promise<Hit[]> {
     rows(db,`SELECT i.id,i.number,i.title,i.job_id,i.issued_at,i.prepared_at,b_jobs.client_id,c.name client FROM b_invoices i JOIN b_jobs ON b_jobs.id=i.job_id JOIN b_clients c ON c.id=b_jobs.client_id WHERE i.erased_at IS NULL AND c.erased_at IS NULL AND ${readableJobSql}`,...job),
   ]);
   return [
-    ...clients.map(c => ({ type: 'client', id: c.id, title: c.name, detail: c.contact_name, body: '', at: c.created_at ?? '', open: { kind: 'client', clientId: c.id }, clientId: c.id, taxId: c.abn, ssn: c.ssn_last4 })),
+    ...clients.map(c => ({ type: 'client', id: c.id, title: c.name, detail: c.contact_name, body: Object.values(JSON.parse(c.fields ?? '{}')).join(' · '), at: c.created_at ?? '', open: { kind: 'client', clientId: c.id }, clientId: c.id, taxId: c.abn, ssn: c.ssn_last4 })),
     ...contacts.map(c => ({ type: 'contact', id:c.id, title:c.name || c.email, detail:`${c.email} · ${c.entity}`, body:c.phone ?? '', phone:c.phone, at:c.updated_at, open:{kind:'client',clientId:c.client_id},clientId:c.client_id })),
     ...jobs.map(j => ({ type: 'job', id: j.id, title: `${j.title} · ${j.period_label}`, detail: `${j.client} · due ${j.due_date}`, body: '', at: j.created_at, open: { kind: 'job', jobId: j.id }, clientId: j.client_id })),
     ...tasks.map(t => ({ type: 'task', id: `${t.job_id}:${t.ordinal}`, title: t.label, detail: `${t.client} · ${t.title} · ${t.period_label}`, body: t.instructions ?? '', at: t.done_at ?? t.created_at, open: { kind: 'job', jobId: t.job_id, ordinal: t.ordinal }, clientId: t.client_id })),

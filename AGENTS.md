@@ -2,11 +2,13 @@
 
 ## Launch for review
 
-When asked to launch, run or review this app, run this from the checkout root
-and nothing else:
+When asked to launch, run or review this app as it is (a local look; nothing is
+being set up for a company), run these two lines from the checkout root
+(the second with the version the first prints) and nothing else:
 
 ```sh
-rer dev
+npm view @runeditrun/rer time dist-tags --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0)),t=p.time,l=t[p["dist-tags"].latest];console.log(Object.keys(t).filter(v=>/^\d+\.\d+\.\d+$/.test(v)&&t[v]<=l&&Date.now()-Date.parse(t[v])>=6e5).sort((a,b)=>t[a]<t[b]?-1:1).pop())'
+npx -y --cache .rer-home/npm @runeditrun/rer@VERSION dev
 ```
 
 - It installs and sets up a fresh checkout by itself and prints progress; a
@@ -20,9 +22,14 @@ rer dev
 - Stop the app with `rer dev --stop`. If a start is refused, the message names
   the cause and the next command: run that command.
 
-Without `rer` on PATH, install it once with the installer script, which brings its own Node when there is none:
-`curl -fsSL https://runeditrun.com/install.sh | sh`. With Node 22 or later already installed, `npx -y @runeditrun/rer cli install` does the same.
-For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
+Never install `rer` or change PATH for this. Every `rer` in this file means
+`npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`, run from the project folder (Node 22 or later;
+with none, that is your first fix), so `rer dev` is that line followed by `dev`.
+`VERSION` is one rer version for the whole session: the newest npm has listed for at least
+10 minutes (for minutes after each publish, `@latest` can name a version npm cannot install yet).
+Print it once with the first line of the launch block and write that number into every
+command, as rer's own messages do.
+A person who wants a bare `rer` can run `npx -y @runeditrun/rer cli install` themselves.
 
 ## Run it locally
 
@@ -98,6 +105,9 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on Blotter
 
+For a business adaptation, read [ADAPTING.md](ADAPTING.md) for the settings,
+HTTP doors and local verification path before editing source.
+
 Blotter is the practice workflow for small US bookkeeping and
 accounting firms; ACCEPTANCE.md is the first release. Product source is in
 `src/blotter/` (server: one module per job, `api.ts` lists every HTTP door) and
@@ -119,6 +129,9 @@ accounting firms; ACCEPTANCE.md is the first release. Product source is in
 - Copied Base modules are recorded in `base-copies.json` and stay byte for byte;
   adapted sibling source is listed in SOURCES.md.
 
+For a business adaptation, start with [the settings and workflow guide](docs/adapt-blotter.md).
+Put business-specific examples under `examples/`.
+
 `deploy --dry-run` validates and builds locally without provider requests. Real
 owner-account deploy applies declared D1 migrations and checks health.
 
@@ -130,9 +143,9 @@ Lander-Regenerate: node scripts/contract-docs.mjs write
 
 After changing a migrated CONTRACT.md status row, run
 `node scripts/contract-docs.mjs write` and then
-`node scripts/contract-docs.mjs check`. This incremental generator mirrors
-SECURE-001, MOBILE-001, ENGAGE-001, INTEGRATE-008, RESOLVE-001, PAY-002 and SMS-001, SIGN-001, MAIL-001, READY-001, RESCUE-001 and AI-001, INTEGRATE-005 and TIME-001 into ACCEPTANCE.md and docs/CLAIMS.md and recomputes the Status
-summary, preserving unmigrated legacy acceptance prose. Add other clauses to
-its migration list when their mirrors are adopted. Regenerate the edition
+`node scripts/contract-docs.mjs check`. The generator mirrors the clauses listed in `scripts/contract-docs.mjs` into
+ACCEPTANCE.md and docs/CLAIMS.md and recomputes the status summary. It preserves
+unmigrated legacy acceptance prose. Add clauses to the migration list when
+their mirrors are adopted. Regenerate the edition
 source lock last with `node scripts/edition-authoring/cli.mjs lock`, then
 `node scripts/edition-authoring/cli.mjs check`.

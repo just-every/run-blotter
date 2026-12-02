@@ -102,3 +102,39 @@ test('WORK-008 starter library: adopt, tailor, start work, preview releases and 
   assert.deepEqual(await view(restored,close.id),originals[close.id]);
  } finally {await restored?.close();await h.close();}
 });
+
+test('A reviewed library release carries organizer metadata forward without rewriting a reviewed case', async () => {
+ const h = await harness();
+ try {
+  const { templates } = await h.json('/library', undefined, h.owner);
+  const starter = templates.find(t => t.id === 'form-433-f');
+  const original = starter.versions[0];
+  const adopted = await h.json('/library/adopt', { libraryId: starter.id, version: original.version }, h.owner);
+  await h.json('/team', { email: 'reviewer@example.test', name: 'Reviewer', role: 'reviewer' }, h.owner);
+  const firstClient = await h.json('/clients', { name: 'First household' }, h.owner);
+  const nextClient = await h.json('/clients', { name: 'Next household' }, h.owner);
+  const firstJob = await jobFrom(h, firstClient, adopted);
+  const path = `/jobs/${firstJob.id}/resolution-case`;
+  const before = (await h.json(path, undefined, h.owner)).candidate;
+  await h.json(path, { organizerId: before.id, revision: before.revision, version: before.definition.version, reviewed: true }, h.owner);
+  const firstCase = await h.json(path, undefined, h.owner);
+
+  const organizer = { ...original.organizer, collectionForm: '433-A', es: { name: 'Organizador financiero' } };
+  const version = original.version + 1;
+  await h.json('/library/releases', { libraryId: starter.id, source: 'Reviewed organizer metadata update', release: { ...original, version, organizer } }, h.owner);
+  const republished = (await h.json('/library', undefined, h.owner)).templates.find(t => t.id === starter.id).versions.at(-1);
+  assert.deepEqual(republished.organizer, organizer);
+  const adoptionPath = `/library/adoptions/${adopted.id}`;
+  const preview = await h.json(`${adoptionPath}/preview`, undefined, h.owner);
+  assert.deepEqual(preview.changes.map(({ key, before, after, conflict }) => ({ key, before, after, conflict })), [
+   { key: 'organizerCollectionForm', before: '433-F', after: '433-A', conflict: false },
+   { key: 'organizerSpanishName', before: null, after: organizer.es, conflict: false },
+  ]);
+  const choices = Object.fromEntries(preview.changes.map(c => [c.key, 'accept']));
+  await h.json(`${adoptionPath}/update`, { token: preview.token, choices }, h.owner);
+  assert.deepEqual(await h.json(path, undefined, h.owner), firstCase);
+  const nextJob = await jobFrom(h, nextClient, adopted);
+  const next = (await h.json(`/jobs/${nextJob.id}/resolution-case`, undefined, h.owner)).candidate;
+  assert.deepEqual(next.definition, { ...organizer, version: before.definition.version + 1 });
+ } finally { await h.close(); }
+});

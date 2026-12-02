@@ -44,7 +44,9 @@ When a client sends a federal or state notice, open the job, find the file under
 
 The notice appears under **Jobs → Tax notices**, open notices first by response date. Open it and **Verify the response date** against the notice itself; until someone does, it is marked unverified. Use **Record work** to add research, client questions, agency contact, follow-ups (with a date), responses (pending, accepted or failed) and transcripts or receipts (with their file). The timeline cannot be edited.
 
-A failed response keeps the notice open. To close it as **Resolved**, choose an evidence file (an agency contact, transcript, receipt or accepted response) and write the outcome; the latest response must be accepted. Otherwise close it as a **Documented exception** with its reason. Blotter tracks the work and evidence; it does not give tax advice.
+The assigned practitioner can open **Response letter and packet**, write the full letter and select supporting files from the timeline. A different reviewer or the principal opens **Review draft and supporting evidence** and approves that version. The PDF uses Helvetica, and approval prompts you to revise any characters the font cannot print. Staff who have access to the notice and every selected file can download the PDF for mail or the manual e-file ZIP with the same letter and the selected originals. Submit through your authorized channel and use **Record work** to record the result and attach the evidence. Blotter records who downloaded each copy for the client's erasure record.
+
+A failed response keeps the notice open. To close a notice with an approved letter as **Resolved**, record an accepted submission and attach its evidence to the response or add a receipt. For other notices, resolution evidence can also come from an agency contact or transcript. Record the outcome when closing, or choose **Documented exception** and give its reason.
 
 ## Submit and review
 

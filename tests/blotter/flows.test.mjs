@@ -3,21 +3,29 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signWith } from 'node:crypto';
+import { strFromU8, unzipSync } from 'fflate';
 import { harness } from './harness.mjs';
 import { mobileTaskJourney } from './mobile-ui.mjs';
+import { pdfText } from './pdf-text.mjs';
 
 let h, reviewer, preparer, client, template, start, job, nextJob, csv, oldArchive, newArchive, erasedFile, keptFile;
 const b64 = text => Buffer.from(text).toString('base64');
 const portalToken = mail => (mail.text ?? mail.html).match(/\/portal\/(up_[0-9a-f]{64})/)?.[1];
+// These tests share an installation with timer journeys that use the real clock.
+const closedYear = new Date().getUTCFullYear() === 2026 ? 2027 : 2026;
+const closedDecember = day => `${closedYear}-12-${day}`;
 
-before(async () => {
-  h = await harness();
+async function signInStaff(h) {
   for (const [email, name, role] of [['reviewer@example.test', 'Riley Reviewer', 'reviewer'], ['preparer@example.test', 'Pat Preparer', 'preparer']]) {
     await h.json('/team', { email, name, role }, h.owner);
     await h.json('/team/invite', { email }, h.owner);
   }
-  reviewer = await h.login('reviewer@example.test');
-  preparer = await h.login('preparer@example.test');
+  return { reviewer: await h.login('reviewer@example.test'), preparer: await h.login('preparer@example.test') };
+}
+
+before(async () => {
+  h = await harness();
+  ({ reviewer, preparer } = await signInStaff(h));
   client = await h.json('/clients', { name: 'Harbour Lane Cafe Pty Ltd', abn: '10 000 000 001', contactName: 'Mia Chen', contactEmail: 'mia@harbourlane.example' }, h.owner);
   template = await h.json('/templates', { name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS', requests: 'Bank statements\nSales invoices', feeCents: 33000 }, h.owner);
   // The reviewer starts the shared Harbour Lane job here, so each BASE-001 journey can run on its own.
@@ -240,11 +248,13 @@ test('TIME-003 rate cards resolve client and service, client, service, staff mem
 });
 
 test('TIME-002 timesheets: submit a week, return and correct, approve, close the period, then only adjustments change it', async () => {
+  const monday = closedDecember(closedYear === 2026 ? '07' : '06');
+  const tuesday = closedDecember(closedYear === 2026 ? '08' : '07');
   const log = (date, minutes, description, who = preparer, expected = 200) => h.json(`/jobs/${nextJob.id}/time`, { date, minutes, description }, who, expected);
-  const e1 = await log('2026-12-07', 60, 'Reconcile December bank'), e2 = await log('2026-12-08', 30, 'Client call');
-  await h.json('/timesheets/submit', { weekStart: '2026-12-08' }, preparer, 400);
-  assert.equal((await h.json('/timesheets/submit', { weekStart: '2026-12-07' }, preparer)).submitted, 2);
-  await h.json('/timesheets/submit', { weekStart: '2026-12-07' }, preparer, 409);
+  const e1 = await log(monday, 60, 'Reconcile December bank'), e2 = await log(tuesday, 30, 'Client call');
+  await h.json('/timesheets/submit', { weekStart: tuesday }, preparer, 400);
+  assert.equal((await h.json('/timesheets/submit', { weekStart: monday }, preparer)).submitted, 2);
+  await h.json('/timesheets/submit', { weekStart: monday }, preparer, 409);
   await h.json(`/time/${e1.id}/review`, { decision: 'approve' }, preparer, 403);
   await h.json(`/time/${e1.id}/delete`, {}, preparer, 409);
   await h.json(`/time/${e2.id}/review`, { decision: 'return' }, reviewer, 400);
@@ -255,7 +265,7 @@ test('TIME-002 timesheets: submit a week, return and correct, approve, close the
   assert.equal(mine.find(e => e.id === e2.id).reason, 'The call was 20 minutes');
   let ready = (await h.json('/billing', undefined, reviewer)).unbilled.map(l => l.source_id);
   assert.ok(ready.includes(e1.id) && !ready.includes(e2.id), 'Returned time is not billable');
-  const close = { startDate: '2026-12-01', endDate: '2026-12-31', note: 'December closed' };
+  const close = { startDate: closedDecember('01'), endDate: closedDecember('31'), note: 'December closed' };
   assert.match((await h.json('/periods/close', close, h.owner, 409)).error, /1 time entry in this period is not approved/);
   await h.json(`/time/${e2.id}/correct`, { minutes: 20, description: 'Client call' }, reviewer, 403);
   const fixed = await h.json(`/time/${e2.id}/correct`, { minutes: 20, description: 'Client call' }, preparer);
@@ -264,9 +274,9 @@ test('TIME-002 timesheets: submit a week, return and correct, approve, close the
   await h.json(`/time/${fixed.id}/review`, { decision: 'approve' }, reviewer);
   await h.json('/periods/close', close, reviewer, 403);
   await h.json('/periods/close', close, h.owner);
-  await h.json('/periods/close', { ...close, startDate: '2026-12-31', endDate: '2027-01-05' }, h.owner, 409);
+  await h.json('/periods/close', { ...close, startDate: close.endDate, endDate: `${closedYear + 1}-01-05` }, h.owner, 409);
   // Closed time is locked: no new entries, deletions or corrections in the period.
-  await log('2026-12-15', 10, 'Late entry', preparer, 409);
+  await log(closedDecember('15'), 10, 'Late entry', preparer, 409);
   await h.json(`/time/${e1.id}/delete`, {}, h.owner, 409);
   await h.json(`/time/${e1.id}/correct`, { minutes: 50, description: 'x' }, preparer, 409);
   // Reservations still bill each item once.
@@ -295,7 +305,7 @@ test('TIME-004 expenses: a receipted filing fee with markup is approved and bill
   assert.deepEqual([fee.costCents, fee.chargeCents, fee.status], [4500, 4950, 'pending']);
   const courier = await add({ kind: 'postage', date: '2026-11-03', description: 'Courier to client', costCents: 1200, billable: false });
   await add({ kind: 'postage', date: '2026-11-03', description: 'Marked-up but not billable', costCents: 100, billable: false, markupPercent: 5 }, preparer, 400);
-  await add({ kind: 'postage', date: '2026-12-10', description: 'In the closed December period', costCents: 100 }, preparer, 409);
+  await add({ kind: 'postage', date: closedDecember('10'), description: 'In the closed December period', costCents: 100 }, preparer, 409);
   // Mileage costs tenths of a mile at the firm rate in force on its date.
   const drive = { kind: 'mileage', date: '2026-11-04', description: 'Drive to client office', miles: '12.4', billable: true, paidBy: 'staff' };
   await add(drive, preparer, 409);
@@ -664,18 +674,22 @@ test('BASE-001 / IMPORT-001 legacy client list move-in: dry run, exact commit, j
   assert.ok(after.some(c => c.id === used.id), 'A client with a job survives undo');
 });
 
-test('BASE-001 / erasing a file removes its bytes everywhere and fences older archives', async () => {
-  oldArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-  assert.ok(oldArchive.includes('runeditrun-portability'));
+test('BASE-001 / erase a file and restore only an intact current archive into an empty installation', async () => {
+  const backup = async practice => {
+    const response = await practice.request('/api/blotter/backup', undefined, practice.owner);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const oldArchive = await backup(h);
+  const erasedBytes = b64('INV-1 $110');
+  assert.ok(oldArchive.includes(erasedBytes), 'The file is present before erasure');
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: erasedFile.name, reason: 'Client asked' }, reviewer, 403);
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: 'wrong', reason: 'Client asked' }, h.owner, 400);
   await h.json(`/files/${erasedFile.id}/erase`, { confirm: erasedFile.name, reason: 'Client withdrew consent' }, h.owner);
   await h.json('/files/' + erasedFile.id, undefined, h.owner, 404);
-  newArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
-  assert.ok(!newArchive.includes(b64('INV-1 $110')), 'Erased bytes are absent from new archives');
-});
+  const newArchive = await backup(h);
+  assert.ok(!newArchive.includes(erasedBytes), 'Erased bytes are absent from new archives');
 
-test('BASE-001 / restore needs an empty installation, an intact archive and the latest erasure journal', async () => {
   await h.json('/restore', { archive: newArchive, confirm:'RESTORE',acknowledge: 'erasure history unverified: supply your latest erasure journal' }, h.owner, 409);
   const target = await harness();
   try {
@@ -687,7 +701,7 @@ test('BASE-001 / restore needs an empty installation, an intact archive and the 
     assert.equal((await target.json('/restore', { archive: newArchive, confirm:'RESTORE',acknowledge: 'erasure history unverified: supply your latest erasure journal' }, target.owner)).phase, 'complete');
     const rowsOf = archive => archive.trim().split('\n').map(line => JSON.parse(line)).filter(r => r.kind === 'part').flatMap(p => p.items).filter(i => i.kind === 'row').map(i => JSON.stringify({ table: i.table, row: i.row })).sort();
     await target.stepUp(target.owner);
-    const roundtrip = await (await target.request('/api/blotter/backup', undefined, target.owner)).text();
+    const roundtrip = await backup(target);
     assert.deepEqual(rowsOf(roundtrip), rowsOf(newArchive), 'Every archived row survives export, restore and export');
     const exportId = csv.split('\r\n')[1].split(',')[0];
     assert.equal(await (await target.request(`/api/blotter/exports/${exportId}/csv`, undefined, target.owner)).text(), csv);
@@ -849,7 +863,7 @@ test('MSG-001 message templates: a firm template with an attachment renders per 
   assert.deepEqual((await h.json(`/portal/${token}`)).messages.find(m => m.id === clientView.id), clientView);
 });
 
-test('DUE-002 tax notices: open from a client upload, verify the deadline, assign, link a transcript and receipt, follow up; a failed response stays open and closing needs evidence and an outcome', async () => {
+test('DUE-002 / NOTICE-002 tax notices: verify deadlines, approve and export the response with selected evidence, then record submission and resolve separately', async () => {
   const upload = (await h.json('/jobs/' + job.id, undefined, reviewer)).requests.flatMap(r => r.files).find(f => f.channel === 'portal' && !f.erased_at);
   const pdf = name => ({ name: name + '.pdf', mime: 'application/pdf', contentBase64: b64('%PDF ' + name) });
   const base = { fileId: upload.id, agency: 'IRS', jurisdiction: 'federal', noticeType: 'CP2000', taxPeriod: '2025', noticeDate: '2026-10-01', responseDue: '2026-10-30',
@@ -865,8 +879,58 @@ test('DUE-002 tax notices: open from a client upload, verify the deadline, assig
   const add = (body, expected = 200) => h.json(`/notices/${id}/events`, body, preparer, expected);
   await add({ kind: 'transcript', note: 'Account transcript 2025' }, 400);
   const transcript = await add({ kind: 'transcript', note: 'Account transcript for 2025, pulled under the 2848', file: pdf('transcript') });
-  await add({ kind: 'client_question', note: 'Asked Mia for the missing 1099-B' });
+  await add({ kind: 'client_question', note: 'Asked Mia for the missing 1099-B', file: pdf('unselected-working-paper') });
   await add({ kind: 'follow_up', note: 'Check for the IRS reply', followUpOn: '2027-01-15' });
+
+  const path = `/notices/${id}/responses`;
+  const letter = 'Internal Revenue Service\n\nRe: CP2000 for 2025\nThe attached transcript supports the reconciliation.\n\nSincerely,\nPat Preparer';
+  const draftInput = { letter, evidence: [transcript.id], previousId: null };
+  await h.json(path, draftInput, reviewer, 403);
+  await h.json(path, { ...draftInput, evidence: ['unrelated-evidence-id'] }, preparer, 404);
+  const { latest: firstDraft } = await h.json(path, draftInput, preparer);
+  assert.deepEqual([firstDraft.version, firstDraft.letter, firstDraft.evidence, firstDraft.approved_at], [1, letter, [transcript.id], null]);
+  await h.json(`${path}/${firstDraft.id}/letter`, undefined, preparer, 404);
+  await h.json(`${path}/${firstDraft.id}/approve`, {}, preparer, 403);
+  const { approved } = await h.json(`${path}/${firstDraft.id}/approve`, {}, reviewer);
+  assert.deepEqual([approved.id, approved.approved_by], [firstDraft.id, 'reviewer@example.test']);
+  const revision = { letter: 'This revised draft has not been approved.', evidence: [], previousId: firstDraft.id };
+  const { latest: secondDraft } = await h.json(path, revision, preparer);
+  await h.json(path, revision, preparer, 409);
+  await h.json(`${path}/${secondDraft.id}/packet`, undefined, preparer, 404);
+  const unassignedEmail = 'notice-unassigned@example.test';
+  await h.json('/team', { email: unassignedEmail, name: 'Unassigned preparer', role: 'preparer' }, h.owner);
+  await h.json('/team/invite', { email: unassignedEmail }, h.owner);
+  const otherStaff = await h.login(unassignedEmail);
+  await h.json(path, undefined, otherStaff, 404);
+  for (const format of ['letter', 'packet']) await h.json(`${path}/${approved.id}/${format}`, undefined, otherStaff, 404);
+
+  const beforeExport = await h.json(`/notices/${id}`, undefined, preparer);
+  const sentBeforeExport = h.mails.length;
+  const download = async (format, type, extension) => {
+    const response = await h.request(`/api/blotter${path}/${approved.id}/${format}`, undefined, preparer);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), type);
+    assert.equal(response.headers.get('content-disposition'), `attachment; filename="notice-response-v1.${extension}"`);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  const printed = await download('letter', 'application/pdf', 'pdf');
+  assert.equal(await pdfText(printed), letter.replaceAll('\n', ''));
+  const packet = unzipSync(await download('packet', 'application/zip', 'zip'));
+  assert.deepEqual(Object.keys(packet).sort(), ['evidence/1-transcript.pdf', 'manifest.json', 'response-letter.pdf']);
+  assert.deepEqual(packet['response-letter.pdf'], printed);
+  assert.equal(strFromU8(packet['evidence/1-transcript.pdf']), '%PDF transcript');
+  const manifest = JSON.parse(strFromU8(packet['manifest.json']));
+  assert.deepEqual([manifest.version, manifest.letter.sha256, manifest.evidence[0].sha256], [
+    1, createHash('sha256').update(printed).digest('hex'), createHash('sha256').update('%PDF transcript').digest('hex'),
+  ]);
+  const exported = await h.json(`/notices/${id}`, undefined, preparer);
+  assert.deepEqual(exported, beforeExport);
+  assert.equal(exported.notice.status, 'open');
+  assert.equal(exported.events.some(e => e.kind === 'response_submitted'), false);
+  assert.equal(h.mails.length, sentBeforeExport);
+  assert.match((await h.json(`/notices/${id}/close`, { outcome: 'resolved', note: 'Exported', evidenceEventId: transcript.id }, preparer, 409)).error, /awaits separate evidence of submission/);
+
   const failed = await add({ kind: 'response_submitted', note: 'Fax did not go through', result: 'failed', file: pdf('fax-error') });
   assert.equal((await h.json('/notices', undefined, reviewer)).find(n => n.id === id).next_follow_up, '2027-01-15');
   // A failed response keeps the notice open; closing needs an outcome and evidence.
@@ -875,6 +939,7 @@ test('DUE-002 tax notices: open from a client upload, verify the deadline, assig
   await h.json(`/notices/${id}/close`, { outcome: 'resolved', note: 'Sent' }, preparer, 400);
   await h.json(`/notices/${id}/close`, { outcome: 'resolved', note: 'Sent', evidenceEventId: accepted.id }, preparer, 409);
   await h.json(`/notices/${id}/close`, { outcome: 'resolved', note: 'Sent', evidenceEventId: failed.id }, preparer, 409);
+  await h.json(`/notices/${id}/close`, { outcome: 'resolved', note: 'Sent', evidenceEventId: transcript.id }, preparer, 409);
   const receipt = await add({ kind: 'receipt', note: 'IRS letter accepting the response', file: pdf('irs-acceptance') });
   const closed = await h.json(`/notices/${id}/close`, { outcome: 'resolved', note: 'The IRS accepted the response; no change to tax', evidenceEventId: receipt.id }, preparer);
   assert.deepEqual([closed.notice.status, closed.notice.outcome, closed.notice.evidence_event_id, closed.notice.closed_by], ['closed', 'resolved', receipt.id, 'preparer@example.test']);
@@ -883,6 +948,10 @@ test('DUE-002 tax notices: open from a client upload, verify the deadline, assig
   await add({ kind: 'note', note: 'Too late' }, 409);
   // A documented exception closes without evidence, by the assignee, a reviewer or the principal.
   const other = await h.json('/notices', { ...base, noticeType: 'CP14', assigneeEmail: 'reviewer@example.test' }, h.owner);
+  const otherPath = `/notices/${other.notice.id}/responses`;
+  const { latest: unprintable } = await h.json(otherPath, { letter: 'Response reference 郵', evidence: [], previousId: null }, reviewer);
+  await h.json(`${otherPath}/${unprintable.id}/approve`, {}, reviewer, 403);
+  assert.match((await h.json(`${otherPath}/${unprintable.id}/approve`, {}, h.owner, 400)).error, /unsupported by its font/);
   await h.json(`/notices/${other.notice.id}/close`, { outcome: 'exception', note: 'Client engaged other counsel' }, preparer, 403);
   await h.json(`/notices/${other.notice.id}/close`, { outcome: 'exception' }, reviewer, 400);
   assert.equal((await h.json(`/notices/${other.notice.id}/close`, { outcome: 'exception', note: 'Client engaged other counsel' }, reviewer)).notice.outcome, 'exception');

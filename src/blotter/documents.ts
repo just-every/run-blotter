@@ -21,18 +21,20 @@ export function decodeFile(body: Data) {
   const mime = optional(body.mime, 'File type', 100) || 'application/octet-stream';
   const encoded = text(body.contentBase64, 'File contents', 1_398_104);
   insist(/^[A-Za-z0-9+/]*={0,2}$/.test(encoded), 'File contents must be base64');
-  const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  let decoded: string;
+  try { decoded = atob(encoded); } catch { insist(false, 'File contents must be base64'); }
+  const bytes = Uint8Array.from(decoded, c => c.charCodeAt(0));
   insist(bytes.length > 0 && bytes.length <= MAX_BYTES, 'Files must be between 1 byte and 1 MiB');
   return { name, mime, encoded, bytes };
 }
 
-async function fileStatements(db: D1Database, request: Data, file: ReturnType<typeof decodeFile>, by: string, channel: 'portal' | 'person') {
-  const fileId = id();
+export async function fileStatements(db: D1Database, request: Data, file: ReturnType<typeof decodeFile>, by: string, channel: 'portal' | 'person') {
+  const fileId = id(), sha256 = await digest(file.bytes);
   return {
-    fileId,
+    fileId, sha256,
     statements: [
       stmt(db, 'INSERT INTO b_files(id,request_id,job_id,name,mime,size,sha256,content_base64,uploaded_by,channel,uploaded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-        fileId, request.id, request.job_id, file.name, file.mime, file.bytes.length, await digest(file.bytes), file.encoded, by, channel, now()),
+        fileId, request.id, request.job_id, file.name, file.mime, file.bytes.length, sha256, file.encoded, by, channel, now()),
       stmt(db, "UPDATE b_requests SET status='received',updated_by=?,updated_at=? WHERE id=? AND status<>'accepted'", by, now(), request.id),
     ],
   };
@@ -197,12 +199,12 @@ export async function portalJob(db: D1Database, token: string) {
   return { link, job: j, contact };
 }
 
-export async function portalView(db: D1Database, token: string, practice: string) {
+export async function portalView(db: D1Database, token: string) {
   const { link, job: j, contact } = await portalJob(db, token);
   const requests = await rows(db, `SELECT r.id,r.label,r.status,r.note FROM b_requests r WHERE r.job_id=? AND ${contactRequestSql()} ORDER BY r.ordinal`, j.id,contact.id);
   const files = await rows(db, 'SELECT request_id,name,uploaded_at FROM b_files WHERE job_id=? AND channel=? ORDER BY uploaded_at', j.id, 'portal');
   return {
-    language: contact.language, practice, client: j.client_name, job: j.title, period: j.period_label, dueDate: j.due_date, expiresAt: link.expires_at, collecting: j.status === 'open',
+    language: contact.language, client: j.client_name, job: j.title, period: j.period_label, dueDate: j.due_date, expiresAt: link.expires_at, collecting: j.status === 'open',
     requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id).map(f => ({ name: f.name, uploadedAt: f.uploaded_at })) })),
     sharedFiles: await contactDocuments(db,j.id,contact.id), tasks: await clientTasks(db, j), ...await portalItems(db, j,contact.id,contact.language),
   };

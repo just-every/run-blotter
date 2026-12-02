@@ -34,6 +34,8 @@ export const CATALOG: Rule[] = [
     source: { url: 'https://www.cdtfa.ca.gov/taxes-and-fees/sutprograms.htm', title: 'CDTFA: Sales and use tax filing due dates' } }),
   r({ key: 'tx-sales', calendarYear: true, form: '01-114', title: 'Texas sales and use tax return', jurisdiction: 'TX', entities: ['business', 'individual'], frequency: 'monthly', due: after(1, 20),
     source: { url: 'https://comptroller.texas.gov/taxes/sales/', title: 'Texas Comptroller: Sales and use tax due dates' } }),
+  r({ key: 'nc-sales', calendarYear: true, form: 'E-500', title: 'North Carolina sales and use tax return', jurisdiction: 'NC', entities: ['business', 'individual'], frequency: 'monthly', due: after(1, 20),
+    source: { url: 'https://www.ncdor.gov/taxes-forms/sales-and-use-tax/sales-and-use-tax-filing-requirements-payment-options/filing-frequency-and-due-dates', title: 'NCDOR: Filing frequency and due dates' } }),
   // DUE-003's wider catalog.
   r({ key: 'us-1120', form: '1120', title: 'U.S. corporation income tax return', jurisdiction: 'US', entities: ['business'], frequency: 'annual', due: after(4, 15),
     extension: { form: '7004', due: after(10, 15), automatic: false },

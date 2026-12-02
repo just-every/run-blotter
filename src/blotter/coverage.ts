@@ -1,4 +1,4 @@
-import { canAccessClient } from './permissions';
+import { clientGrantSql } from './access-sql';
 // Reassignment and dependency-aware scheduling (CAPACITY-002). When a person
 // is on leave or over capacity, a manager (a reviewer or the principal) previews
 // a coverage plan for the open jobs they prepare or review that fall due from
@@ -15,7 +15,7 @@ import { runtimeBindings, type Bindings } from '../auth.server';
 import { capacity, hours } from './capacity';
 import { prerequisite } from './flow';
 import { eligible } from './jobs';
-import { notify } from './notifications';
+import { notificationStatements } from './notifications';
 import { jobTasks } from './tasks';
 import { atomic, audit, date, digest, email, guard, human, id, insist, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
 
@@ -23,6 +23,21 @@ const DAY = 86_400_000, AFTER = 14, MAX = 50;
 const shift = (day: string, days: number) => new Date(Date.parse(day + 'T00:00:00Z') + days * DAY).toISOString().slice(0, 10);
 const monday = (day: string) => shift(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7));
 const work = (j: Data) => `${j.client} · ${j.title} · ${j.period_label}`;
+export const coverageMembersSql = `SELECT email,name,role FROM b_members WHERE active=1
+  UNION ALL SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active'`;
+export const coverageGrantSql = (client: string, address: string, principal: string) =>
+  `${clientGrantSql(client, address, principal)} AND NOT EXISTS(SELECT 1 FROM b_access_members WHERE email=${address} AND read_only=1)`;
+
+export function coverageRoleIssue(j: Data, address: string, role: 'preparer' | 'reviewer', avoid: string[]) {
+  if (!avoid.includes(address)) return '';
+  if (role === 'reviewer') return `${address} cannot review their own work`;
+  if (address === j.partner_email) return `${address} is the partner and cannot prepare this job`;
+  return `${address} would review their own work`;
+}
+
+export function coverageOnLeave(blocks: { kind: string; startsOn: string; endsOn: string }[], due: string) {
+  return blocks.some(b => b.kind === 'leave' && b.startsOn <= due && b.endsOn >= due);
+}
 
 /** Dependency order: each job after the plan's jobs it waits for (WORK-003), else by due date. */
 function ordered(jobs: Data[], waitsFor: Map<string, string[]>) {
@@ -52,7 +67,11 @@ async function coveragePlan(db: D1Database, actor: Actor, body: Data) {
     for (const t of templates) { const p = await prerequisite(db, j, t); if (p.job) found.push({ ...p.job, ...await stmt(db, 'SELECT due_date,title,period_label FROM b_jobs WHERE id=?', p.job.id).first<Data>() }); }
     waitsFor.set(j.id, found.map(p => p.id)); prereqDue.set(j.id, found);
   }
-  const people = await rows(db, `SELECT email,name,role FROM b_members WHERE active=1 UNION ALL SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active' ORDER BY 1`);
+  const people = await rows(db, `${coverageMembersSql} ORDER BY 1`);
+  const clients = JSON.stringify([...new Set<string>(jobs.map(j => j.client_id))]);
+  const recipients = await rows(db, `SELECT p.email,c.value client_id FROM (${coverageMembersSql}) p CROSS JOIN json_each(?) c
+    WHERE ${coverageGrantSql('c.value', 'p.email', "p.role='owner'")}`, clients);
+  const grants = new Set(recipients.map(p => JSON.stringify([p.client_id, p.email])));
   const weeks = new Map<string, Map<string, Data>>(), planned = new Map<string, number>(), coverer = new Map<string, string>();
   const week = async (day: string) => {
     const key = monday(day);
@@ -73,7 +92,7 @@ async function coveragePlan(db: D1Database, actor: Actor, body: Data) {
     const { key, people: cap } = await week(dueDate);
     const free = (who: string, minutes: number) => {
       const p = cap.get(who); if (!p) return -1;
-      if ((p.blocks as Data[]).some(b => b.kind === 'leave' && b.startsOn <= dueDate && b.endsOn >= dueDate)) return -1;
+      if (coverageOnLeave(p.blocks, dueDate)) return -1;
       return Number(p.availableMinutes) - Number(p.demandMinutes) - (planned.get(`${key}|${who}`) ?? 0) - minutes;
     };
     const skilled = (who: string) => !!j.work_type && ((cap.get(who)?.skills ?? []) as string[]).includes(String(j.work_type).toLowerCase());
@@ -82,14 +101,13 @@ async function coveragePlan(db: D1Database, actor: Actor, body: Data) {
       const roles = role === 'preparer' ? ['preparer', 'reviewer'] : ['reviewer'];
       if (wanted) {
         if (wanted === person || !await eligible(db, wanted, roles)) reasons.push(`${wanted} is not an active ${role} who can cover`);
-        else if (!await canAccessClient(db,wanted,j.client_id) || await stmt(db,'SELECT 1 FROM b_access_members WHERE email=? AND read_only=1',wanted).first()) reasons.push(`${wanted} lacks the client grant or has read-only access`);
-        else if (avoid.includes(wanted)) reasons.push(role === 'reviewer' ? `${wanted} cannot review their own work` : wanted === j.partner_email ? `${wanted} is the partner and cannot prepare this job` : `${wanted} would review their own work`);
+        else if (!grants.has(JSON.stringify([j.client_id, wanted]))) reasons.push(`${wanted} lacks the client grant or has read-only access`);
+        else if (avoid.includes(wanted)) reasons.push(coverageRoleIssue(j, wanted, role, avoid));
         else if (free(wanted, minutes) < 0) reasons.push(`${wanted} is on leave on ${dueDate} or lacks ${hours(minutes)} of capacity that week`);
         return wanted;
       }
       const prior = (waitsFor.get(j.id) ?? []).map(p => coverer.get(`${p}|${role}`)).find(Boolean);
-      const allowed=await Promise.all(people.map(async p=>await canAccessClient(db,p.email,j.client_id) && !await stmt(db,'SELECT 1 FROM b_access_members WHERE email=? AND read_only=1',p.email).first()));
-      const options = people.filter((p,n)=>allowed[n]).filter(p => p.email !== person && !avoid.includes(p.email) && (role === 'preparer' || p.role !== 'preparer') && free(p.email, minutes) >= 0)
+      const options = people.filter(p => grants.has(JSON.stringify([j.client_id, p.email])) && p.email !== person && !avoid.includes(p.email) && (role === 'preparer' || p.role !== 'preparer') && free(p.email, minutes) >= 0)
         .sort((a, b) => Number(b.email === prior) - Number(a.email === prior) || Number(skilled(b.email)) - Number(skilled(a.email)) || free(b.email, minutes) - free(a.email, minutes) || a.email.localeCompare(b.email));
       if (!options.length) unresolved.push(`No eligible ${role} is free on ${dueDate} with ${hours(minutes)} of capacity in the week of ${key}`);
       return options[0]?.email ?? person;
@@ -126,17 +144,28 @@ export async function approveCoverage(env: Bindings, actor: Actor, body: Data) {
   insist(body.fingerprint === plan.fingerprint, 'The plan changed since the preview. Preview again before approving.', 409);
   const refused = plan.lines.filter(l => l.action === 'conflict');
   insist(!refused.length, `Change or exclude: ${refused.map(l => `${l.work} (${l.reasons.join('; ')})`).join(', ')}`, 409);
+  return saveCoverage(db, actor, plan);
+}
+
+/** Both approval doors save the same coverage history and queue notices in the write batch. */
+export async function saveCoverage(db: D1Database, actor: Actor, plan: {
+  person: string; reason: string; startsOn: string; endsOn: string; lines: Data[];
+  conflicts: Data[]; notifications: { to: string; jobId: string; summary: string }[];
+}, { checks = [], preparerOnly = false }: { checks?: D1PreparedStatement[]; preparerOnly?: boolean } = {}) {
   const planId = id(), at = now(), statements: D1PreparedStatement[] = [];
   for (const l of plan.lines.filter(l => l.action === 'change')) {
     const [check, release] = guard(db, "EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=? AND status<>'signed_off')", l.jobId, l.revision);
-    statements.push(check, stmt(db, 'UPDATE b_jobs SET preparer_email=?,reviewer_email=?,due_date=?,due_note=?,revision=? WHERE id=?', l.to.preparer, l.to.reviewer, l.to.dueDate, l.to.dueNote, id(), l.jobId), release,
+    const update = preparerOnly
+      ? stmt(db, 'UPDATE b_jobs SET preparer_email=?,revision=? WHERE id=?', l.to.preparer, id(), l.jobId)
+      : stmt(db, 'UPDATE b_jobs SET preparer_email=?,reviewer_email=?,due_date=?,due_note=?,revision=? WHERE id=?', l.to.preparer, l.to.reviewer, l.to.dueDate, l.to.dueNote, id(), l.jobId);
+    statements.push(check, update, release,
       audit(db, actor, 'job.reassigned', l.jobId, `coverage for ${plan.person}: preparer ${l.to.preparer}, reviewer ${l.to.reviewer}, due ${l.to.dueDate}`));
   }
   statements.push(stmt(db, 'INSERT INTO b_coverage_plans(id,person_email,reason,starts_on,ends_on,lines,approved_by,approved_at) VALUES(?,?,?,?,?,?,?,?)', planId, plan.person, plan.reason, plan.startsOn, plan.endsOn, JSON.stringify(plan.lines), actor.email, at),
     ...plan.conflicts.map(c => stmt(db, 'INSERT INTO b_coverage_conflicts(id,plan_id,job_id,reason,owner_email,created_at) VALUES(?,?,?,?,?,?)', id(), planId, c.jobId, c.reason, actor.email, at)),
+    ...plan.notifications.flatMap(n => notificationStatements(db, [n.to], { kind: 'coverage', jobId: n.jobId, summary: n.summary }, actor.email)),
     audit(db, actor, 'coverage.approved', planId, `${plan.person} ${plan.reason} ${plan.startsOn}–${plan.endsOn}: ${plan.lines.filter(l => l.action === 'change').length} moved, ${plan.conflicts.length} unresolved`));
-  await atomic(db, actor, statements);
-  for (const n of plan.notifications) await notify(env, [n.to], { kind: 'coverage', jobId: n.jobId, summary: n.summary }, actor.email);
+  await atomic(db, actor, [...checks, ...statements]);
   return { ...plan, planId, changed: plan.lines.filter(l => l.action === 'change').map(l => l.jobId) };
 }
 

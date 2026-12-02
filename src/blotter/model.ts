@@ -31,7 +31,8 @@ export function integer(value: unknown, label: string, min = 0, max = 100_000_00
 }
 export function date(value: unknown, label = 'Date') {
   const v = text(value, label, 10);
-  insist(/^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v, `${label}: use a valid YYYY-MM-DD date`);
+  const day = new Date(v + 'T00:00:00Z');
+  insist(/^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === v, `${label}: use a valid YYYY-MM-DD date`);
   return v;
 }
 export function email(value: unknown, label = 'Email') {

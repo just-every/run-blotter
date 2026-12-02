@@ -9,6 +9,7 @@ export const kinds = [
   ['review_requested','Review requested',true],['review_returned','Review returned',true],
   ['mention','Mention',true],['correction','Correction requested',true],['reply','Discussion reply',true],['resolved','Discussion resolved',true],
   ['client_question','Client reply',true],['client_todo_done','Client to-do completed',true],
+  ['document_followup','Document reminder follow-up',false],
   ['upload','Client upload',false],['organizer_submitted','Organizer submitted',false],
   ['payment_settled','Payment settled',false],['payment_failed','Payment failed',false],
   ['payment_refunded','Payment refunded',false],['payment_returned','Payment returned',false],

@@ -5,6 +5,7 @@ import { firmSettings } from './firm';
 import { atomic, audit, canBill, canReadBilling, date, digest, guard, id, insist, integer, job, need, now, rows, stmt, text, type Actor, type Data } from './model';
 import { clientAuthority } from './permissions';
 import { invoiceCredits, previewInvoiceCredits } from './invoices-credits';
+import { staffInstallmentPlans } from './invoice-installments';
 import { invoiceBase64, invoiceNumber, invoicePdf, invoicePdfResponse } from './invoices-pdf';
 import { invoiceWriteOffs } from './invoices-writeoffs';
 import { activeInvoiceClientSql, availableInvoiceSources, billed, invoiceAuthority, invoiceBalanceSql, invoiceAuthorityGuard, invoiceHuman, invoiceSourceGuards, principalHuman } from './invoices-sources';
@@ -99,12 +100,13 @@ export async function invoiceState(db: D1Database, actor: Actor) {
 }
 export async function invoiceDetail(db: D1Database, actor: Actor, invoiceId: string): Promise<Data> {
   insist(canReadBilling(actor), 'Your role cannot perform this action', 403); insist(actor.channel === 'person', 'A native staff session is required', 403);
-  const invoice = await stmt(db, `SELECT ${invoiceFields},c.erased_at client_erased_at FROM b_invoices i JOIN b_clients c ON c.id=i.client_id WHERE i.id=?`, invoiceId).first<Data>();
+  const invoice = await stmt(db, `SELECT ${invoiceFields},c.erased_at client_erased_at FROM b_invoices i JOIN b_clients c ON c.id=i.client_id
+    WHERE i.id=? AND ${clientAuthority(actor, 'i.client_id')}`, invoiceId).first<Data>();
   insist(invoice, 'Invoice not found', 404);
   if(invoice.client_erased_at){need(actor,'owner');await audit(db,actor,'invoice.retained_read',invoiceId,'Principal read retained invoice record').run();}
   const deliveries = await rows(db, 'SELECT id,contact_id,recipient_email,recipient_name,status,delivery,sent_by,sent_at,resolved_by,resolved_at,resolution FROM b_invoice_deliveries WHERE invoice_id=? ORDER BY sent_at,id', invoiceId);
   const reminders = await rows(db, 'SELECT id,step,scheduled_on,status,recipient_email,delivery,created_at FROM b_invoice_reminders WHERE invoice_id=? ORDER BY step', invoiceId);
-  return { ...invoice, snapshot: JSON.parse(invoice.snapshot), snapshotHash: await digest(invoice.snapshot), deliveries, reminders, writeOffs: await invoiceWriteOffs(db, invoiceId), history: await rows(db, "SELECT * FROM b_audit WHERE object_id=? OR object_id IN (SELECT id FROM b_invoice_deliveries WHERE invoice_id=?) ORDER BY at,id", invoiceId, invoiceId) };
+  return { ...invoice, snapshot: JSON.parse(invoice.snapshot), snapshotHash: await digest(invoice.snapshot), deliveries, reminders, installmentPlans: invoice.erased_at || invoice.client_erased_at ? [] : await staffInstallmentPlans(db, invoiceId, invoice.balance_cents), writeOffs: await invoiceWriteOffs(db, invoiceId), history: await rows(db, "SELECT * FROM b_audit WHERE object_id=? OR object_id IN (SELECT id FROM b_invoice_deliveries WHERE invoice_id=?) ORDER BY at,id", invoiceId, invoiceId) };
 }
 
 /** `auto` is only passed by the scheduled run, inside the consent's cap, and is printed on the numbered document. */

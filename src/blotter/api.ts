@@ -1,5 +1,5 @@
 import { mailConsent, saveMailConsent } from './mail-consent';
-import { efileAuthorization, recordEfileAuthorization, downloadEfileOriginal } from './efile-authorizations';
+import { attachEfileSigned, downloadEfileOriginal, downloadEfileSigned, efileAuthorization, recordEfileAuthorization, verifyEfileSpouse } from './efile-authorizations';
 import { resolutionCase, createResolutionCase } from './resolution-cases';
 import { clientProposals, proposalDetail, createProposal } from './engagement-proposals';
 import { exportAccessLog } from './security-logs';
@@ -8,7 +8,7 @@ import { eraseEnterprise, enterpriseState, connectEnterprise, mapEnterprise, bin
 import { integrationWebhooks, registerWebhook, revokeWebhook, replayWebhook, reconcileWebhook, runIntegrationWebhooks } from './integration-webhooks';
 import { integrationKeys, mintIntegrationKey, revokeIntegrationKey } from './integration-keys';
 import { integrationRequest } from './integration-api';
-import { onboardingContext, previewOnboarding, reviewOnboarding, onboardingPlan, recordOnboardingProgress } from './onboarding';
+import { onboardingContext, previewOnboarding, reviewOnboarding, onboardingPlan, launchOnboardingSchedules, recordOnboardingProgress } from './onboarding';
 import { aiSettings, saveAiSettings } from './ai-settings';
 import { aiState, requestAi, saveAiDraft, readAiDraft } from './ai-assistance';
 import { decideAiDraft } from './ai-decisions';
@@ -18,6 +18,7 @@ import { costState, exportCosts, savePrice, setService, saveBudget, estimateCost
 import { signatureRoutes } from './signature-routes';
 import { invoiceRoutes } from './invoice-routes';
 import { portalAccountRoutes } from './portal-account-routes';
+import { portalBranding } from './portal-branding';
 import { filingStatus, recordFallback } from './filing-status';
 import { accessGate, redactAccess } from './access-gate';
 import { permissions, saveDelegations, saveTeamAccess, savePersonAccess, saveSensitiveAccess, stepUp } from './permissions';
@@ -25,8 +26,8 @@ import { recurrenceImports, previewRecurrenceImport, commitRecurrenceImport } fr
 import { billingExportPage } from './billing-read';
 import { createClientOnce } from './client-writes';
 import { createTimeOnce } from './time-writes';
-import { readiness, prepareReadiness, decideReadiness } from './readiness';
-import { rescueContext } from './rescue-context';
+import { readiness, prepareReadiness, decideReadiness, transactionReadiness, recordTransactionQuestion, decideTransactionQuestion, transactionClientLink, transactionReceipt, saveBankReconciliation } from './readiness';
+import { approveRebalance, previewRebalance, rescueContext } from './rescue-context';
 import { readinessScope } from './readiness-scope';
 import { approveBatch, batchDetail, batches, markMisclassified, previewBatch, reviewList, runBatch, scheduleBatch } from './bulk-messages';
 import { providerEvent } from './bulk-events';
@@ -59,7 +60,7 @@ import { readFirm, saveFirm, firmClock } from './firm';
 import { clientDetail, setClientLifecycle } from './client-lifecycle';
 import { clientContacts, saveContact } from './client-contacts';
 import { addClient, editClient, saveTemplate, workspace } from './clients';
-import { commitFields, defineField, previewFields, saveGroup, saveProfile, segment } from './profiles';
+import { commitFields, defineField, exportProfiles, previewFields, saveGroup, saveProfile, segment, exportSegment } from './profiles';
 import { jobDetail, reviewJob, rollForward, setStep, startJob, submitJob } from './jobs';
 import { grantException, recordAnswer } from './flow';
 import { compareClients, dismissPair, duplicates } from './duplicates';
@@ -70,13 +71,13 @@ import { myNotifications, refreshNotifications } from './notifications';
 import { notificationSettings, saveNotificationSettings, saveNotificationDefaults, markNotification } from './notification-settings';
 import { openThread, readThread, reply, resolveThread, threadsFor } from './threads';
 import { decideRequest, downloadFile, portalUpload, portalView, previewReminder, sendReminder, staffUpload } from './documents';
-import { addNoticeEvent, closeNotice, noticeDetail, noticeFile, notices, openNotice, updateNotice, verifyDeadline } from './notices';
+import { addNoticeEvent, approveNoticeResponse, closeNotice, downloadNoticeResponse, draftNoticeResponse, noticeDetail, noticeFile, noticeResponses, notices, openNotice, updateNotice, verifyDeadline } from './notices';
 import { clientAuthorizations, createAuthorization, linkAuthorizationSignature, recordAuthorizationStatus, recordAuthorizationSubmission, requestTranscript, withdrawAuthorization } from './authorizations';
 import { prepareAuthorization } from './authorization-prepare';
 import { copyTemplate, createTemplate, deleteTemplate, editTemplate, setFirmName, templates, addTranslation } from './messages';
 import { decideExpense, downloadReceipt, recordExpense, reimburseExpense, setMileageRate } from './expenses';
 import { downloadAttachment } from './tasks';
-import { board, calendar, personalPlan, planItem, previewDueMove, saveFilters, setPriority, unplanItem } from './planner';
+import { board, calendar, personalPlan, planItem, previewDueMove, publishConsultationSlot, saveFilters, setPriority, unplanItem, withdrawConsultationSlot } from './planner';
 import { confirmPasskey, confirmTotp, enrollmentReport, mfaOverview, mfaState, newRecoveryCodes, passkeyChallenge, resetMember, setPolicy, setSessionLimits, startPasskey, startTotp, verifySession } from './mfa';
 import { addTime, approveExport, billingState, deleteTime, downloadExport, prepareExport, voidExport } from './billing';
 import { createAgentKey, inviteMember, revokeAgentKey, saveMember, teamState } from './team';
@@ -100,14 +101,14 @@ import { confirmExpiry, readyToErase } from './erasure-expiry';
 import { downloadEngagement, engagements, recordEngagement } from './engagements';
 import { retainedRecords } from './retained-records';
 import { readPeriods, setPeriod } from './retention-clock';
-import { clientQuestion, completeTodo, portalMessageFile, previewPortalMessage, staffMessage, staffTodo } from './portal-items';
+import { clientQuestion, completeTodo, portalMessageFile, previewPortalMessage, questionQueue, staffMessage, staffTodo, triageQuestion, answerTransactionQuestion } from './portal-items';
 import { approveCoverage, coveragePlans, previewCoverage, resolveConflict } from './coverage';
 import { addBlock, capacity, removeBlock, setCapacity, setEstimate } from './capacity';
 import { forecast, saveScenario, scenarios } from './forecast';
 import { search } from './search';
 import { inbox } from './inbox';
 import { intakeFile } from './intake';
-import { addProspect, addStage, moveProspect, pipeline, winProspect } from './prospects';
+import { addProspect, addStage, issueConsultationLink, moveProspect, pipeline, revokeConsultationLink, winProspect } from './prospects';
 import { addObligation, approveRevision, approveRule, deadlineState, defineFirmRule, obligations, overrideDeadline, previewDates, previewRevision, recordExtension, recordFiling } from './deadlines';
 import { eraseCredential, portalCredentials, portalStore, reveal, setArchiveMode, staffCredentials, staffStore } from './vault';
 import { addSubStatus, deleteSubStatus, deleteView, editSubStatus, moveJob, previewSubStatusDeletion, queue, savedViews, saveView, saveWorkType, statusModel, statusReport } from './statuses';
@@ -278,6 +279,7 @@ api.post(`${P}/document-packets/:id/annotations`, as(async(a,c)=>annotatePacket(
 api.post(`${P}/document-packets/:id/review`, as(async(a,c)=>reviewPacket(db(c),a,param(c),await body(c))));
 api.get(`${P}/state`, as((a, c) => workspace(db(c), a)));
 api.get(`${P}/inbox`, as((a, c) => inbox(db(c), a)));
+api.get(`${P}/inbox/questions`, as((a, c) => questionQueue(db(c), a)));
 api.get(`${P}/mfa`, asOpen((a, c) => mfaState(db(c), a)));
 api.post(`${P}/mfa/totp/start`, asOpen(async (a, c) => startTotp(db(c), a, sealer(c), await body(c))));
 api.post(`${P}/mfa/totp/confirm`, asOpen(async (a, c) => confirmTotp(db(c), a, sealer(c), await body(c))));
@@ -294,6 +296,8 @@ api.post(`${P}/team/mfa-reset`, as(async (a, c) => resetMember(db(c), a, await b
 api.post(`${P}/clients`, as(async (a, c) => addClient(db(c), a, await body(c))));
 api.post(`${P}/clients/fields`, as(async (a, c) => defineField(db(c), a, await body(c))));
 api.get(`${P}/clients/segment`, as((a, c) => segment(db(c), a, c.req.query())));
+api.get(`${P}/clients/profiles.csv`, as((a, c) => exportProfiles(db(c), a, c.req.query())));
+api.get(`${P}/clients/segment.csv`, as((a, c) => exportSegment(db(c), a, c.req.query())));
 api.post(`${P}/clients/bulk-fields/preview`, as(async (a, c) => previewFields(db(c), a, await body(c))));
 api.post(`${P}/clients/bulk-fields`, as(async (a, c) => commitFields(db(c), a, await body(c))));
 api.get(`${P}/clients/duplicates`, as((a, c) => duplicates(db(c), a)));
@@ -316,7 +320,13 @@ api.post(`${P}/templates`, as(async (a, c) => saveTemplate(db(c), a, await body(
 api.post(`${P}/jobs`, as(async (a, c) => startJob(c.env, a, await body(c))));
 api.get(`${P}/jobs/:id`, as((a, c) => jobDetail(db(c), a, param(c))));
 api.get(`${P}/jobs/:id/readiness`, as((a,c)=>readiness(db(c),a,param(c))));
+api.get(`${P}/jobs/:id/readiness/transactions`, as((a,c)=>transactionReadiness(db(c),a,param(c))));
+api.post(`${P}/jobs/:id/readiness/transactions`, as(async(a,c)=>recordTransactionQuestion(db(c),a,param(c),await body(c,8000))));
+api.post(`${P}/jobs/:id/readiness/transactions/:question/decide`, as(async(a,c)=>decideTransactionQuestion(db(c),a,param(c),param(c,'question'),await body(c,8000))));
+api.post(`${P}/jobs/:id/readiness/transactions/:question/link`, as((a,c)=>transactionClientLink(db(c),a,param(c),param(c,'question'),runtimeBindings(c.env).AUTH_ORIGIN)));
+api.get(`${P}/jobs/:id/readiness/transactions/receipts/:round`, as((a,c)=>transactionReceipt(db(c),a,param(c),param(c,'round'))));
 api.get(`${P}/jobs/:id/readiness/scope`, as((a,c)=>readinessScope(db(c),a,param(c),c.req.query('planId'))));
+api.post(`${P}/jobs/:id/readiness/bank-reconciliation`, as(async(a,c)=>saveBankReconciliation(db(c),a,param(c),await body(c))));
 api.post(`${P}/jobs/:id/readiness/questions`, as(async(a,c)=>prepareReadiness(db(c),a,param(c),await body(c))));
 api.post(`${P}/jobs/:id/readiness/questions/:question/decide`, as(async(a,c)=>decideReadiness(db(c),a,param(c),param(c,'question'),await body(c))));
 api.get(`${P}/agent/jobs/:id/readiness`, asAgent((a,c)=>readiness(db(c),a,param(c))));
@@ -341,6 +351,8 @@ api.post(`${P}/plan`, as(async (a, c) => planItem(db(c), a, await body(c))));
 api.post(`${P}/plan/:id/delete`, as((a, c) => unplanItem(db(c), a, param(c))));
 api.get(`${P}/board`, as((a, c) => board(db(c), a, c.req.query())));
 api.get(`${P}/calendar`, as((a, c) => calendar(db(c), a, c.req.query())));
+api.post(`${P}/calendar/consultation-slots`, as(async (a, c) => publishConsultationSlot(db(c), a, await body(c, 1024))));
+api.post(`${P}/calendar/consultation-slots/:id/withdraw`, as((a, c) => withdrawConsultationSlot(db(c), a, param(c))));
 api.post(`${P}/calendar/move/preview`, as(async (a, c) => previewDueMove(db(c), a, await body(c))));
 api.post(`${P}/filters/:surface`, as(async (a, c) => saveFilters(db(c), a, param(c, 'surface'), await body(c))));
 api.post(`${P}/jobs/:id/priority`, as(async (a, c) => setPriority(db(c), a, param(c), await body(c))));
@@ -386,6 +398,8 @@ api.get(`${P}/v1/clients`, as((a,c)=>clientPage(db(c),a,c.req.query())));
 api.get(`${P}/queue`, as((a, c) => queue(db(c), a, c.req.query())));
 api.get(`${P}/reports/status-time`, as((a, c) => statusReport(db(c), a, c.req.query())));
 api.get(`${P}/rescue-context`, as((a, c) => rescueContext(db(c), a, c.req.query())));
+api.get(`${P}/rescue-context/rebalance`, as((a, c) => previewRebalance(db(c), a, c.req.query())));
+api.post(`${P}/rescue-context/rebalance/approve`, as(async (a, c) => approveRebalance(db(c), a, await body(c, 3000))));
 api.get(`${P}/capacity`, as((a, c) => capacity(db(c), a, c.req.query())));
 api.post(`${P}/capacity/people`, as(async (a, c) => setCapacity(db(c), a, await body(c))));
 api.post(`${P}/capacity/blocks`, as(async (a, c) => addBlock(db(c), a, await body(c))));
@@ -396,6 +410,8 @@ api.get(`${P}/prospects/:id/files/:file`, as((a, c) => intakeFile(db(c), a, para
 api.post(`${P}/prospects`, as(async (a, c) => addProspect(db(c), a, await body(c))));
 api.post(`${P}/prospects/:id/stage`, as(async (a, c) => moveProspect(db(c), a, param(c), await body(c))));
 api.post(`${P}/prospects/:id/win`, as(async (a, c) => winProspect(db(c), a, param(c), await body(c))));
+api.post(`${P}/prospects/:id/consultation-link`, as((a, c) => issueConsultationLink(db(c), a, param(c))));
+api.post(`${P}/prospects/:id/consultation-link/revoke`, as((a, c) => revokeConsultationLink(db(c), a, param(c))));
 api.get(`${P}/search`, as((a, c) => search(db(c), a, c.req.query())));
 api.post(`${P}/capacity/forecast`, as(async (a, c) => forecast(db(c), a, await body(c))));
 api.get(`${P}/capacity/scenarios`, as((a, c) => scenarios(db(c), a)));
@@ -407,6 +423,7 @@ api.post(`${P}/coverage/conflicts/:id/resolve`, as(async (a, c) => resolveConfli
 api.post(`${P}/jobs/:id/estimates`, as(async (a, c) => setEstimate(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/portal/messages/preview`, as(async (a, c) => previewPortalMessage(c.env, a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/portal/messages`, as(async (a, c) => staffMessage(c.env, a, param(c), await body(c))));
+api.post(`${P}/jobs/:id/portal/questions/:question/triage`, as(async (a, c) => triageQuestion(db(c), a, param(c), param(c, 'question'), await body(c))));
 api.post(`${P}/jobs/:id/portal/todos`, as(async (a, c) => staffTodo(c.env, a, param(c), await body(c))));
 api.post(`${P}/threads/:id/resolve`, as(async (a, c) => resolveThread(c.env, a, param(c), await body(c))));
 api.get(`${P}/notifications/settings`, as((a,c)=>notificationSettings(db(c),a)));
@@ -436,6 +453,9 @@ api.get(`${P}/jobs/:id/filing-status`, as((a, c) => filingStatus(db(c), a, param
 api.get(`${P}/jobs/:id/efile-authorization`, as((a, c) => efileAuthorization(db(c), a, param(c))));
 api.post(`${P}/jobs/:id/efile-authorization`, as(async (a, c) => recordEfileAuthorization(db(c), a, param(c), await body(c))));
 api.get(`${P}/jobs/:id/efile-authorization/original`, as((a, c) => downloadEfileOriginal(db(c), a, param(c))));
+api.post(`${P}/jobs/:id/efile-authorization/signed`, as(async (a, c) => attachEfileSigned(db(c), a, param(c), await body(c))));
+api.get(`${P}/jobs/:id/efile-authorization/signed/:signedId`, as((a, c) => downloadEfileSigned(db(c), a, param(c), param(c, 'signedId'))));
+api.post(`${P}/jobs/:id/efile-authorization/verify`, as(async (a, c) => verifyEfileSpouse(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/filing-status`, as(async (a, c) => recordFallback(db(c), a, param(c), await body(c))));
 api.post(`${P}/jobs/:id/deadline/filing`, as(async (a, c) => recordFiling(db(c), a, param(c), await body(c))));
 api.get(`${P}/clients/:id/authorizations`, as((a, c) => clientAuthorizations(db(c), a, param(c))));
@@ -453,6 +473,10 @@ api.post(`${P}/notices/:id`, as(async (a, c) => updateNotice(db(c), a, param(c),
 api.post(`${P}/notices/:id/deadline`, as(async (a, c) => verifyDeadline(db(c), a, param(c), await body(c))));
 api.post(`${P}/notices/:id/events`, as(async (a, c) => addNoticeEvent(db(c), a, param(c), await body(c))));
 api.get(`${P}/notices/:id/events/:event/file`, as((a, c) => noticeFile(db(c), a, param(c), param(c, 'event'))));
+api.get(`${P}/notices/:id/responses`, as((a, c) => noticeResponses(db(c), a, param(c))));
+api.post(`${P}/notices/:id/responses`, as(async (a, c) => draftNoticeResponse(db(c), a, param(c), await body(c, 60000))));
+api.post(`${P}/notices/:id/responses/:version/approve`, as((a, c) => approveNoticeResponse(db(c), a, param(c), param(c, 'version'))));
+api.get(`${P}/notices/:id/responses/:version/:format`, as((a, c) => downloadNoticeResponse(db(c), a, param(c), param(c, 'version'), param(c, 'format'))));
 api.post(`${P}/notices/:id/close`, as(async (a, c) => closeNotice(db(c), a, param(c), await body(c))));
 api.post(`${P}/firm`, as(async (a, c) => setFirmName(db(c), a, await body(c))));
 api.post(`${P}/jobs/:id/reminders`, as(async (a, c) => sendReminder(c.env, a, param(c), await body(c))));
@@ -503,6 +527,7 @@ api.get(`${P}/clients/:id/onboarding/plans`, as((a, c) => onboardingContext(db(c
 api.post(`${P}/clients/:id/onboarding/preview`, as(async (a, c) => previewOnboarding(db(c), a, param(c), await body(c))));
 api.post(`${P}/clients/:id/onboarding/plans`, as(async (a, c) => reviewOnboarding(db(c), a, param(c), await body(c))));
 api.get(`${P}/clients/:id/onboarding/plans/:plan`, as(async (a, c) => onboardingPlan(db(c), a, param(c), param(c, 'plan'))));
+api.post(`${P}/clients/:id/onboarding/plans/:plan/launch`, as(async (a, c) => launchOnboardingSchedules(db(c), a, param(c), param(c, 'plan'), await body(c, 80_000))));
 api.post(`${P}/clients/:id/onboarding/plans/:plan/progress`, as(async (a, c) => recordOnboardingProgress(db(c), a, param(c), param(c, 'plan'), await body(c))));
 api.get(`${P}/clients/:id/engagements`, as((a, c) => engagements(db(c), a, param(c))));
 api.post(`${P}/clients/:id/engagements`, as(async (a, c) => recordEngagement(db(c), a, param(c), await body(c))));
@@ -556,7 +581,13 @@ api.post(`${P}/portal/:token/packet-uploads/:upload/chunks`, async c => { sameOr
 api.post(`${P}/portal/:token/packet-uploads/:upload/complete`, async c => { sameOrigin(c); return c.json(await completePortalPacket(db(c),param(c,'token'),param(c,'upload'))); });
 api.post(`${P}/portal/:token/packet-uploads/:upload/cancel`, async c => { sameOrigin(c); return c.json(await cancelPortalPacket(db(c),param(c,'token'),param(c,'upload'))); });
 // Client portal: the link's secret is the only credential; same-origin uploads only.
-api.get(`${P}/portal/:token`, async c => c.json(await portalView(db(c), param(c, 'token'), branding.name)));
+api.get(`${P}/portal/:token`, async c => {
+  const database = db(c);
+  const view = await portalView(database, param(c, 'token'));
+  const appearance = await portalBranding(database, view.collecting);
+  return c.json({ ...view, logo: appearance.logo, accent: appearance.accent, uploadNote: appearance.uploadNote,
+    practice: appearance.name ?? branding.name, branding: appearance });
+});
 function sameOrigin(c:C) { return insist(c.req.header('origin') === runtimeBindings(c.env).AUTH_ORIGIN && c.req.header('sec-fetch-site') !== 'cross-site', 'Invalid request origin', 403); }
 api.post(`${P}/portal/:token/requests/:request`, async c => {
   sameOrigin(c);
@@ -566,6 +597,10 @@ api.get(`${P}/portal/:token/messages/:item/files/:ordinal`, async c => portalMes
 api.post(`${P}/portal/:token/messages`, async c => {
   sameOrigin(c);
   return c.json(await clientQuestion(c.env, param(c, 'token'), await body(c)));
+});
+api.post(`${P}/portal/:token/transaction-questions/:round`, async c => {
+  sameOrigin(c);
+  return c.json(await answerTransactionQuestion(c.env, param(c, 'token'), param(c, 'round'), await body(c, 1_420_000)));
 });
 api.post(`${P}/portal/:token/todos/:todo`, async c => {
   sameOrigin(c);

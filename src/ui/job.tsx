@@ -1,3 +1,4 @@
+import { TransactionQuestions } from './transaction-questions';
 import { SignatureRequests } from './signatures';
 import { EfileAuthorizations } from './efile-authorizations';
 import { AiAssistance } from './ai-assistance';
@@ -20,11 +21,86 @@ import { Answers, TaskFlow } from './flow';
 import { attachmentBody, TaskInfo } from './tasks';
 import { EntryHistory } from './timesheet';
 
+const bankAmounts = [
+  ['statementCents', 'Statement ending balance'],
+  ['outstandingChecksCents', 'Outstanding checks'],
+  ['depositsInTransitCents', 'Deposits in transit'],
+  ['ledgerCents', 'Ledger ending balance'],
+] as const;
+
+function BankReconciliation({ detail, people, run }: { detail: Row; people: Row[]; run: Run }) {
+  if (!detail.bankReconciliation) return null;
+  const { job, bankReconciliation: { workpaper, canPrepare, files } } = detail;
+  if (!workpaper && !canPrepare) return null;
+  const saved = workpaper && !['restricted', 'erased'].includes(workpaper.status) ? workpaper : null;
+  const evidence = (label: string, file: Row | null) => <p>{label} {file
+    ? <a href={file.href}>{file.name}</a> : <span className="muted">Unavailable</span>}</p>;
+  return <section className="panel" aria-labelledby="bank-reconciliation">
+    <h2 id="bank-reconciliation">Bank reconciliation</h2>
+    {workpaper?.status === 'restricted' && <p className="notice">This reconciliation requires access to both linked evidence files.</p>}
+    {workpaper?.status === 'erased' && <p className="muted">The workpaper amounts were erased after retention expired.</p>}
+    {saved && <>
+      <div className="row">
+        {evidence('Statement evidence', saved.statement)}
+        {evidence('Ledger evidence', saved.ledger)}
+      </div>
+      <dl>
+        {[
+          ['Statement ending balance', saved.statementCents],
+          ['Less outstanding checks', saved.outstandingChecksCents],
+          ['Plus deposits in transit', saved.depositsInTransitCents],
+          ['Adjusted statement balance', saved.adjustedStatementCents],
+          ['Ledger ending balance', saved.ledgerCents],
+          ['Difference (adjusted statement minus ledger)', saved.differenceCents],
+        ].map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>{money(cents, saved.currency)}</dd></div>)}
+      </dl>
+      <p className={saved.status === 'balanced' ? 'notice' : 'error'}>
+        {saved.status === 'balanced' ? 'Balances tie.' : saved.status === 'mismatch'
+          ? 'The difference must be zero for sign-off.' : 'Link the current statement and ledger files before sign-off.'}
+      </p>
+      <p className="muted">Prepared by {who(people, saved.preparedBy)} · {when(saved.preparedAt)}</p>
+    </>}
+    {canPrepare && files.length < 2 && <p>Add separate statement and ledger files under <a href="#job-documents">Client documents</a>.</p>}
+    {canPrepare && files.length >= 2 && <details key={saved?.preparedAt ?? 'new'}>
+      <summary>{workpaper ? 'Edit bank reconciliation' : 'Prepare bank reconciliation'}</summary>
+      <Form label="Save bank reconciliation" submit={async data => run(() => api(`/jobs/${job.id}/readiness/bank-reconciliation`, {
+        revision: job.revision, statementFileId: data.statementFileId, ledgerFileId: data.ledgerFileId,
+        ...Object.fromEntries(bankAmounts.map(([name]) => [name, Math.round(Number(data[name]) * 100)])),
+      }), 'Bank reconciliation saved')}>
+        <div className="row">
+          {([['statement', 'Statement evidence'], ['ledger', 'Ledger evidence']] as const).map(([kind, label]) => {
+            const name = kind + 'FileId';
+            return <Field key={name} name={name} label={label}><select name={name} required defaultValue={saved?.[kind]?.id ?? ''}>
+              <option value="">Choose a file</option>
+              {files.map((file: Row) => <option key={file.id} value={file.id}>{file.request_label} · {file.name}</option>)}
+            </select></Field>;
+          })}
+        </div>
+        <p className="muted">Enter amounts in {job.currency}. Use zero for any adjustment that does not apply.</p>
+        <div className="row">
+          {bankAmounts.map(([name, label]) => {
+            const adjustment = name === 'outstandingChecksCents' || name === 'depositsInTransitCents';
+            return <Field key={name} name={name} label={label}>
+              <input name={name} required inputMode="decimal" pattern={`${adjustment ? '' : '-?'}[0-9]{1,11}([.][0-9]{1,2})?`}
+                defaultValue={saved ? (saved[name] / 100).toFixed(2) : adjustment ? '0.00' : ''} />
+            </Field>;
+          })}
+        </div>
+      </Form>
+    </details>}
+  </section>;
+}
+
 export function JobDetail({ jobId, actor, people, back, open, run, tick }: { jobId: string; actor: Row; people: Row[]; back: () => void; open: (id: string) => void; run: Run; tick: number }) {
   const [detail, setDetail] = useState<Row>(), [link, setLink] = useState<Row>();
-  useEffect(() => { api('/jobs/' + jobId).then(setDetail).catch(e => run(async () => { throw e; })); }, [jobId, tick]);
+  useEffect(() => {
+    let current = true;
+    api('/jobs/' + jobId).then(next => { if (current) setDetail(next); })
+      .catch(error => { if (current) run(async () => { throw error; }); });
+    return () => { current = false; };
+  }, [jobId, tick]);
   useEffect(()=>{if(detail && window.location.hash)document.getElementById(window.location.hash.slice(1))?.scrollIntoView();},[jobId,detail?.job.id]);
-  if (!detail) return <p>Opening job…</p>;
+  if (detail?.job.id !== jobId) return <p>Opening job…</p>;
   const { job, client } = detail, isOpen = job.status === 'open';
   const lead = actor.role !== 'preparer';
   // After the reviewer's sign-off, work that needs a partner waits for the partner (WORK-007).
@@ -38,6 +114,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
         <div><h2>{client.name} · {job.title}</h2><p className="muted">{job.period_label} · due {day(job.due_date)} ({job.due_note})</p></div>
         <Status value={job.status} />
       </div>
+      {detail.karbonSourceId && <p className="muted">Karbon work ID {detail.karbonSourceId}</p>}
       <p className="muted">Preparer {who(people, job.preparer_email)} · reviewer {who(people, job.reviewer_email)} · manager {who(people, job.manager_email || job.reviewer_email)}{job.partner_email && <> · partner {who(people, job.partner_email)}</>}{job.fee_cents > 0 && <> · fixed fee {money(job.fee_cents, job.currency)}</>}{job.budget_minutes && <> · time budget {job.budget_minutes} min</>}</p>
       {detail.warnings?.map((w: Row) => <p key={w.kind} className="notice" role="status">{w.message}</p>)}
       <StarterJobSummary content={detail.starter} />
@@ -53,6 +130,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
           </Form>
         </details>)}
     </section>
+    <BankReconciliation key={job.id} detail={detail} people={people} run={run} />
     <DocumentPackets detail={detail} run={run} tick={tick} />
     <div className="grid">
       <section className="panel">
@@ -81,7 +159,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
         </div>}
       </section>
       <section className="panel">
-        <h2>Client documents</h2>
+        <h2 id="job-documents">Client documents</h2>
         <p className="muted">Contact: {client.contact_name || '—'} {client.contact_email ? `<${client.contact_email}>` : '(no email yet)'}</p>
         {detail.requests.map((r: Row) => <article key={r.id} className="record">
           <div className="split"><strong>{r.label}</strong><Status value={r.organizer_active ? r.status : 'not_required'} /></div>
@@ -89,7 +167,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
           {r.files.map((f: Row) => <div key={f.id} className="file">
             {f.erased_at ? <span>{f.name} — erased {when(f.erased_at)}</span> : <a href={`/api/blotter/files/${f.id}`}>{f.name}</a>}
             <small className="muted"> {Math.ceil(f.size / 1024)} KB · {f.channel === 'portal' ? 'client upload' : who(people, f.uploaded_by)} · {when(f.uploaded_at)}</small>
-            {lead && !f.erased_at && <OpenNotice fileId={f.id} people={people} run={run} />}
+            {lead && !actor.readOnly && !f.erased_at && <OpenNotice fileId={f.id} people={people} run={run} />}
           </div>)}
           {isOpen && r.organizer_active === 1 && <div className="actions">
             {r.status === 'received' && <button onClick={() => run(() => api(`/requests/${r.id}/decide`, { decision: 'accept' }), 'Document accepted')}>Accept</button>}
@@ -104,9 +182,10 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
         {detail.reminders.length > 0 && <details><summary>Reminder history ({detail.reminders.length})</summary><ul>{detail.reminders.map((m: Row) => <li key={m.id}>{when(m.sent_at)} to {m.to_email} by {who(people, m.sent_by)}{m.proposal_id ? ' (approved preparation)' : ''}: {m.delivery}{JSON.parse(m.attachments ?? '[]').length > 0 && <small className="muted"> · attached {JSON.parse(m.attachments).map((f: Row) => f.name).join(', ')}</small>}</li>)}</ul></details>}
       </section>
     </div></Blotter>
+    {job.access === 'full' && <TransactionQuestions key={job.id} detail={detail} actor={actor} run={run} tick={tick} />}
     <Deliverables contacts={detail.contacts} job={job} deliverables={detail.deliverables} run={run} />
     <DocumentCustody jobId={job.id} run={run} tick={tick} />
-    {job.access === 'full' && <ResolutionCases jobId={job.id} run={run} actor={actor} tick={tick} />}
+    {job.access === 'full' && <ResolutionCases key={job.id} jobId={job.id} run={run} actor={actor} tick={tick} />}
     <JobStatus detail={detail} run={run} tick={tick} />
     {job.access === 'full' && <EfileAuthorizations detail={detail} actor={actor} run={run} tick={tick} />}
     <ClientLink detail={detail} run={run} />

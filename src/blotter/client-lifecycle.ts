@@ -36,7 +36,9 @@ export async function setClientLifecycle(db: D1Database, actor: Actor, clientId:
   insist(body.revision === c.revision, 'The client changed. Refresh and try again.',409);
   const [check,release] = guard(db,'EXISTS(SELECT 1 FROM b_clients WHERE id=? AND revision=? AND merged_into IS NULL)',clientId,c.revision);
   await atomic(db,actor,[check,stmt(db,'UPDATE b_clients SET lifecycle=?,archived_at=?,archived_by=?,revision=? WHERE id=?',status,status==='archived'?now():null,status==='archived'?actor.email:null,id(),clientId),
-    ...(status==='archived'?[stmt(db,'UPDATE b_portal_links SET revoked_at=? WHERE revoked_at IS NULL AND job_id IN (SELECT id FROM b_jobs WHERE client_id=?)',now(),clientId)]:[]),
+    ...(status==='archived'?[stmt(db,'UPDATE b_portal_links SET revoked_at=? WHERE revoked_at IS NULL AND job_id IN (SELECT id FROM b_jobs WHERE client_id=?)',now(),clientId),
+      stmt(db, `UPDATE b_automation_rules SET status='paused' WHERE status='active'
+        AND json_extract(definition,'$.action.kind')='document_followup' AND json_extract(definition,'$.clientIds[0]')=?`, clientId)]:[]),
     audit(db,actor,status==='archived'?'client.archived':'client.reactivated',clientId,c.name),release]);
   return clientDetail(db,actor,clientId);
 }

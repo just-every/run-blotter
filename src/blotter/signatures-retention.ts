@@ -1,24 +1,38 @@
 // SIGN-002 adapters for ERASURE-002's existing preview/approval/journal engine.
 import { lit, type Context, type Step } from './erasure-scope';
-import { rows, type Data } from './model';
+import { guard, rows, stmt, type Data } from './model';
 import { addYears, localDate, type Clocked } from './retention-clock';
 
-// A completed proposal retains its entire version family, including partial prior signatures.
-const proposalFamilyComplete = (alias:string) => `EXISTS(SELECT 1 FROM b_engagement_proposals p JOIN b_engagement_proposals v ON v.root_id=p.root_id JOIN b_signatures done ON done.id=v.id WHERE p.id=${alias}.id AND done.status='completed')`;
+// A completed version retains earlier signing attempts in the family.
+const laterProposalComplete = (alias:string) => `EXISTS(SELECT 1 FROM b_engagement_proposals p
+  JOIN b_engagement_proposals v ON v.root_id=p.root_id AND v.version>p.version
+  JOIN b_signatures done ON done.id=v.id WHERE p.id=${alias}.id AND done.status='completed')`;
+const familyCompletion = (request:string) => `(SELECT max(done.completed_at) FROM b_engagement_proposals p
+  JOIN b_engagement_proposals v ON v.root_id=p.root_id JOIN b_signatures done ON done.id=v.id
+  WHERE p.id=${request} AND done.status='completed')`;
+const openScopeAmendment = (request:string) => `SELECT 1 FROM b_engagement_proposals p JOIN b_engagement_proposals a ON a.root_id=p.root_id
+  JOIN b_signatures s ON s.id=a.id WHERE p.id=${request} AND json_extract(a.terms,'$.amends.id')=p.id
+  AND s.status IN ('draft','pending','declined','held') AND s.erased_at IS NULL`;
+
+export const hasOpenScopeAmendment = async (db:D1Database,requestId:string) => !!await stmt(db,openScopeAmendment('?'),requestId).first();
+export const proposalExpiryGuard = (db:D1Database,requestId:string,completedAt:string) =>
+  guard(db,`${familyCompletion('?')}=? AND NOT EXISTS(${openScopeAmendment('?')})`,requestId,completedAt,requestId);
+
 export async function signatureClocks(db:D1Database,timeZone:string,years:number,engagementYears:number):Promise<Clocked[]> {
   const all=await rows(db,`SELECT s.id,s.title,s.retention_class,s.completed_at,j.client_id,j.signed_off_at,c.erased_at client_erased_at,
-    (SELECT max(done.completed_at) FROM b_engagement_proposals p JOIN b_engagement_proposals v ON v.root_id=p.root_id JOIN b_signatures done ON done.id=v.id WHERE p.id=s.id AND done.status='completed') family_completed
-    FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id JOIN b_clients c ON c.id=j.client_id WHERE (s.status='completed' OR ${proposalFamilyComplete('s')}) AND s.erased_at IS NULL`);
+    ${familyCompletion('s.id')} family_completed
+    FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id JOIN b_clients c ON c.id=j.client_id WHERE (s.status='completed' OR ${laterProposalComplete('s')}) AND s.erased_at IS NULL`);
   const signoffs=await rows(db,"SELECT client_id,signed_off_at FROM b_jobs WHERE status='signed_off'");
   return all.map(s=>{
     const proposal=s.retention_class==='engagement',period=proposal?engagementYears:years;
     const clock=[localDate(s.family_completed??s.completed_at,timeZone),...(s.signed_off_at?[localDate(s.signed_off_at,timeZone)]:[]),...(proposal?signoffs.filter(j=>j.client_id===s.client_id).map(j=>localDate(j.signed_off_at,timeZone)):[])].sort().at(-1)!;
-    return {kind:'signature',id:s.id,cls:proposal?'engagement':'signed_documents',clientIds:[s.client_id],label:s.client_erased_at?'Retained signed document '+s.id.slice(0,8):s.title,clock,years:period,expiry:addYears(clock,period)};
+    return {kind:'signature',id:s.id,cls:proposal?'engagement':'signed_documents',clientIds:[s.client_id],label:s.client_erased_at?'Retained signed document '+s.id.slice(0,8):s.title,clock,years:period,expiry:addYears(clock,period),familyCompletedAt:s.family_completed??undefined};
   });
 }
 export function signatureExpiryEffects(requestId:string,at:string) {
   const r=lit(requestId);
   return [
+    {table:'b_invoice_entitlements',label:'Signed amendment fee description and authorization link (amount and attribution stay)',where:`id=${r} AND source_key='engagement-amendment:'||id AND authorization<>'[erased]'`,set:"description='[erased]',authorization='[erased]'",action:'redact' as const},
     {table:'b_engagement_proposals',label:'Proposal version terms (source links and attribution stay)',where:`id=${r}`,set:'terms=NULL',action:'redact' as const},
     {table:'b_signature_signers',label:'Signer personal fields, entered text, connection evidence and decline reasons',where:`request_id=${r}`,set:"name='[erased]',email='[erased]',values_json=NULL,portal_link_id=NULL,decline_reason=NULL,connection_ip=NULL,connection_user_agent=NULL",action:'redact' as const},
     {table:'b_signature_attestations',label:'Remote-authentication attestations: verifier, items checked and notes (method, dates and recorder stay)',where:`request_id=${r}`,set:"verifier='[erased]',items='[]',secondary_document=NULL,note=NULL",action:'redact' as const},
@@ -29,7 +43,7 @@ export function signatureExpiryEffects(requestId:string,at:string) {
 export function signatureErasureSteps(x:Context):Step[] {
   const heldJobs=x.held.jobs.length?x.held.jobs.map(lit).join(','):"''",heldRequests=x.held.files.length?x.held.files.map(lit).join(','):"''";
   return (['signed_documents','engagement'] as const).flatMap(cls=>{
-    const requests=`(SELECT s.id FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=${lit(x.client)} AND s.retention_class=${lit(cls)} AND s.status<>'completed' AND NOT ${proposalFamilyComplete('s')} AND j.id NOT IN (${heldJobs}) AND s.id NOT IN (${heldRequests}))`;
+    const requests=`(SELECT s.id FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=${lit(x.client)} AND s.retention_class=${lit(cls)} AND s.status<>'completed' AND NOT ${laterProposalComplete('s')} AND j.id NOT IN (${heldJobs}) AND s.id NOT IN (${heldRequests}))`;
     const own=`id IN ${requests}`,child=`request_id IN ${requests}`;
     const list:Step[]=[
       {cls,table:'b_engagement_proposals',action:'redact',label:'Uncompleted proposal version terms',where:own,set:'terms=NULL'},
@@ -43,7 +57,7 @@ export function signatureErasureSteps(x:Context):Step[] {
   });
 }
 export function signatureRetained(x:Context) {
-  return (['signed_documents','engagement'] as const).map(cls=>({key:cls==='engagement'?'proposal_engagements':'signed_documents',cls,label:cls==='engagement'?'Signed engagement proposal versions, partial signatures and certificates':'Completed signed PDFs, certificates and signer evidence',reason:'Kept until completion or later work sign-off plus the retained class period.',owner:'Principal',sql:`SELECT count(*) n FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=${lit(x.client)} AND s.retention_class=${lit(cls)} AND (s.status='completed' OR ${proposalFamilyComplete('s')}) AND s.erased_at IS NULL`}));
+  return (['signed_documents','engagement'] as const).map(cls=>({key:cls==='engagement'?'proposal_engagements':'signed_documents',cls,label:cls==='engagement'?'Signed engagement proposal versions, partial signatures and certificates':'Completed signed PDFs, certificates and signer evidence',reason:'Kept until completion or later work sign-off plus the retained class period.',owner:'Principal',sql:`SELECT count(*) n FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=${lit(x.client)} AND s.retention_class=${lit(cls)} AND (s.status='completed' OR ${laterProposalComplete('s')}) AND s.erased_at IS NULL`}));
 }
 export async function signatureOpenWork(db:D1Database,clientId:string) {
   const pending=await rows(db,`SELECT s.id,s.title FROM b_signatures s JOIN b_jobs j ON j.id=s.job_id WHERE j.client_id=? AND s.status IN ('draft','pending','declined','held')`,clientId);

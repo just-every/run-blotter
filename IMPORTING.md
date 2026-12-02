@@ -1,13 +1,21 @@
-# Move in: reviewed client and contact CSV
+# Move in: reviewed client and contact import
 
 Blotter's first move-in kit brings a practice's client list across from a
 spreadsheet or a previous practice tool. It runs on Base's import-kit: a dry run
-first, an exact reviewed commit, a durable journal with the original file, resume
-for large files, and undo.
+first, an exact reviewed commit, a durable journal, resume for large files, and
+undo. Generic CSV imports keep their original file in the journal.
 
-This is Blotter's own documented shape. It makes no claim to read any vendor's
-export directly: most practice tools can export a client list to CSV, and you
-map source columns to the fields below in Move in, without rewriting the original file. The authenticated API also retains the original v1 fixed-column door for existing imports.
+For a generic client-list CSV, map source columns to the fields below in Move in without rewriting the file. The authenticated API also retains the original v1 fixed-column door for existing imports. See the [Move in guide](docs/move-in.md) for TaxDome Accounts CSV and ZIP imports.
+
+## Import from Karbon
+
+In Karbon, open **Contacts → Export** and download the contact details `.xlsx` workbook. In Blotter, sign in as principal, open **Move in**, select **Karbon contact details (.xlsx)**, and upload the workbook as downloaded. Run **Preview (dry run)**, review the warnings and duplicate decisions, then choose **Import these clients**. [Karbon export help](https://help.karbonhq.com/s/articles/1524449-export-download-and-edit-contact-data)
+
+Blotter reads up to 2,000 rows across **Organizations** and **People** in a 1 MB workbook. It creates business and individual clients by their Karbon key and carries names, email and phone cards without granting access or consent. Repeated cards are grouped by key. Conflicts report the sheet and row. For a possible duplicate, an explicit match records provenance and leaves the native client and its permissions alone.
+
+Preview lists omitted sheets and columns, such as groups, memberships, birth dates, addresses and other accounting fields. Explicitly private, hidden or unfamiliar visibility settings skip the client's rows. A phone Blotter cannot normalize is listed by sheet and row and can be added later in Clients with a country code. Work history and recurring schedules use separate exports.
+
+The principal can download the exact workbook from the journal. Practice archives include these originals. Approved client erasure withdraws the entire original from each import linked to the erased record and fences older archives. Other clients' imported records stay. [Example workbook with fictional data](fixtures/karbon-contacts.xlsx)
 
 ## The shape
 
@@ -36,6 +44,21 @@ whole file: the dry run lists every problem with its row number.
 [fixtures/client-list.csv](fixtures/client-list.csv) is a complete example with
 an extra `practice_notes` column.
 
+### Bring in a Blotter client profiles export
+
+A client profiles CSV contains names, source IDs and custom fields. Use a
+practice archive for contacts, permissions, tags, jobs or other records. Before
+importing into a different installation, define the same custom field keys,
+types and choices. Move in preselects the matching columns, warns about any
+unmapped columns and validates each value against the destination's rules.
+Source IDs identify the imported records in the journal. The destination assigns
+its own client IDs.
+
+Upload the original download. Keep the `blotter_profile_csv_v1` column, which
+lets Move in decode the spreadsheet-safe quoting and recover the saved values.
+For a file above the 2,000-row or 1 MB import limit, split it into smaller
+files and keep the full header in each one.
+
 ## Steps
 
 1. **Move in → Client list file:** choose the CSV (or paste it), then choose each source column in Map CSV columns.
@@ -55,6 +78,22 @@ Only the principal can import. Imported clients behave like any other client.
 
 The mapped import journal retains the original UTF-8 bytes, selected mapping, duplicate decisions and stable source identities. Only the principal can read it. Practice archives carry the journal, original and relationships; source matches never make private originals public. Resume uses the retained reviewed plan, including after archive restore. Undo removes untouched newly created contacts/entities and source-only matches, preserving every matched native entity and all conflicting/native work.
 
+## Import a segment CSV
+
+Download a segment as the principal from **Clients & templates → Segments**.
+The CSV carries client IDs as source identifiers, names and saved custom field
+values. For contacts, tags, group membership, lifecycle or work history, use a
+practice archive to restore the whole installation.
+Erasure previews identify which segment downloads included the client and who
+downloaded them. The downloader is responsible for the external copies.
+
+Define the same field keys, types and choices at the destination, then choose
+the original CSV in **Move in**. Blotter maps the profile columns automatically.
+Keep the `blotter_segment_csv_v1` column in the file so the importer can reverse
+the apostrophes used to escape spreadsheet formulas. Review any warnings,
+missing required values or duplicate matches before committing. Use an export
+of a narrower segment if it exceeds the import limits above.
+
 ## Explicit email marketing consent (MSG-002)
 
 Marketing columns are never mapped automatically. Select the source columns explicitly:
@@ -72,4 +111,45 @@ Review the separate Imported marketing consent list. The principal must check th
 
 Grants belong to their contact relationship; withdrawals apply to that address across the firm. Neither grants nor withdrawals change ordinary email consent or portal access. A provenance-only match cannot add marketing grants: record the contact's evidence through the existing native consent door instead. Source withdrawals may apply to an exactly matched native contact without changing its permissions.
 
-Consent and attributed client history share the import's atomic owner-guarded commit. Replay and resume add no duplicate consent. Undo retains append-only consent and the contact/entity it depends on, with a retained disposition in the journal. Practice archives retain consent and originals, exclude unsubscribe tokens, and hold marketing until the principal confirms the log—even when an import is resumed after restoring an empty log. Client-wide erasure, hashed suppression on erasure and incumbent-specific migration remain unfinished carriers; this is a native CSV import.
+Consent and attributed client history share the import's atomic owner-guarded commit. Replay and resume add no duplicate consent. Undo retains append-only consent and the contact/entity it depends on, with a retained disposition in the journal. Practice archives retain consent and originals, exclude unsubscribe tokens, and hold marketing until the principal confirms the log—even when an import is resumed after restoring an empty log. Client-wide erasure, hashed suppression on erasure and full incumbent migration remain unfinished carriers for this consent mapping.
+
+## Karbon work
+
+In Karbon, export the Work view for the one-off work you want to move. Save
+the work worksheet as a UTF-8 CSV and include a stable Karbon work item key
+for each row. In Blotter, open **Move in → Karbon work import** and upload
+the CSV. A file can contain up to 100 work rows and 250 KB. For a larger
+export, split the rows into files with the same header.
+
+| CSV column | Blotter mapping |
+| --- | --- |
+| Work Item Key | Stable, case-sensitive Karbon source ID. |
+| Work Title | Title of the new job. |
+| Client Name | Exact name of an existing active client, ignoring case. |
+| Work Type | Exact name of an existing work type with a default template, ignoring case. |
+| Status | An open Blotter stage or a unique permitted sub-status. Use an optional Sub-status column to supply the stage and sub-status separately. |
+| Assignee | Active team member's email or exact display name. |
+| Reviewer, Manager, Partner | Optional active staff emails or exact display names. The reviewer defaults to the principal. Supply the manager or partner when the work type requires one. |
+| Start Date or Period Start, and Due Date | Use YYYY-MM-DD or US M/D/YYYY. Start Date is used as the job period start when Period Start is absent. |
+
+Choose **Preview Karbon work** to see the mapped records, counts, ignored
+columns, populated fields omitted from each row and the reasons for held rows.
+When both an email and a name are supplied for a staff role, Blotter uses
+the email. When Period Start and Start Date are both supplied, it uses Period
+Start. Keep the export for fields that Blotter leaves out. A held row can be re-previewed after
+fixing the export or setting up the missing record in Blotter. The import
+holds duplicate source IDs, conflicting client/template/period combinations,
+identified recurring work, and statuses that need native review or protected
+e-file evidence. When the export does not identify recurring work, filter
+it to one-off jobs in Karbon before saving the CSV.
+
+**Import mapped jobs** writes the ready rows together. New jobs carry the
+reviewed open stage and assignments, with the Blotter work type's default time
+budget if configured. They start with zero fixed fees and no copied template
+checklist, requests, or payment instructions. A Karbon job can join an
+automation only when it appears in the saved rule preview and the principal
+activates that version. Open a job from the report to
+see its Karbon key as principal. The same file can be replayed safely and the
+report links to the existing jobs. Keep your export for correcting held
+rows and later reconciliation. Blotter retains the imported work key and
+audit entry and carries them in a native archive.

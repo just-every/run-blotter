@@ -16,7 +16,7 @@ export async function efileJourney(h, s) {
     const work=(await h.json(`/jobs/${s.job.id}`,undefined,h.owner)).job;
     const row=page.locator('table tbody tr').filter({has:page.getByRole('cell',{name:work.title+' · '+work.period_label,exact:true})});
     await row.getByRole('button',{name:'Open',exact:true}).click();
-    const panel=page.getByRole('region',{name:'Unsigned e-file authorization',exact:true});
+    const panel=page.getByRole('region',{name:'Form 8879 authorization',exact:true});
     await panel.getByText('Review unsigned 8879 intake',{exact:true}).click();
     const uploaded=page.waitForResponse(r=>r.url().endsWith('/files')&&r.request().method()==='POST');
     await panel.getByLabel('Final unsigned 8879 PDF',{exact:true}).setInputFiles({name:'synthetic-blotter-105.pdf',mimeType:'application/pdf',buffer:s.bytes});
@@ -56,4 +56,60 @@ export async function efileJourney(h, s) {
     for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await settings.scrollIntoViewIfNeeded();if(dir)await settings.screenshot({path:`${dir}/protected-readiness-settings-${width}.png`});}
     await context.close();
   } finally {await browser.close();}
+}
+
+export async function handwrittenEfileJourney(h, s) {
+  const browser = await chromium.launch({ headless: true, ...(process.env.BLOTTER_CHROMIUM ? { executablePath: process.env.BLOTTER_CHROMIUM } : {}), args: ['--no-sandbox'] });
+  try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 1000 } });
+    const signIn = cookie => context.addCookies(cookie.split('; ').map(value => {
+      const at = value.indexOf('=');
+      return { name: value.slice(0, at), value: value.slice(at + 1), url: h.origin };
+    }));
+    await signIn(h.owner);
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    await page.goto(h.origin + '/app');
+    if (new URL(page.url()).pathname === '/setup') {
+      await page.getByRole('checkbox').check();
+      await page.getByRole('button', { name: 'Finish setup' }).click();
+      await page.waitForURL('**/app');
+    }
+    await signIn(s.reviewer);
+    const open = () => page.goto(h.origin + '/app?job=' + s.job.id);
+    await open();
+    const panel = page.getByRole('region', { name: 'Form 8879 authorization' });
+    const original = await context.request.get(h.origin + await panel.getByRole('link', { name: 'Download unsigned original' }).getAttribute('href'));
+    assert.equal(original.status(), 200);
+    assert.deepEqual(await original.body(), s.bytes);
+    await panel.getByText('Replace returned signed PDF', { exact: true }).click();
+    await panel.getByLabel('Returned signed PDF', { exact: true }).setInputFiles({ name: s.file.name, mimeType: s.file.mime, buffer: Buffer.from(s.file.contentBase64, 'base64') });
+    await panel.getByLabel('I compared this returned form with the original for this client and tax year').check();
+    const attached = page.waitForResponse(r => r.url().endsWith('/efile-authorization/signed') && r.request().method() === 'POST');
+    await panel.getByRole('button', { name: 'Save returned PDF', exact: true }).click();
+    assert.equal((await attached).status(), 200);
+    await panel.getByText('Awaiting handwritten signature verification.').last().waitFor();
+    for (const contact of s.client.contacts) {
+      await panel.getByLabel(`I checked ${contact.name}’s handwritten signature on this PDF`).check();
+      await panel.getByRole('button', { name: `Verify signature for ${contact.name}`, exact: true }).click();
+      await panel.getByRole('button', { name: `Verify signature for ${contact.name}`, exact: true }).waitFor({ state: 'hidden' });
+    }
+    await panel.getByText(/Both handwritten signatures verified. Independent review is required/).waitFor();
+    await s.submit();
+    await open();
+    await panel.getByLabel('Filing review note').fill('Compared the returned form with the reviewed return and checked both required signatures.');
+    const reviewed = page.waitForResponse(r => r.url().endsWith(`/jobs/${s.job.id}/review`) && r.request().method() === 'POST');
+    await panel.getByRole('button', { name: 'Approve filing review' }).click();
+    const review = await reviewed;
+    assert.equal(review.status(), 200, review.ok() ? undefined : await review.text());
+    await panel.getByText('Filing review recorded. The job can move to Ready to file.').waitFor();
+    const move = page.locator('select[aria-label^="Move "]');
+    const moved = page.waitForResponse(r => r.url().endsWith(`/jobs/${s.job.id}/status`) && r.request().method() === 'POST');
+    await move.selectOption('in_progress|' + s.protectedStatus.id);
+    assert.equal((await moved).status(), 200);
+    await panel.getByText('Returned PDF and attribution', { exact: true }).click();
+    const returned = await context.request.get(h.origin + await panel.getByRole('link', { name: 'Download returned signed PDF' }).getAttribute('href'));
+    assert.equal(returned.status(), 200);
+    assert.deepEqual(await returned.body(), Buffer.from(s.file.contentBase64, 'base64'));
+  } finally { await browser.close(); }
 }

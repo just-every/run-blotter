@@ -6,6 +6,7 @@ import { eligible, rollForward, submitJob } from './jobs';
 import { moveJob } from './statuses';
 import { sendReminder } from './documents';
 import { pendingStep } from './flow';
+import { runDueDocumentFollowups } from './automation-followup';
 
 async function effect(env:Bindings,actor:Actor,j:Data,action:Data) {
   const db=runtimeBindings(env).DB;
@@ -42,12 +43,19 @@ export async function runAutomation(env:Bindings,at=new Date()) {
   const db=runtimeBindings(env).DB;
   // A previously dispatched outcome may have been accepted before process loss. It is never replayed.
   await stmt(db,"UPDATE b_automation_attempts SET status='held',next_action='Record provider/native outcome with evidence; no automatic retry' WHERE status IN ('dispatching','running')").run();
-  const rules=await rows(db,"SELECT * FROM b_automation_rules WHERE status='active' ORDER BY created_at,id LIMIT 100");
+  const rules=await rows(db,`SELECT * FROM b_automation_rules WHERE status='active'
+    AND json_extract(definition,'$.action.kind')<>'document_followup' ORDER BY created_at,id LIMIT 100`);
   for(const r of rules) {
     const d=JSON.parse(r.definition),t=d.trigger;
     const principal=await stmt(db,"SELECT id,email,display_name FROM oa_operators WHERE id=? AND email=? AND role='owner' AND status='active'",r.principal_id,r.approved_by).first<Data>();
-    const events=t.kind==='due' ? (at.toISOString()>=t.at ? await rows(db,"SELECT 'due:'||id||':'||? source,id job_id,? at FROM b_jobs WHERE client_id IN (SELECT value FROM json_each(?)) AND status<>'signed_off'",t.at,t.at,JSON.stringify(d.clientIds)):[]) : await rows(db,`SELECT e.* FROM b_automation_events e JOIN b_jobs j ON j.id=e.job_id
-      WHERE e.seq>? AND NOT EXISTS(SELECT 1 FROM b_automation_attempts a WHERE a.rule_id=? AND a.event_key=e.source) AND e.kind=? AND j.client_id IN (SELECT value FROM json_each(?)) AND (?='' OR e.stage=?) AND (?='' OR e.sub_status_id=?) ORDER BY e.seq LIMIT 200`,r.after_seq,r.id,t.kind,JSON.stringify(d.clientIds),t.stage??'',t.stage??'',t.subStatusId??'',t.subStatusId??'');
+    // Re-activating an old rule does not enroll imported work. Match IDs from
+    // the saved preview so a concurrently committed import cannot join it.
+    const importedJobIds = JSON.stringify(d.importedJobIds ?? []);
+    const included = `(NOT EXISTS(SELECT 1 FROM b_karbon_work_sources s WHERE s.job_id=j.id)
+      OR j.id IN (SELECT value FROM json_each(?)))`;
+    const events=t.kind==='due' ? (at.toISOString()>=t.at ? await rows(db,`SELECT 'due:'||j.id||':'||? source,j.id job_id,? at FROM b_jobs j
+      WHERE j.client_id IN (SELECT value FROM json_each(?)) AND j.status<>'signed_off' AND ${included}`,t.at,t.at,JSON.stringify(d.clientIds),importedJobIds):[]) : await rows(db,`SELECT e.* FROM b_automation_events e JOIN b_jobs j ON j.id=e.job_id
+      WHERE e.seq>? AND NOT EXISTS(SELECT 1 FROM b_automation_attempts a WHERE a.rule_id=? AND a.event_key=e.source) AND e.kind=? AND j.client_id IN (SELECT value FROM json_each(?)) AND ${included} AND (?='' OR e.stage=?) AND (?='' OR e.sub_status_id=?) ORDER BY e.seq LIMIT 200`,r.after_seq,r.id,t.kind,JSON.stringify(d.clientIds),importedJobIds,t.stage??'',t.stage??'',t.subStatusId??'',t.subStatusId??'');
     for(const e of events) {
       const attemptId=id();
       const inserted=await stmt(db,"INSERT OR IGNORE INTO b_automation_attempts(id,rule_id,version,event_key,job_id,status,created_at) VALUES(?,?,?,?,?,'pending',?)",attemptId,r.id,r.version,e.source,e.job_id,now()).run();
@@ -78,5 +86,5 @@ export async function runAutomation(env:Bindings,at=new Date()) {
       }
     }
   }
-  return {checked:rules.length};
+  return {checked:rules.length + await runDueDocumentFollowups(db, at)};
 }

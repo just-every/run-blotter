@@ -12,14 +12,16 @@
 // keeps its own due date and sign-off once created: changing the rule never
 // alters an existing job.
 import { jobDeadline, obligationDue } from './deadlines';
+import { clientScopeParams, clientScopeSql } from './access-sql';
 import { runtimeBindings, type Bindings } from '../auth.server';
 import { advance } from './flow';
-import { addMonths, createStatements, eligible, nextPeriod, periodLabel } from './jobs';
+import { addMonths, createStatements, eligible, eligibleGuard, nextPeriod, periodLabel } from './jobs';
 import { atomic, audit, date, digest, guard, human, id, insist, integer, need, now, optional, rows, stmt, text, type Actor, type Data } from './model';
 
 const STEP = { monthly: 1, quarterly: 3, annual: 12 } as const;
 type Recurrence = keyof typeof STEP;
 const MAX_PER_RUN = 60;
+const PREPARER_ROLES = ['preparer', 'reviewer'], REVIEWER_ROLES = ['reviewer'];
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const shiftDays = (d: string, n: number) => day(new Date(Date.parse(d + 'T00:00:00Z') + n * 86_400_000));
 const monthOf = (d: string) => Number(d.slice(5, 7));
@@ -36,7 +38,9 @@ export const dueFor = (start: string, recurrence: Recurrence, days: number) => s
 
 /** A rule's schedule: periods from last period on (and any earlier one not yet held), with what holds each or when it will be created. */
 function schedule(rule: Data, recurrence: Recurrence, held: Data[], today: string, dueOf: (start: string) => string, count = 12) {
-  const recent = addMonths(today, -STEP[recurrence]), until = addMonths(addMonths(today, rule.lead_months), STEP[recurrence] * count);
+  const recent = addMonths(today, -STEP[recurrence]);
+  const horizonStart = rule.first_period > today ? rule.first_period : today;
+  const until = addMonths(horizonStart, rule.lead_months + STEP[recurrence] * count);
   return periods(rule, recurrence, until).filter(p => p >= recent || !held.some(h => h.period_start === p)).slice(0, count).map(p => {
     const h = held.find(x => x.period_start === p);
     return { periodStart: p, label: periodLabel(p, recurrence), createOn: createOn(p, rule.lead_months), dueDate: dueOf(p),
@@ -70,8 +74,8 @@ export async function ruleBody(db: D1Database, body: Data) {
     // An obligation (DUE-001, DUE-003) calculates each period's due date; otherwise the firm's days after period end apply.
     ...(obligation ? { due_days: 0, due_note: 'Calculated from the client obligation', obligation_id: obligation }
       : { due_days: integer(body.dueDays, 'Due days after the period ends', 0, 366), due_note: text(body.dueNote, 'Where the due-date rule comes from', 300), obligation_id: null }),
-    preparer_email: await person(body.preparerEmail, 'Preparer', ['preparer', 'reviewer']), reviewer_email: await person(body.reviewerEmail, 'Reviewer', ['reviewer']),
-    manager_email: body.managerEmail ? await person(body.managerEmail, 'Manager', ['reviewer']) : null,
+    preparer_email: await person(body.preparerEmail, 'Preparer', PREPARER_ROLES), reviewer_email: await person(body.reviewerEmail, 'Reviewer', REVIEWER_ROLES),
+    manager_email: body.managerEmail ? await person(body.managerEmail, 'Manager', REVIEWER_ROLES) : null,
     budget_minutes: body.budgetMinutes === undefined || body.budgetMinutes === null || body.budgetMinutes === '' ? null : integer(body.budgetMinutes, 'Time budget in minutes', 1, 100_000),
     recurrence,
   };
@@ -89,11 +93,21 @@ export async function previewRule(db: D1Database, actor: Actor, body: Data) {
 /** A person approves a rule; the scheduler then creates its periods. */
 export async function createRule(db: D1Database, actor: Actor, body: Data) {
   human(actor); need(actor, 'owner', 'reviewer');
-  const { recurrence: _, ...rule } = await ruleBody(db, body), ruleId = id();
+  const rule = await ruleBody(db, body), ruleId = id();
   insist(!await stmt(db, 'SELECT 1 FROM b_recurrence_rules WHERE client_id=? AND template_id=?', rule.client_id, rule.template_id).first(), 'This client already has a rule for this template', 409);
-  await atomic(db, actor, [ruleInsert(db, actor, ruleId, rule),
-    audit(db, actor, 'rule.approved', ruleId, `${rule.first_period}${rule.end_period ? ' to ' + rule.end_period : ''}, ${rule.lead_months} months ahead`)]);
+  await atomic(db, actor, ruleApprovalStatements(db, actor, ruleId, rule));
   return { id: ruleId };
+}
+
+/** Native approvals can be committed together with the decision that authorized them. */
+export function ruleApprovalStatements(db: D1Database, actor: Actor, ruleId: string, rule: Data) {
+  return [
+    ...eligibleGuard(db, rule.preparer_email, PREPARER_ROLES),
+    ...eligibleGuard(db, rule.reviewer_email, REVIEWER_ROLES),
+    ...(rule.manager_email ? eligibleGuard(db, rule.manager_email, REVIEWER_ROLES) : []),
+    ruleInsert(db, actor, ruleId, rule),
+    audit(db, actor, 'rule.approved', ruleId, `${rule.first_period}${rule.end_period ? ' to ' + rule.end_period : ''}, ${rule.lead_months} months ahead`),
+  ];
 }
 
 /** Shared native/import write; imports require the existing activation review. */
@@ -105,11 +119,15 @@ export function ruleInsert(db: D1Database, actor: Actor, ruleId: string, rule: D
 
 export async function rules(db: D1Database, actor: Actor) {
   need(actor, 'owner', 'reviewer');
-  const list = await rows(db, `SELECT r.*,c.name client,t.name template,t.recurrence FROM b_recurrence_rules r JOIN b_clients c ON c.id=r.client_id JOIN b_templates t ON t.id=r.template_id ORDER BY c.name,t.name`);
-  const held = await rows(db, 'SELECT * FROM b_rule_periods ORDER BY period_start'), today = day(new Date());
+  const scope = clientScopeSql('r.client_id'), params = clientScopeParams(actor), today = day(new Date());
+  const [list, held, runs] = await Promise.all([
+    rows(db, `SELECT r.*,c.name client,t.name template,t.recurrence FROM b_recurrence_rules r JOIN b_clients c ON c.id=r.client_id JOIN b_templates t ON t.id=r.template_id WHERE ${scope} ORDER BY c.name,t.name`, ...params),
+    rows(db, `SELECT p.* FROM b_rule_periods p JOIN b_recurrence_rules r ON r.id=p.rule_id WHERE ${scope} ORDER BY p.period_start`, ...params),
+    rows(db, `SELECT * FROM b_scheduler_runs WHERE (?='owner' OR NOT EXISTS(SELECT 1 FROM b_access_members WHERE email=?)) ORDER BY finished_at DESC LIMIT 10`, actor.role, actor.email),
+  ]);
   return {
     rules: await Promise.all(list.map(async r => ({ ...r, months: JSON.parse(r.months), schedule: schedule(r, r.recurrence, held.filter(h => h.rule_id === r.id), today, await dueFunction(db, r)) }))),
-    held, runs: await rows(db, 'SELECT * FROM b_scheduler_runs ORDER BY finished_at DESC LIMIT 10'),
+    held, runs,
   };
 }
 
@@ -187,7 +205,7 @@ export async function runRules(env: Bindings, at: Date, trigger: 'cron' | 'manua
     const taken = new Set((await rows(db, 'SELECT period_start FROM b_rule_periods WHERE rule_id=?', rule.id)).map(r => r.period_start));
     const due = periods(rule, rule.recurrence, addMonths(today, rule.lead_months)).filter(p => !taken.has(p)).slice(0, MAX_PER_RUN);
     if (!due.length) continue;
-    const people = await Promise.all([eligible(db, rule.preparer_email, ['preparer', 'reviewer']), eligible(db, rule.reviewer_email, ['reviewer']), !rule.manager_email || eligible(db, rule.manager_email, ['reviewer'])]);
+    const people = await Promise.all([eligible(db, rule.preparer_email, PREPARER_ROLES), eligible(db, rule.reviewer_email, REVIEWER_ROLES), !rule.manager_email || eligible(db, rule.manager_email, REVIEWER_ROLES)]);
     for (const start of due) {
       const existing = await stmt(db, 'SELECT id FROM b_jobs WHERE client_id=? AND template_id=? AND period_start=?', rule.client_id, rule.template_id, start).first<Data>();
       const [check, release] = guard(db, "EXISTS(SELECT 1 FROM b_recurrence_rules WHERE id=? AND revision=? AND status='active') AND NOT EXISTS(SELECT 1 FROM b_rule_periods WHERE rule_id=? AND period_start=?)", rule.id, rule.revision, rule.id, start);

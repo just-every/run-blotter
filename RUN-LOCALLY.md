@@ -5,6 +5,40 @@ the exact pnpm version declared in `package.json` when it is missing, using
 `$HOME/.rer/pnpm`; no global pnpm installation or sudo is needed.
 Package-mode seeds pin an exact `@runeditrun/rer` devDependency. The checkout's `OPERATIONS.json` argv and `package.json` aliases select the version that `rer VERB` runs.
 
+## First-run toolchain recovery
+
+In a fresh shell, add `rer` to `PATH` with `export PATH="$HOME/.local/bin:$PATH"`
+or use `~/.local/bin/rer` directly. If you already cloned Blotter, run the
+commands below from its root. `rer dev` handles install and local setup.
+
+If the automatic pnpm fetch fails or the official Node download times out,
+and npm can reach its registry, install the exact versions in a user-local
+directory and put them on `PATH` before retrying:
+
+```sh
+npm install --prefix "$HOME/.rer/manual-toolchain" --no-save node@22.20.0 pnpm@10.12.4
+export PATH="$HOME/.rer/manual-toolchain/node_modules/.bin:$HOME/.local/bin:$PATH"
+node --version  # v22.20.0
+pnpm --version  # 10.12.4
+rer dev
+```
+
+Keep that `PATH` in the shell used for subsequent `rer` commands. The pins
+come from `engines.node` and `packageManager` in `package.json`. A failed
+download can be retried in the same checkout with its existing local state.
+
+On Linux containers where PID 1 leaves exited child processes unreaped, setup
+can claim the owner and then fail with `Your application is running locally
+failed (Error).` If `ps -eo stat,comm` shows a new `workerd` in state `Z` after
+the failure, retry from the same checkout under a child reaper:
+
+```sh
+python3 scripts/reap-local.py rer dev --foreground
+```
+
+This requires Python 3 on Linux. Foreground mode keeps the reaper alive while
+the app runs. Stop it with `rer dev --stop` from another shell in the checkout.
+
 ## Launch with one command
 
 From a runnable edition's root, `rer dev` is the whole launch. It installs
@@ -42,6 +76,48 @@ with exit 3 and a message naming the field.
   `rer build --site` writes the same site to its declared folder and names it;
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
+
+### Recover a pinned runtime download
+
+If the direct download fails but you have npm with registry access, use npm to
+make the exact versions in `package.json` available for the launch. From the
+checkout root in a POSIX shell:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$PATH"
+npm exec --yes --package=node@22.20.0 -- rer dev
+```
+
+This retries the whole launch, including any interrupted setup. Use the same
+PATH for pnpm and replace `dev` with `verify` to run the checks with that
+runtime. The installs leave system Node and pnpm alone.
+
+### Launch in a container without a child reaper
+
+On Linux, if rer reports `Your application is running locally failed (Error)`
+after building, migrating and claiming the local owner, check the private
+`launch.log` under `~/.rer/servers/launches/` for the setup steps and failure.
+In a container whose PID 1 leaves orphaned child processes as zombies, rer
+can report this error while stopping the temporary setup server. Retry under
+a child reaper. For an existing container with Python 3.9 or later:
+
+```sh
+python3 scripts/run-with-child-reaper.py rer dev --detach
+```
+
+If you used the Node recovery above, combine the two:
+
+```sh
+npm exec --yes --package=node@22.20.0 -- python3 scripts/run-with-child-reaper.py rer dev --detach
+```
+
+Rer resumes setup with the saved owner and database. Open the private
+`RER_OPEN` link after `RER_READY`, and stop the server with `rer dev --stop`.
+If stopping reports an error after the health URL has stopped responding,
+repeat `rer dev --stop` to clear a stale server entry.
+You can wrap `rer verify` the same way if its local process cleanup hits this issue.
 
 ## Install for a real owner
 

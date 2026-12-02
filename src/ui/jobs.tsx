@@ -13,7 +13,7 @@ import { AssigneeAndDueFilters } from './filters';
 import { Board, statusLabel } from './statuses';
 
 export function Jobs({ state, jobId, open, run, tick }: { state: Row; jobId: string; open: (id: string) => void; run: Run; tick: number }) {
-  if (jobId) return <JobDetail jobId={jobId} actor={state.actor} people={state.people} back={() => open('')} open={open} run={run} tick={tick} />;
+  if (jobId) return <JobDetail key={jobId} jobId={jobId} actor={state.actor} people={state.people} back={() => open('')} open={open} run={run} tick={tick} />;
   return <JobList state={state} open={open} run={run} tick={tick} />;
 }
 
@@ -47,13 +47,14 @@ function JobList({ state, open, run, tick }: { state: Row; open: (id: string) =>
     [j.preparer_email, j.reviewer_email, j.manager_email, j.partner_email].filter(Boolean)));
   const assignees = [...assigned].map(email => ({ email, name: who(people, email) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  if (view === 'list' && !query && jobs?.length === 0) return <><Blotter className="empty-sheet"><Empty>{state.actor.role === 'preparer' ? 'No jobs are assigned to you yet.' : 'No jobs yet. Add a client and a template under Clients & templates, then start a job.'}</Empty></Blotter><section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /></section></>;
+  const none = !allJobs.length;
   return <><Blotter><section className="panel jobs-panel">
     <div className="row">
-      <button className="quiet" aria-pressed={view === 'board'} onClick={() => setView(view === 'board' ? 'list' : 'board')}>{view === 'board' ? 'Show list' : 'Show board'}</button>
+      {!none && <button className="quiet" aria-pressed={view === 'board'} onClick={() => setView(view === 'board' ? 'list' : 'board')}>{view === 'board' ? 'Show list' : 'Show board'}</button>}
       <button className="quiet" aria-pressed={view === 'calendar'} onClick={() => setView(view === 'calendar' ? 'list' : 'calendar')}>{view === 'calendar' ? 'Show list' : 'Show calendar'}</button>
     </div>
-    {view === 'board' ? <Board state={state} open={open} run={run} tick={tick} /> : view === 'calendar' ? <Calendar state={state} open={open} run={run} tick={tick} /> : <>
+    {view === 'board' && !none ? <Board state={state} open={open} run={run} tick={tick} /> : view === 'calendar' ? <Calendar state={state} open={open} run={run} tick={tick} />
+      : none ? <Empty>{state.actor.role === 'preparer' ? 'No jobs are assigned to you yet.' : 'No jobs yet. Add a client and a template under Clients & templates, then start a job.'}</Empty> : <>
       <div className="row filters">
         <AssigneeAndDueFilters people={assignees} filter={filter} set={setFilter} />
         {query && <button className="quiet" onClick={() => setFilter(clearFilters)}>Clear filters</button>}
@@ -63,8 +64,13 @@ function JobList({ state, open, run, tick }: { state: Row; open: (id: string) =>
         : !jobs.length ? <Empty>No jobs match these filters.</Empty>
         : <QueueTable jobs={jobs} people={people} model={state.statusModel} open={open} />}
     </>}
-    {state.actor.role !== 'preparer' && !state.actor.accessScoped && !state.actor.readOnly && <details><summary>Reassign or reschedule in bulk</summary><ReassignBulk state={{ ...state, jobs: allJobs }} run={run} /></details>}
-  </section></Blotter><MyWeek state={state} open={open} run={run} tick={tick} />{!state.actor.accessScoped&&<Notices actor={state.actor} run={run} tick={tick} />}<StaffSignatures run={run} tick={tick} /><MyAlerts tick={tick} open={open} />{!state.actor.accessScoped&&<><MyTimesheet actor={state.actor} people={state.people} run={run} tick={tick} /><SuggestedTime run={run} tick={tick} open={open} /></>}{state.actor.accessScoped && <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /><CalendarConsent run={run} tick={tick} /></section>}</>;
+    {!none && state.actor.role !== 'preparer' && !state.actor.accessScoped && !state.actor.readOnly && <details><summary>Reassign or reschedule in bulk</summary><ReassignBulk state={{ ...state, jobs: allJobs }} run={run} /></details>}
+  </section></Blotter>
+    {!none && <MyWeek state={state} open={open} run={run} tick={tick} />}
+    <Notices actor={state.actor} run={run} tick={tick} />
+    {none
+    ? <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /></section>
+    : <><StaffSignatures run={run} tick={tick} /><MyAlerts tick={tick} open={open} />{!state.actor.accessScoped&&<><MyTimesheet actor={state.actor} people={state.people} run={run} tick={tick} /><SuggestedTime run={run} tick={tick} open={open} /></>}{state.actor.accessScoped && <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /><CalendarConsent run={run} tick={tick} /></section>}</>}</>;
 }
 
 function QueueTable({ jobs, people, model, open }: { jobs: Row[]; people: Row[]; model: Row; open: (id: string) => void }) {

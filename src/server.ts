@@ -19,6 +19,7 @@ import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
 import { seedDemo } from './demo'
 import { intakeResponse } from './blotter/intake-page'
+import { consultationResponse } from './blotter/consultation-page'
 import { unsubscribeResponse } from './blotter/unsubscribe-page'
 import { runBulk } from './blotter/bulk-messages'
 import { clearIntakeChecks } from './blotter/intake'
@@ -42,6 +43,8 @@ export default withDemo<Bindings, ExportedHandler<Bindings>>({
     if (asset) return asset
     const intake = await intakeResponse(request, env)
     if (intake) return rejectedResponse(request, intake)
+    const consultation = await consultationResponse(request, env)
+    if (consultation) return rejectedResponse(request, consultation)
     const unsubscribe = await unsubscribeResponse(request, env)
     if (unsubscribe) return rejectedResponse(request, unsubscribe)
     const scim = await enterpriseScim(request,runtimeBindings(env))

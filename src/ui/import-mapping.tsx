@@ -2,12 +2,12 @@ import { type Row } from './common';
 
 export type ImportDecision = { action: 'create' | 'match'; clientId?: string };
 export type ImportDecisions = Record<string, ImportDecision>;
-export type ImportColumns = { headers: string[]; fields: string[]; defaults: Record<string, string> };
+export type ImportColumns = { headers: string[]; fields: string[]; defaults: Record<string, string>; sourceFormat?: string };
 
 export function ImportMapping({ columns, mapping, change }: { columns: ImportColumns; mapping: Record<string, string>; change: (field: string, source: string) => void }) {
   return <details open>
-    <summary>Map CSV columns</summary>
-    <p className="muted">Choose the source column for each client or contact field. Repeated client IDs group contacts into one entity. Unmapped columns remain in the protected original file.</p>
+    <summary>{columns.sourceFormat ? 'Map additional client fields' : 'Map CSV columns'}</summary>
+    <p className="muted">{columns.sourceFormat ? 'Choose columns for your firm’s client fields.' : 'Choose the source column for each client or contact field. Repeated client IDs group contacts into one entity.'} Unmapped columns remain in the protected original file.</p>
     <div className="grid">{columns.fields.map(field => <label key={field}>{field}{field === 'client_name' ? ' (required)' : ''}
       <select aria-label={field} value={mapping[field] ?? ''} onChange={event => change(field, event.target.value)}>
         <option value="">Ignore / not supplied</option>
@@ -28,7 +28,7 @@ export function ImportEntityDecision({ client, decision, change }: { client: Row
       }}>
         <option value="" disabled>Choose how to handle this entity</option>
         <option value="create">Keep separate: create a new entity</option>
-        {candidates.map(candidate => <option key={candidate.id} value={`match:${candidate.id}`}>Match existing: {candidate.name}</option>)}
+        {candidates.map(candidate => <option key={candidate.id} value={`match:${candidate.id}`}>Record source only: {candidate.name}</option>)}
       </select>
     </label>
     <ul>{candidates.map(candidate => <li key={candidate.id}>{candidate.name}: {candidate.reasons.join(', ')}</li>)}</ul>

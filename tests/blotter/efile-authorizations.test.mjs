@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { harness } from './harness.mjs';
-import { efileJourney } from './efile-authorizations-ui.mjs';
+import { efileJourney, handwrittenEfileJourney } from './efile-authorizations-ui.mjs';
 import { enroll } from './erasure-fixture.mjs';
 
 const address = name => [name, 'example.test'].join(String.fromCharCode(64));
@@ -88,7 +88,7 @@ test('Unsigned 8879 intake through HTTP and browser: immutable original and revi
     const ordinary=await h.json('/sub-statuses',{stage:'in_progress',name:'Ready to file label only'},h.owner);
     await s.move(j,ordinary.id);await s.move(raceJob,ordinary.id);
     const plan=await h.json(`/sub-statuses/${ordinary.id}/delete/preview`,{toStage:'in_progress',toSubStatusId:protectedStatus.id},h.owner);
-    assert.equal(plan.jobs.length,2);assert.match(plan.problems.join(' '),/KBA/);
+    assert.equal(plan.jobs.length,2);assert.match(plan.problems.join(' '),/individually after reviewing/);
     const priorJobs=await Promise.all([detail(h,j),detail(h,raceJob)]);
     await h.json(`/sub-statuses/${ordinary.id}/delete`,{toStage:'in_progress',toSubStatusId:protectedStatus.id,fingerprint:plan.fingerprint},h.owner,409);
     for(const [i,job] of [j,raceJob].entries())assert.deepEqual((await detail(h,job)).statusHistory,priorJobs[i].statusHistory);
@@ -100,7 +100,7 @@ test('Unsigned 8879 intake through HTTP and browser: immutable original and revi
     await h.json(`/jobs/${j.id}/status`,{stage:'waiting'},s.prep);
     await h.json('/automation/run',{},h.owner);
     const attempts=(await h.json('/automation',undefined,h.owner)).attempts.filter(a=>a.rule_id===rule.id);
-    assert.equal(attempts.length,1);assert.equal(attempts[0].status,'failed');assert.match(attempts[0].outcome,/KBA/);
+    assert.equal(attempts.length,1);assert.equal(attempts[0].status,'failed');assert.match(attempts[0].outcome,/staff session/);
     assert.equal((await detail(h,j)).job.open_stage,'waiting');
     // A designation racing a move cannot wrap an already-entered job or admit
     // a job through a target that became protected after its first read.
@@ -138,6 +138,20 @@ test('Unsigned 8879 intake through HTTP and browser: immutable original and revi
     assert.equal((await read()).record.signers[0].currentAuthority,false);
     await h.json(door(j),j.body,s.prep,409);
     assert.equal((await h.request('/api/blotter'+door(j)+'/original',undefined,s.prep)).status,409);
+    const originalHistory = await h.json(`/clients/${s.client.id}/history?kind=documents`, undefined, s.reviewer);
+    assert.ok(originalHistory.history.some(event => event.object_id === j.id && event.action === 'efile.unsigned_recorded'));
+    const comparison = await h.json(`/clients/compare?a=${s.foreign.id}&b=${s.client.id}`, undefined, h.owner);
+    const merge = await h.json('/clients/merge', {
+      survivor: s.foreign.id, merged: s.client.id, authority: 'Confirmed duplicate synthetic filings',
+      keep: Object.fromEntries(comparison.fields.filter(f => f.key !== 'source' && !f.same).map(f => [f.key, 'survivor'])),
+      contactAuthority: Object.fromEntries([...comparison.a.contacts, ...comparison.b.contacts].map(c => [c.id, 'Confirmed authority on the merged synthetic client'])),
+    }, h.owner);
+    await h.json('/access/people', { email: reviewerEmail, readOnly: false, clientIds: [s.foreign.id] }, h.owner);
+    assert.equal((await detail(h, j, s.reviewer)).job.client_id, s.foreign.id);
+    await h.json(door(j), undefined, s.reviewer, 404);
+    const mergedHistory = await h.json(`/clients/${s.foreign.id}/history?kind=documents`, undefined, s.reviewer);
+    assert.ok(mergedHistory.history.every(event => !event.action.startsWith('efile.')));
+    await h.json(`/clients/merges/${merge.id}/undo`, {}, h.owner);
     const codes=await enroll(h,h.owner),fresh=await h.login(owner);
     const refused=await h.send('/api/blotter'+door(uiJob),uiJob.body,fresh);
     assert.equal(refused.status,403);assert.equal((await refused.json()).mfa,'verify');
@@ -216,4 +230,180 @@ test('Unsigned 8879 custody: classified previews, no invented signed clock, hold
     const fenced=await harness();copies.push(fenced);
     await fenced.json('/restore',{archive,journal:later,confirm:'RESTORE'},fenced.owner,409);
   } finally {await h.close();for(const copy of copies)await copy.close();}
+});
+
+test('Handwritten 8879 completion through HTTP and browser: exact PDF, two spouses, independent review and retained evidence', async () => {
+  const h = await harness(), copies = [];
+  try {
+    const s = await fixture(h), j = await s.start(2025), path = door(j);
+    const protectedStatus = await h.json('/sub-statuses', { stage: 'in_progress', name: 'Ready to file', efileReady: true }, h.owner);
+    await h.json(path, j.body, s.prep);
+    const signedFile = async (...names) => {
+      const pdf = await PDFDocument.load(s.bytes);
+      names.forEach((name, index) => pdf.getPage(0).drawText(name, { x: 60, y: 600 - index * 35 }));
+      return { name: 'returned-8879.pdf', mime: 'application/pdf', contentBase64: Buffer.from(await pdf.save()).toString('base64') };
+    };
+    const partial = await signedFile(s.client.contacts[0].name), complete = await signedFile(...s.client.contacts.map(c => c.name));
+    const attach = { file: partial, previousId: null, matchesOriginal: true };
+    await h.json(path + '/signed', attach, s.prep, 403);
+    await h.json(path + '/signed', attach, h.owner, 403);
+    await h.json(path + '/signed', attach, s.outside, 404);
+    await h.json(path + '/signed', { ...attach, file: s.fileBody }, s.reviewer, 409);
+    await h.json(path + '/signed', { ...attach, matchesOriginal: false }, s.reviewer, 400);
+    const first = (await h.json(path + '/signed', attach, s.reviewer)).record.signed;
+    const attest = { signedId: first.id, contactId: s.client.contacts[0].id, confirmed: true };
+    await h.json(path + '/verify', { ...attest, contactId: s.foreign.contacts[0].id }, s.reviewer, 409);
+    const one = await h.json(path + '/verify', attest, s.reviewer);
+    assert.deepEqual(one.record.signers.map(c => c.signature), ['verified_handwritten', 'awaiting_verification']);
+    assert.equal(one.readyToFile, false);
+    assert.equal((await h.json(path + '/signed', attach, s.reviewer)).record.signed.id, first.id);
+    await s.move(j, protectedStatus.id, s.prep, 409);
+    const signatureAlerts = async () => (await h.json('/notifications', undefined, s.prep)).filter(n => n.job_id === j.id && n.kind === 'signature');
+    assert.equal((await signatureAlerts()).length, 0);
+    let work = await detail(h, j);
+    const requestId = work.requests[0].id;
+    await h.json(`/requests/${requestId}/decide`, { decision: 'accept' }, s.prep);
+    await h.json(`/jobs/${j.id}/steps`, { ordinal: 1, done: true }, s.prep);
+    const submit = async who => {
+      const d = await detail(h, j, who);
+      return h.json(`/jobs/${j.id}/submit`, { revision: d.job.revision }, who);
+    };
+    const review = (body, who, status = 200) => h.json(`/jobs/${j.id}/review`, body, who, status);
+    work = await submit(s.prep);
+    const decision = { decision: 'efile_ready', revision: work.job.revision, signedId: first.id, note: 'Independent filing review' };
+    await review(decision, s.reviewer, 409);
+    await review({ ...decision, decision: 'return' }, s.reviewer);
+    await handwrittenEfileJourney(h, { ...s, job: j, protectedStatus, file: complete, submit: async () => {
+      const before = await h.json(path, undefined, s.reviewer);
+      assert.notEqual(before.record.signed.id, first.id);
+      assert.deepEqual(before.record.signers.map(c => [c.signature, c.verification.by]), [
+        ['verified_handwritten', reviewerEmail], ['verified_handwritten', reviewerEmail],
+      ]);
+      await h.json(path + '/verify', attest, s.reviewer, 409);
+      await h.json(path + '/verify', { ...attest, signedId: before.record.signed.id }, s.reviewer);
+      await s.move(j, protectedStatus.id, s.prep, 409);
+      const ownSubmission = await submit(s.reviewer);
+      const ownReview = { ...decision, revision: ownSubmission.job.revision, signedId: before.record.signed.id };
+      await review(ownReview, s.reviewer, 403);
+      await review({ ...ownReview, decision: 'return' }, s.reviewer);
+      await submit(s.prep);
+    } });
+    const after = await h.json(path, undefined, s.reviewer), signed = after.record.signed;
+    assert.equal(after.readyToFile, true);
+    assert.equal(signed.reviewedBy, reviewerEmail);
+    assert.equal((await detail(h, j)).job.sub_status_id, protectedStatus.id);
+    assert.equal((await detail(h, j)).deadline.filing_recorded_at, null);
+    const signedPath = id => '/api/blotter' + path + '/signed/' + id;
+    assert.equal((await h.request(signedPath(signed.id), undefined, s.outside)).status, 404);
+    const earlier = await h.request(signedPath(first.id), undefined, s.reviewer);
+    assert.equal(earlier.status, 200);
+    assert.equal(Buffer.from(await earlier.arrayBuffer()).toString('base64'), partial.contentBase64);
+    await h.json(`/jobs/${j.id}/steps`, { ordinal: 1, done: false }, s.prep);
+    const reopened = await detail(h, j);
+    assert.equal(reopened.job.sub_status_id, null);
+    assert.ok(reopened.statusHistory.some(e => e.from_sub_status_id === protectedStatus.id && e.to_sub_status_id === null));
+    await h.json(`/jobs/${j.id}/steps`, { ordinal: 1, done: true }, s.prep);
+    await s.move(j, protectedStatus.id, s.prep, 409);
+    work = await submit(s.prep);
+    await review({ ...decision, revision: work.job.revision, signedId: signed.id }, s.reviewer);
+    await s.move(j, protectedStatus.id);
+    const alerts = await signatureAlerts();
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0].delivery, /in-app only/);
+    assert.match(alerts[0].summary, /Both handwritten Form 8879 signatures verified/);
+    await h.json(path + '/signed', { ...attach, previousId: signed.id }, s.reviewer, 409);
+    await h.json(`/files/${signed.id}/erase`, { confirm: signed.fileName, reason: 'Early request' }, h.owner, 409);
+    await h.json(`/files/${j.file.id}/erase`, { confirm: s.fileBody.name, reason: 'Early request' }, h.owner, 409);
+    const expire = (id, status) => h.json('/retention/ready/confirm', { kind: 'efile_auth', id, reason: 'Confirm expiry' }, h.owner, status);
+    await expire(signed.id, 409);
+    await h.json('/retention/periods', { class: 'efile_auth', years: 3, reason: 'Use the recorded return retention floor' }, h.owner);
+
+    const ordinaryJob = await s.start(2024);
+    const ordinary = await h.json('/sub-statuses', { stage: 'in_progress', name: 'Preparing a return' }, h.owner);
+    await s.move(ordinaryJob, ordinary.id);
+    const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    assert.equal(snapshotRows(archive, 'b_jobs').find(row => row.id === j.id).sub_status_id, protectedStatus.id);
+    const restored = await harness();
+    copies.push(restored);
+    const restoredImport = await restored.json('/restore', { archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
+    assert.deepEqual(restoredImport.safetyChanges.find(c => c.table === 'b_jobs' && c.column === 'sub_status_id'),
+      { table: 'b_jobs', column: 'sub_status_id', value: null, rows: 1 });
+    const history = await restored.json(path, undefined, restored.owner);
+    assert.deepEqual([history.record.restored, history.readyToFile, history.record.signed.sha256], [true, false, signed.sha256]);
+    assert.equal((await detail(restored, j)).job.sub_status_id, null);
+    assert.equal((await detail(restored, ordinaryJob)).job.sub_status_id, ordinary.id);
+    assert.ok((await detail(restored, j)).statusHistory.some(e => e.to_sub_status_id === protectedStatus.id));
+    await restored.json(`/jobs/${j.id}/status`, { stage: 'in_progress', subStatusId: protectedStatus.id }, restored.owner, 409);
+    for (const [recordId, file] of [[signed.id, complete], [first.id, partial]]) {
+      const response = await restored.request(signedPath(recordId), undefined, restored.owner);
+      assert.equal(response.status, 200);
+      assert.equal(Buffer.from(await response.arrayBuffer()).toString('base64'), file.contentBase64);
+    }
+    await restored.json(path + '/verify', { ...attest, signedId: signed.id }, restored.owner, 403);
+    const contact = s.client.contacts[0];
+    await h.json(`/clients/${s.client.id}/contacts`, { id: contact.id, revision: contact.revision, signer: false }, h.owner);
+    assert.equal((await detail(h, j)).job.sub_status_id, null);
+    await s.move(j, protectedStatus.id, s.prep, 409);
+
+    const ack = await h.json(`/requests/${requestId}/files`, { name: 'irs-acknowledgment.txt', mime: 'text/plain', contentBase64: Buffer.from('Synthetic IRS acknowledgment').toString('base64') }, s.prep);
+    await h.json(`/jobs/${j.id}/deadline/filing`, { fileId: ack.id, submissionId: 'synthetic-8879-return', acceptedOn: '2026-07-02' }, s.prep);
+    work = await submit(s.prep);
+    await review({ revision: work.job.revision, decision: 'signoff', note: 'Independent final sign-off' }, s.reviewer);
+    const otherWork = await detail(h, ordinaryJob, s.prep);
+    await h.json(`/requests/${otherWork.requests[0].id}/decide`, { decision: 'accept' }, s.prep);
+    await h.json(`/jobs/${ordinaryJob.id}/steps`, { ordinal: 1, done: true }, s.prep);
+    const otherSubmission = await h.json(`/jobs/${ordinaryJob.id}/submit`, {}, s.prep);
+    await h.json(`/jobs/${ordinaryJob.id}/review`, { revision: otherSubmission.job.revision, decision: 'signoff', note: 'Independent final sign-off' }, s.reviewer);
+    const client = await h.json(`/clients/${s.client.id}/detail`, undefined, h.owner);
+    await h.json(`/clients/${s.client.id}/lifecycle`, { lifecycle: 'archived', revision: client.revision }, h.owner);
+    const preview = await h.json(`/clients/${s.client.id}/erasure/preview`, undefined, h.owner);
+    assert.equal(preview.eligible, true, preview.blockers.join(' '));
+    assert.equal(preview.classes.find(c => c.class === 'efile_auth').retained, 2);
+    assert.ok(preview.externalCopies.some(c => c.source === 'efile-signed-downloads' && c.holder.includes(reviewerEmail)));
+    assert.ok(preview.externalCopies.some(c => c.source === 'archive-downloads'));
+    const authorizationRecords = preview.records.filter(r => r.class === 'efile_auth');
+    assert.equal(authorizationRecords.length, 2);
+    for (const record of authorizationRecords) {
+      assert.equal(record.clock, '2026-07-02');
+      assert.equal(record.expiry, '2029-07-02');
+    }
+    await expire(signed.id, 409);
+
+    await h.json(`/clients/${s.client.id}/erasure`, { planHash: preview.planHash, confirm: s.client.name, reason: 'Client requested erasure' }, h.owner);
+    const later = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const archivedPdf = snapshotRows(later, 'b_efile_signed_pdfs').find(row => row.id === signed.id);
+    assert.equal(archivedPdf.sha256, createHash('sha256').update(Buffer.from(complete.contentBase64, 'base64')).digest('hex'));
+    assert.equal(archivedPdf.signed_base64, complete.contentBase64);
+    assert.equal(archivedPdf.reviewed_by, reviewerEmail);
+    assert.equal(JSON.parse(archivedPdf.verifications).length, 2);
+    assert.ok(snapshotRows(later, 'b_efile_signed_pdfs').some(row => row.id === first.id && row.signed_base64 === partial.contentBase64));
+    assert.equal((await h.request(signedPath(signed.id), undefined, s.reviewer)).status, 404);
+    assert.equal((await h.request(signedPath(signed.id), undefined, h.owner)).status, 200);
+    await expire(signed.id, 409);
+
+    // Move only the source dates into the past to exercise confirmation without advancing the Worker clock.
+    await h.db.batch([
+      h.db.prepare('DROP TRIGGER b_jobs_signed_off'),
+      h.db.prepare("UPDATE b_jobs SET due_date='2019-04-15' WHERE id=?").bind(j.id),
+      h.db.prepare((await h.db.prepare("SELECT sql FROM sqlite_master WHERE name='b_jobs_signed_off'").first()).sql),
+      h.db.prepare("UPDATE b_job_deadlines SET original_due='2019-04-15',relief_due=NULL,filing_accepted_on='2019-04-01' WHERE job_id=?").bind(j.id),
+    ]);
+    const ready = (await h.json('/retention/ready', undefined, h.owner)).ready.find(r => r.id === signed.id);
+    assert.deepEqual([ready.clock, ready.expiry], ['2019-04-15', '2022-04-15']);
+    const hold = await h.json(`/clients/${s.foreign.id}/retention`, {
+      kind: 'hold', scope: 'class', class: 'efile_auth', firmWide: true, reason: 'Record preservation', owner, reviewDate: '2099-01-01',
+    }, h.owner);
+    await expire(signed.id, 409);
+    await h.json(`/retention/${hold.id}/release`, { reason: 'Preservation reviewed' }, h.owner);
+    assert.ok((await expire(signed.id, 200)).effects.some(e => e.table === 'b_efile_signed_pdfs' && e.count === 1));
+    assert.ok((await expire(first.id, 200)).effects.some(e => e.table === 'b_efile_authorizations' && e.count === 1));
+    const expired = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+    const erasedPdf = snapshotRows(expired, 'b_efile_signed_pdfs').find(row => row.id === signed.id);
+    assert.deepEqual([erasedPdf.signed_base64, erasedPdf.verifications, erasedPdf.sha256, erasedPdf.reviewed_by], [null, '[]', signed.sha256, reviewerEmail]);
+    assert.ok(erasedPdf.erased_at);
+    assert.equal((await h.request(signedPath(signed.id), undefined, h.owner)).status, 404);
+    const fenced = await harness();
+    copies.push(fenced);
+    await fenced.json('/restore', { archive: later, journal: expired, confirm: 'RESTORE' }, fenced.owner, 409);
+  } finally { await h.close(); for (const copy of copies) await copy.close(); }
 });

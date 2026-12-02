@@ -1,12 +1,10 @@
 name: Verify
 
-# Candidate pushes run the full wall. Green push evidence lets main, duplicate
-# PRs and exact-tree pushes reuse it. Build and shared checks run once; Blotter
-# file shards consume the same emitted Worker.
+# Branch pushes are the automatic verification trigger. Green push evidence
+# lets main and exact-tree pushes reuse it. The file shards use one Worker build.
 on:
   push:
     branches: ['**']
-  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -21,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
+  group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:

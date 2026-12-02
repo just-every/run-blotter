@@ -18,6 +18,7 @@ test('the run site builds, its primary action opens /run, and every link and fil
   const home = readFileSync(join(site, 'index.html'), 'utf8')
   assert.match(home, /<a class="run-button" href="\/run">/, 'the homepage leads with Run Blotter to /run')
   assert.doesNotMatch(home, /localhost|127\.0\.0\.1|RER_[A-Z]/, 'the homepage shows no local-run output')
+  assert.match(home, /Each return kept its reviewer and due date/, 'the capacity example describes the scope of approval')
   assert.ok(served('run') && served('docs'), '/run and /docs are built')
   const all = pages(site)
   assert.ok(all.length > 3, 'the homepage, /run, the docs and the not-found page')

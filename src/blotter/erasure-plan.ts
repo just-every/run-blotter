@@ -10,7 +10,11 @@ import { active, firmToday } from './client-retention';
 import { lit, retained, rowsOf, selectors, steps, suppressionDigest, unheld, type Context, type Held, type Step } from './erasure-scope';
 import { identityOf } from './retained-records';
 import { clocks } from './retention-clock';
+import { taxDomeErasure, TAXDOME_ERASURE_LABEL } from './imports/taxdome-erasure';
+import { integrationFamilySql } from './integration-policy';
 import { digest, insist, now, rows, stmt, type Actor, type Data } from './model';
+import { karbonErasure } from './imports/karbon-erasure';
+import { KARBON_VERSION } from './imports/mapped-source';
 
 const count = async (db: D1Database, table: string, where: string) => rowsOf(await stmt(db, `SELECT count(*) n FROM ${table} WHERE ${where}`).first<Data>());
 
@@ -28,8 +32,16 @@ async function auditedValues(db: D1Database, clientId: string) {
 
 /** The marks that preserve records: the client, record classes (this client or the whole firm), jobs and files. */
 async function heldBy(db: D1Database, clientId: string, today: string) {
-  const marks = await rows(db, `SELECT id,scope,target_id,class,kind,until,owner,review_date,reason,placed_by FROM b_retention_marks WHERE (client_id=? OR (client_id IS NULL AND scope='class')) AND ${active(today)} ORDER BY placed_at,id`, clientId);
-  const held: Held = { client: marks.some(m => m.scope === 'client'), classes: marks.filter(m => m.scope === 'class').map(m => String(m.class)), jobs: marks.filter(m => m.scope === 'job').map(m => String(m.target_id)), files: marks.filter(m => m.scope === 'file'||m.scope==='signature').map(m => String(m.target_id)) };
+  const marks = await rows(db, `SELECT id,client_id,scope,target_id,class,kind,until,owner,review_date,reason,placed_by
+    FROM b_retention_marks WHERE (client_id=? OR (client_id IS NULL AND scope='class')
+      OR ((scope='client' OR (scope='class' AND class='prospect')) AND client_id IN
+        (SELECT client_id FROM b_prospects WHERE client_id IN ${integrationFamilySql(lit(clientId))}))) AND ${active(today)}
+    ORDER BY placed_at,id`, clientId);
+  const current = marks.filter(m => !m.client_id || m.client_id === clientId);
+  const held: Held = { client: current.some(m => m.scope === 'client'), classes: current.filter(m => m.scope === 'class').map(m => String(m.class)),
+    jobs: current.filter(m => m.scope === 'job').map(m => String(m.target_id)),
+    files: current.filter(m => m.scope === 'file' || m.scope === 'signature').map(m => String(m.target_id)),
+    prospectClients: marks.filter(m => m.client_id && m.client_id !== clientId).map(m => String(m.client_id)) };
   return { marks, held };
 }
 
@@ -69,11 +81,22 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   const at = now(), today = await firmToday(db), { marks, held } = await heldBy(db, clientId, today);
   const label = 'Erased client ' + [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, '0')).join('');
   const x: Context = { client: clientId, today, at, who: actor.email, reason: '', label, held };
+  const redactImports = !held.client && !held.classes.some(cls => cls === 'contact' || cls === 'structure');
+  const hasKarbonImports = await stmt(db, 'SELECT 1 FROM ik_jobs WHERE mapping_version=? LIMIT 1', KARBON_VERSION).first();
+  const karbon = hasKarbonImports ? await karbonErasure(db, actor, clientId) : undefined;
+  const custody = redactImports ? karbon : undefined;
+  const karbonSteps = [
+    { table: 'ik_jobs', label: 'Karbon journal source records and undo evidence', count: karbon?.count ?? 0 },
+    { table: 'ik_originals', label: 'Original Karbon workbooks containing these records (other clients’ records stay)', count: karbon?.originals ?? 0 },
+  ].filter(step => step.count > 0);
   const values = await auditedValues(db, clientId);
-  const audited = values.length ? { where: values.map(v => `instr(detail,${lit(v)})>0`).join(' OR '), set: 'detail=' + values.reduce((expr, v) => `replace(${expr},${lit(v)},'[erased]')`, 'detail') } : null;
+  // Segment export audits contain only stable IDs. Keep those copy references
+  // even when one happens to contain the same text as a name being erased.
+  const audited = values.length ? { where: `action<>'client_segment.exported' AND (${values.map(v => `instr(detail,${lit(v)})>0`).join(' OR ')})`, set: 'detail=' + values.reduce((expr, v) => `replace(${expr},${lit(v)},'[erased]')`, 'detail') } : null;
   const list = steps(x, audited), free = unheld(x, audited);
   const counts: { table: string; action: Step['action']; label: string; cls: string; count: number; preserved: number }[] = [];
   for (const [n, step] of list.entries()) counts.push({ table: step.table, action: step.action, label: step.label, cls: step.cls, count: await count(db, step.table, step.where), preserved: Math.max(0, await count(db, free[n].table, free[n].where) - await count(db, step.table, step.where)) });
+  for (const step of karbonSteps) counts.push({ ...step, action: 'redact', cls: 'structure', count: redactImports ? step.count : 0, preserved: redactImports ? 0 : step.count });
   const s = selectors(x), carry = rowsOf(await stmt(db, `SELECT count(*) n FROM (SELECT o.id ${carrySql(x).from} GROUP BY o.id)`).first<Data>());
   const withdrawn = await withdrawnAddresses(db, x);
   const keep: { key: string; cls: ClientClass; label: string; reason: string; owner: string; count: number }[] = [];
@@ -89,8 +112,14 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   if (client.lifecycle !== 'archived') blockers.push('Archive the client before requesting erasure');
   blockers.push(...await openWork(db, clientId));
   if (client.merged_into) blockers.push('This client was merged into another. Erase the surviving client: erasure covers it and every record merged into it.');
+  const importCustody = !blockers.length && !held.client && !held.classes.includes('structure')
+    ? await taxDomeErasure(db, actor, clientId)
+    : undefined;
+  if (importCustody && held.classes.includes('contact')) blockers.push('Release the contact hold before erasing the client. The TaxDome original contains both account and contact data.');
   // Which marks preserve what, so the preview can say held with the hold.
-  const holders = (cls: string) => marks.filter(m => m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file').map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
+  const holders = (cls: string) => marks.filter(m => (!m.client_id || m.client_id === clientId || cls === 'prospect')
+    && (m.scope === 'client' || (m.scope === 'class' && m.class === cls) || m.scope === 'job' || m.scope === 'file'))
+    .map(m => ({ id: m.id, scope: m.scope, kind: m.kind, owner: m.owner, reason: m.reason }));
   const classes = (Object.keys(CLIENT_CLASSES) as ClientClass[]).map(cls => {
     const mine = counts.filter(c => c.cls === cls);
     return { class: cls, label: CLIENT_CLASSES[cls], removed: mine.filter(c => c.action !== 'redact').reduce((n, c) => n + c.count, 0), marker: mine.filter(c => c.action === 'redact').reduce((n, c) => n + c.count, 0),
@@ -103,11 +132,13 @@ export async function plan(db: D1Database, actor: Actor, clientId: string) {
   // The sealed remainder is needed when a retained or held record still names the client.
   const remainder = !held.client && (keep.some(k => k.count > 0) || heldTotal > 0);
   const body = { client: { ref: clientId.slice(0, 8), revision: client.revision }, counts: counts.map(({ table, action, count, preserved }) => ({ table, action, count, preserved })), classes, carried: carry, retained: retainedAll.map(({ key, count }) => ({ key, count })),
-    marks: marks.map(m => m.id), records: records.map(r => [r.id, r.expiry]), copies: copies.map(c => c.id), observed: observed.map(o => [o.source, o.owner, o.count]), digests: withdrawn.length, blockers };
+    marks: marks.map(m => m.id), records: records.map(r => [r.id, r.expiry]), copies: copies.map(c => c.id), observed: observed.map(o => [o.source, o.owner, o.count]), digests: withdrawn.length, importCustody: importCustody && { records: importCustody.records, jobs: importCustody.jobs }, blockers,
+    ...karbonSteps.length ? { karbon: karbon?.snapshot, karbonSteps } : {} };
   const planHash = await digest(JSON.stringify(body));
   const eligible = blockers.length === 0;
-  return { x, client, list, audited, counts, carry, withdrawn, retained: retainedAll, marks, copies, observed, records, blockers, totals, planHash, remainder, held, classes, heldTotal, fingerprint: await fingerprint(db),
-    preview: { client: { id: clientId, ref: clientId.slice(0, 8), name: client.name, lifecycle: client.lifecycle }, eligible, blockers, erase: counts.filter(c => c.count > 0).map(({ table, action, label, cls, count }) => ({ table, action, label, class: cls, count })),
+  const importStep = importCustody && eligible ? [{ table: 'ik_jobs', action: 'redact', label: TAXDOME_ERASURE_LABEL, class: 'structure', count: importCustody.records }] : [];
+  return { x, client, list, audited, counts, carry, withdrawn, retained: retainedAll, marks, copies, observed, records, blockers, totals, planHash, remainder, held, classes, heldTotal, custody, redactImports, karbonSteps, importCustody, fingerprint: await fingerprint(db),
+    preview: { client: { id: clientId, ref: clientId.slice(0, 8), name: client.name, lifecycle: client.lifecycle }, eligible, blockers, erase: [...counts.filter(c => c.count > 0).map(({ table, action, label, cls, count }) => ({ table, action, label, class: cls, count })), ...importStep],
       classes, totals, withdrawalsCarried: carry, retained: retainedAll, records: records.map(r => ({ ...r, class: r.cls })), holds: marks, held: counts.filter(c => c.preserved > 0).map(c => ({ table: c.table, label: c.label, class: c.cls, count: c.preserved })),
       suppressionDigests: withdrawn.length, sealedRemainder: remainder,
       externalCopies: [...copies.map(c => ({ ...c, source: 'principal-recorded', status: c.closed_at ? 'closed' : 'open', action: c.closed_at ? 'confirmed deleted by the principal' : `Not erased by Blotter; ${c.holder} must delete it` })),

@@ -174,3 +174,203 @@ test('AUTOMATE-001 / BASE-001: actual Worker interruption after provider accepta
   await s.run();assert.equal(h.mails.length,sends);assert.equal((await s.state()).attempts.find(a=>a.id===interrupted.id).status,'held');
  } finally {release?.();await h.close();}
 });
+
+test('FOLLOWUP-001 / MSG-001 / BASE-001: approved portal reminders recheck uploads and current templates, then escalate once', async () => {
+ const h = await harness(), copies = [];
+ try {
+  const s = await fixture(h, 'W-2\nBank statement'), job = await s.start();
+  const otherJob = await s.start(s.client.id, '2025-01-01');
+  const otherContact = await h.json(`/clients/${s.client.id}/contacts`, {
+   name: 'Morgan Lee', email: 'morgan@example.test', roles: ['bookkeeping'], authorized: true, portal: true, requestConsent: true, emailConsent: true,
+  }, h.owner);
+  const foreignContact = await h.json(`/clients/${s.outside.id}/contacts`, {
+   name: 'Alex Rivera', email: 'alex@example.test', roles: ['primary'], authorized: true, portal: true, requestConsent: true, emailConsent: true,
+  }, h.owner);
+  const contact = s.client.contacts[0];
+  const linkFor = async (jobId, contactId, target = h) => {
+   const reminder = await target.json(`/jobs/${jobId}/reminders`, {contactId}, target.owner);
+   return '/portal/' + new URL(reminder.portalUrl).pathname.split('/').at(-1);
+  };
+  const alerts = async (cookie, jobId = job.id) => (await h.json('/notifications', undefined, cookie))
+   .filter(n => n.kind === 'document_followup' && n.job_id === jobId);
+  const firstAt = '2027-01-08T12:00:00.000Z';
+  const firstTemplate = await h.json(`/messages/templates/${s.message.id}/copy`, {name: 'First document reminder'}, h.owner);
+  const action = {kind: 'document_followup', jobId: job.id, contactId: contact.id, intervalHours: 24, templateIds: [s.message.id, s.message.id]};
+  const body = {
+   name: 'Cedar Lane LLC missing year-end documents', clientIds: [s.client.id], trigger: {kind: 'due', at: firstAt},
+   action: {...action, templateIds: [firstTemplate.id, s.message.id]},
+  };
+  await h.json('/automation/preview', body, s.reviewer, 403);
+  await h.json('/automation/preview', {...body, clientIds: [s.outside.id]}, h.owner, 409);
+  await h.json('/automation/preview', {...body, action: {...body.action, contactId: foreignContact.id}}, h.owner, 409);
+  await h.json('/automation/preview', {...body, action: {...body.action, templateIds: Array(6).fill(s.message.id)}}, h.owner, 400);
+  const noLink = await h.json('/automation/preview', body, h.owner);
+  assert.match(noLink.previews[0].error, /secure upload link/);
+  const unready = await h.json('/automation', {...body, fingerprint: noLink.fingerprint}, h.owner);
+  assert.match((await h.json(`/automation/${unready.id}/activate`, {}, h.owner, 409)).error, /secure upload link/);
+  const portal = await linkFor(job.id, contact.id), otherPortal = await linkFor(job.id, otherContact.id);
+  const otherJobPortal = await linkFor(otherJob.id, contact.id);
+  const foreignJob = await s.start(s.outside.id);
+  const foreignPortal = await linkFor(foreignJob.id, foreignContact.id);
+  const view = () => h.json(portal);
+  const upload = (request, path = portal) => h.json(`${path}/requests/${request.id}`, {
+   name: 'document.txt', mime: 'text/plain', contentBase64: Buffer.from('Requested document').toString('base64'),
+  });
+  const preview = await h.json('/automation/preview', body, h.owner);
+  assert.deepEqual(preview.jobs.map(j => j.id), [job.id]);
+  assert.deepEqual(preview.previews.map(p => [p.step, p.to]), [[1, contact.email], [2, contact.email]]);
+  assert.match(preview.previews[0].body, /- W-2\n- Bank statement/);
+  const rule = await h.json('/automation', {...body, fingerprint: preview.fingerprint}, h.owner);
+  await h.scheduled(firstAt);
+  assert.deepEqual((await view()).messages, [], 'A draft cannot send');
+  await h.json(`/automation/${rule.id}/activate`, {}, s.reviewer, 403);
+  await h.json(`/automation/${rule.id}/activate`, {}, h.owner);
+
+  const mailCount = h.mails.length;
+  await h.scheduled('2027-01-08T11:59:59Z');
+  assert.deepEqual((await view()).messages, []);
+  await h.scheduled(firstAt);
+  await h.scheduled(firstAt);
+  const first = await view();
+  assert.equal(first.messages.length, 1);
+  assert.equal(first.messages[0].body, 'Please upload - W-2\n- Bank statement at this secure page');
+  const w2 = first.requests.find(r => r.label === 'W-2');
+  await upload(w2);
+  assert.equal((await view()).requests.find(r => r.id === w2.id).status, 'received');
+
+  const attachments = [{name: 'upload-help.txt', mime: 'text/plain', contentBase64: Buffer.from('Upload instructions').toString('base64')}];
+  await h.json(`/messages/templates/${s.message.id}`, {
+   subject: 'Still needed for {{client_name}}', body: 'Hi {{contact_first_name}}, we still need:\n{{outstanding_requests}}', attachments,
+  }, h.owner);
+  await h.json(`/automation/${rule.id}/pause`, {}, h.owner);
+  await h.json(`/messages/templates/${firstTemplate.id}/delete`, {}, h.owner);
+  await h.scheduled('2027-01-09T12:00:00Z');
+  assert.deepEqual((await view()).messages, first.messages);
+  await h.json(`/automation/${rule.id}/activate`, {}, h.owner);
+  await h.scheduled('2027-01-09T12:00:00Z');
+  await h.scheduled('2027-01-09T12:00:00Z');
+  const second = (await view()).messages;
+  assert.equal(second.length, 2);
+  assert.deepEqual(second[0], first.messages[0]);
+  assert.equal(second[1].subject, 'Still needed for Cedar Lane LLC');
+  assert.equal(second[1].body, 'Hi Alex, we still need:\n- Bank statement');
+  assert.deepEqual((await h.json(otherPortal)).messages, []);
+  assert.deepEqual((await h.json(otherJobPortal)).messages, []);
+  assert.deepEqual((await h.json(foreignPortal)).messages, []);
+  const filePath = `/messages/${second[1].id}/files/${second[1].files[0].ordinal}`;
+  const download = await h.request('/api/blotter' + portal + filePath);
+  assert.equal(download.status, 200);
+  assert.equal(await download.text(), 'Upload instructions');
+  assert.equal((await h.request('/api/blotter' + otherPortal + filePath)).status, 404);
+  assert.equal((await h.request('/api/blotter' + foreignPortal + filePath)).status, 404);
+  assert.deepEqual(await alerts(s.reviewer), []);
+  await h.scheduled('2027-01-10T11:59:59Z');
+  assert.deepEqual(await alerts(s.reviewer), []);
+
+  await h.restart();
+  await h.scheduled('2027-01-10T12:00:00Z');
+  await h.scheduled('2027-01-10T12:00:00Z');
+  await h.scheduled('2027-01-11T12:00:00Z');
+  assert.deepEqual((await view()).messages, second);
+  assert.deepEqual((await alerts(s.reviewer)).map(n => n.summary), ['Document requests are still outstanding after the final portal reminder.']);
+  assert.deepEqual(await alerts(s.prep), []);
+  assert.equal(h.mails.length, mailCount, 'Portal reminders and default in-app escalation send no email');
+  const history = (await s.state()).attempts.filter(a => a.rule_id === rule.id);
+  assert.deepEqual(history.map(a => a.status), ['succeeded', 'succeeded', 'succeeded']);
+  assert.match(history[0].outcome, /reviewer alerted/);
+  const completed = (await s.state()).rules.find(r => r.id === rule.id);
+  assert.equal(completed.used, 2);
+  assert.equal(completed.followup_status, 'completed');
+  assert.equal(completed.recipient_email, contact.email);
+  await h.json(`/automation/${rule.id}/activate`, {}, h.owner, 409);
+  const activity = (await h.json(`/clients/${s.client.id}/history`, undefined, h.owner)).history
+   .filter(e => e.action === 'automation.document_followup' && JSON.parse(e.detail).ruleId === rule.id);
+  assert.equal(activity.length, 3);
+  assert.ok(activity.every(e => e.job_id === job.id && e.actor.includes('owner@example.test')));
+
+  // Completing the other job between its steps stops both reminders and escalation.
+  const answered = await s.rule({kind: 'due', at: '2027-01-12T12:00:00Z'}, {...action, jobId: otherJob.id});
+  await h.scheduled('2027-01-12T12:00:00Z');
+  for (const item of (await h.json(otherJobPortal)).requests) await upload(item, otherJobPortal);
+  await h.scheduled('2027-01-13T12:00:00Z');
+  await h.scheduled('2027-01-14T12:00:00Z');
+  assert.equal((await h.json(otherJobPortal)).messages.length, 1);
+  assert.deepEqual(await alerts(s.reviewer, otherJob.id), []);
+  assert.deepEqual((await s.state()).attempts.filter(a => a.rule_id === answered.id).map(a => a.status), ['stopped', 'succeeded']);
+
+  // A due reminder with an unresolved placeholder is held for the principal.
+  const revokeConsent = await s.rule({kind: 'due', at: '2027-01-17T12:00:00Z'}, {...action, contactId: otherContact.id});
+  const blocked = await s.rule({kind: 'due', at: '2027-01-15T12:00:00Z'}, action);
+  await h.json(`/messages/templates/${s.message.id}`, {
+   subject: 'Missing information', body: '{{invoice_amount}}\n{{outstanding_requests}}',
+  }, h.owner);
+  await h.scheduled('2027-01-15T12:00:00Z');
+  await h.scheduled('2027-01-16T12:00:00Z');
+  assert.deepEqual((await view()).messages, second);
+  const held = (await s.state()).attempts.filter(a => a.rule_id === blocked.id);
+  assert.deepEqual(held.map(a => a.status), ['blocked']);
+  assert.match(held[0].outcome, /invoice amount/);
+  assert.equal((await alerts(h.owner)).length, 1);
+
+  const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+  assert.ok(archive.includes('automation.document_followup'));
+  assert.ok(!archive.includes(portal.split('/').at(-1)));
+  const copy = await harness(); copies.push(copy);
+  await copy.json('/restore', {archive, confirm: 'RESTORE', acknowledge: 'erasure history unverified: supply your latest erasure journal'}, copy.owner);
+  await copy.scheduled('2027-01-20T12:00:00Z');
+  const restored = await copy.json('/automation', undefined, copy.owner);
+  assert.equal(restored.rules.find(r => r.id === rule.id).status, 'paused');
+  assert.equal(restored.rules.find(r => r.id === revokeConsent.id).status, 'paused');
+  assert.equal(restored.attempts.filter(a => a.rule_id === revokeConsent.id).length, 0);
+  assert.deepEqual(restored.attempts.filter(a => a.rule_id === rule.id), history);
+  assert.deepEqual(restored.rules.find(r => r.id === rule.id).definition, completed.definition);
+  const restoredJob = await copy.json(`/jobs/${job.id}`, undefined, copy.owner);
+  assert.deepEqual(restoredJob.portal.messages, (await s.detail(job.id)).portal.messages);
+  assert.ok(restoredJob.portal.messages.every(m => m.recipient_contact_id === contact.id));
+  assert.deepEqual(restoredJob.links, []);
+  const restoredPortal = await linkFor(job.id, contact.id, copy);
+  const restoredOther = await linkFor(job.id, otherContact.id, copy);
+  assert.deepEqual((await copy.json(restoredPortal)).messages, second);
+  assert.deepEqual((await copy.json(restoredOther)).messages, []);
+  assert.equal(await (await copy.request('/api/blotter' + restoredPortal + filePath)).text(), 'Upload instructions');
+  assert.equal((await copy.request('/api/blotter' + restoredOther + filePath)).status, 404);
+
+  await h.json(`/clients/${s.client.id}/contacts`, {id: otherContact.id, revision: otherContact.revision, requestConsent: false}, h.owner);
+  await h.json(otherPortal, undefined, undefined, 404);
+  await h.scheduled('2027-01-17T12:00:00Z');
+  await h.scheduled('2027-01-17T12:00:00Z');
+  assert.deepEqual((await s.detail(job.id)).portal.messages, restoredJob.portal.messages);
+  const revoked = (await s.state()).attempts.filter(a => a.rule_id === revokeConsent.id);
+  assert.deepEqual(revoked.map(a => a.status), ['blocked']);
+  assert.match(revoked[0].outcome, /authorized contact with consent/);
+  assert.equal((await alerts(h.owner)).length, 2);
+
+  await h.json(`/messages/templates/${s.message.id}`, {
+   subject: 'Outstanding documents', body: 'Please upload:\n{{outstanding_requests}}',
+  }, h.owner);
+  const pending = await s.rule({kind: 'due', at: '2027-02-01T12:00:00Z'}, action);
+  await upload((await view()).requests.find(r => r.label === 'Bank statement'));
+  for (const current of [job, otherJob]) {
+   const detail = await s.detail(current.id);
+   for (const request of detail.requests) await h.json(`/requests/${request.id}/decide`, {decision: 'accept'}, s.prep);
+   for (const step of detail.steps) await h.json(`/jobs/${current.id}/steps`, {ordinal: step.ordinal, done: true}, s.prep);
+   const submitted = await h.json(`/jobs/${current.id}/submit`, {revision: (await s.detail(current.id)).job.revision}, s.prep);
+   await h.json(`/jobs/${current.id}/review`, {revision: submitted.job.revision, decision: 'signoff', note: 'Documents reconciled'}, s.reviewer);
+  }
+  const client = await h.json(`/clients/${s.client.id}/detail`, undefined, h.owner);
+  await h.json(`/clients/${s.client.id}/lifecycle`, {lifecycle: 'archived', revision: client.revision}, h.owner);
+  assert.equal((await s.state()).rules.find(r => r.id === pending.id).status, 'paused');
+  const erasure = await h.json(`/clients/${s.client.id}/erasure/preview`, undefined, h.owner);
+  await h.json(`/clients/${s.client.id}/erasure`, {planHash: erasure.planHash, confirm: s.client.name, reason: 'Client request'}, h.owner);
+  await h.json(portal, undefined, undefined, 404);
+  const erasedArchive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
+  assert.ok(!erasedArchive.includes('Hi Alex, we still need'));
+  assert.ok(!erasedArchive.includes(body.name));
+  assert.equal((await s.state()).rules.find(r => r.id === rule.id).status, 'revoked');
+  const denied = await harness(); copies.push(denied);
+  await denied.json('/restore', {archive, journal: erasedArchive, confirm: 'RESTORE'}, denied.owner, 409);
+ } finally {
+  await h.close();
+  for (const copy of copies) await copy.close();
+ }
+});

@@ -1,3 +1,4 @@
+import { requireTransactionEvidence } from './readiness';
 import { creditHoldWarnings } from './payment-policy';
 import { learningJobStatements, learningTemplate } from './learning';
 import { organizerJobStatements } from './organizers-store';
@@ -14,6 +15,8 @@ import { staffPortal } from './portal-items';
 import { historyRow, historyWhen, PARTNER_SIGN_OFF, stageOf, statusHistory, subOf } from './statuses';
 import { clientContacts } from './client-contacts';
 import { deadlineFor, jobDeadline } from './deadlines';
+import { bankReconciliation, bankReconciliationReviewGuard } from './readiness';
+import { efileReviewStatements } from './efile-authorizations';
 import { atomic, audit, date, guard, human, id, insist, integer, job, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -36,10 +39,26 @@ export function periodLabel(start: string, recurrence: Recurrence) {
   return first.year === last.year ? `${first.month}–${last.month} ${last.year}` : `${first.month} ${first.year}–${last.month} ${last.year}`;
 }
 
+const eligibleStaff = `SELECT 1 FROM b_members WHERE email=? AND active=1 AND role IN (SELECT value FROM json_each(?))
+  UNION ALL SELECT 1 FROM oa_operators WHERE email=? AND role='owner' AND status='active'`;
+
 /** An active member in one of these roles, or the active principal. */
 export async function eligible(db: D1Database, address: string, roles: string[]) {
-  return !!await stmt(db, `SELECT 1 FROM b_members WHERE email=? AND active=1 AND role IN (SELECT value FROM json_each(?))
-    UNION ALL SELECT 1 FROM oa_operators WHERE email=? AND role='owner' AND status='active'`, address, JSON.stringify(roles), address).first();
+  return !!await stmt(db, eligibleStaff, address, JSON.stringify(roles), address).first();
+}
+
+export function eligibleGuard(db: D1Database, address: string, roles: string[]) {
+  return guard(db, `EXISTS(${eligibleStaff})`, address, JSON.stringify(roles), address);
+}
+
+/** Insert the job itself. Its caller chooses whether native template content is instantiated. */
+export function insertJob(db: D1Database, actor: Actor, template: Data, values: Data) {
+  return stmt(db, `INSERT INTO b_jobs(id,client_id,template_id,title,period_start,period_label,due_date,due_note,preparer_email,reviewer_email,manager_email,status,fee_cents,rolled_from,revision,created_by,created_channel,created_at,work_type_id,open_stage,partner_email,currency,sub_status_id,budget_minutes)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?,?,?,?)`,
+    values.id, values.clientId, template.id, values.title ?? template.name, values.periodStart, periodLabel(values.periodStart, template.recurrence),
+    values.dueDate, values.dueNote, values.preparer, values.reviewer, values.manager ?? null, values.feeCents ?? template.fee_cents, values.rolledFrom ?? null,
+    id(), actor.email, actor.channel, now(), values.workTypeId ?? 'wt-' + template.id, values.stage ?? 'planned', values.partner ?? null, template.currency,
+    values.subStatusId ?? null, values.budgetMinutes ?? null);
 }
 async function assignee(db: D1Database, address: unknown, label: string, roles: string[]) {
   const value = text(address, label, 254).toLowerCase();
@@ -53,10 +72,7 @@ export async function createStatements(db: D1Database, actor: Actor, sourceTempl
   const [active, activeDone] = guard(db, "EXISTS(SELECT 1 FROM b_clients WHERE id=? AND lifecycle='active' AND merged_into IS NULL)", values.clientId);
   const statements = [active, activeDone,
     // A job carries the work type chosen for it, else its template's own (WORK-007), and starts Planned.
-    stmt(db, `INSERT INTO b_jobs(id,client_id,template_id,title,period_start,period_label,due_date,due_note,preparer_email,reviewer_email,manager_email,status,fee_cents,rolled_from,revision,created_by,created_channel,created_at,work_type_id,open_stage,partner_email,currency)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?,?,?,'planned',?,?)`,
-      jobId, values.clientId, template.id, template.name, values.periodStart, periodLabel(values.periodStart, template.recurrence),
-      values.dueDate, values.dueNote, values.preparer, values.reviewer, values.manager ?? null, template.fee_cents, values.rolledFrom ?? null, id(), actor.email, actor.channel, now(), values.workTypeId ?? 'wt-' + template.id, values.partner ?? null, template.currency),
+    insertJob(db, actor, template, values),
     stmt(db, `UPDATE b_jobs SET starter_content=(SELECT CASE WHEN starter_content IS NULL THEN NULL ELSE
       json_set(starter_content,'$.messages',json((SELECT json_group_array(json_object(
         'key',json_extract(r.value,'$.key'),'id',m.id,'version',m.version,'name',m.name,'subject',v.subject,'body',v.body))
@@ -143,7 +159,7 @@ export async function rollForward(env: Bindings, actor: Actor, jobId: string, bo
 
 export async function jobDetail(db: D1Database, actor: Actor, jobId: string) {
   const j = await readableJob(db, actor, jobId);
-  const [client, steps, requests, files, reminders, time, links, deliverables, money, answers] = await Promise.all([
+  const [client, steps, requests, files, reminders, time, links, deliverables, money, answers, karbonSourceId, reconciliation] = await Promise.all([
     stmt(db, 'SELECT * FROM b_clients WHERE id=?', j.client_id).first<Data>(),
     flowSteps(db, j),
     rows(db, 'SELECT * FROM b_requests WHERE job_id=? ORDER BY ordinal', j.id),
@@ -154,12 +170,15 @@ export async function jobDetail(db: D1Database, actor: Actor, jobId: string) {
     deliverablesFor(db, j.id),
     jobExpenses(db, j),
     jobAnswers(db, j.id),
+    actor.channel === 'person' && actor.role === 'owner' && !actor.integration
+      ? stmt(db, 'SELECT source_id FROM b_karbon_work_sources WHERE job_id=?', j.id).first<string>('source_id') : null,
+    bankReconciliation(db, actor, j),
   ]);
   if (client?.ssn_last4) client.ssn_last4 = '•••••' + client.ssn_last4;
   const next = await stmt(db, 'SELECT id FROM b_jobs WHERE rolled_from=?', j.id).first<Data>();
   // Full readers see the client link's progress, messages and to-dos (PORTAL-003); a named-task reader does not.
   const portal = j.access === 'full' ? await staffPortal(db, j) : null;
-  return { warnings: await creditHoldWarnings(db, actor, j.client_id), deadline: await deadlineFor(db, j.id), contacts: await clientContacts(db,actor,j.client_id), job: j, starter: j.starter_content ? JSON.parse(j.starter_content) : null, portal, statusHistory: await statusHistory(db, actor, j.id), client, budget: await budget(db, j), timer: await myTimer(db, actor) ?? null, steps, requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id) })), reminders, time, links, deliverables, ...money, answers, nextJobId: next?.id ?? null };
+  return { warnings: await creditHoldWarnings(db, actor, j.client_id), deadline: await deadlineFor(db, j.id), contacts: await clientContacts(db,actor,j.client_id), job: j, ...(karbonSourceId ? { karbonSourceId } : {}), starter: j.starter_content ? JSON.parse(j.starter_content) : null, portal, statusHistory: await statusHistory(db, actor, j.id), client, budget: await budget(db, j), timer: await myTimer(db, actor) ?? null, steps, requests: requests.map(r => ({ ...r, files: files.filter(f => f.request_id === r.id) })), reminders, time, links, deliverables, ...money, answers, bankReconciliation: reconciliation, nextJobId: next?.id ?? null };
 }
 
 const openJob = (j: Data, revision: unknown) => {
@@ -198,7 +217,8 @@ export async function submitJob(env: Bindings, actor: Actor, jobId: string, body
   const [check, release] = guard(db, `EXISTS(SELECT 1 FROM b_jobs WHERE id=? AND revision=?) AND NOT EXISTS(SELECT 1 FROM b_job_steps s WHERE s.job_id=? AND ${pendingStep('s')})
     AND NOT EXISTS(SELECT 1 FROM b_requests WHERE job_id=? AND organizer_active=1 AND status<>'accepted')`, j.id, j.revision, j.id, j.id);
   await atomic(db, actor, [check,
-    stmt(db, "UPDATE b_jobs SET status='review',sub_status_id=NULL,submitted_by=?,submitted_at=?,revision=? WHERE id=?", actor.email, at, id(), j.id), release,
+    stmt(db, `UPDATE b_jobs SET status='review',sub_status_id=NULL,efile_ready_sub_status=NULL,efile_reviewed_revision=NULL,
+      submitted_by=?,submitted_at=?,revision=? WHERE id=?`, actor.email, at, id(), j.id), release,
     historyWhen(db, j, 'in_review', actor.email, at, 'submitted_at'), audit(db, actor, 'job.submitted', j.id)]);
   await reviewRequested(env, j.id, actor.name || actor.email);
   await advance(env, await dependents(db, j), actor.email);
@@ -225,9 +245,21 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
     await advance(env, await dependents(db, j), actor.email);
     return jobDetail(db, actor, j.id);
   }
-  insist(body.decision === 'signoff', 'Choose sign off or return');
+  insist(body.decision === 'signoff' || body.decision === 'efile_ready', 'Choose sign off, filing review or return');
   insist(!await stmt(db, "SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved'", j.id).first(),
-    'Resolve approved readiness questions with reviewer judgment before signing off', 409);
+    'Resolve approved readiness questions with reviewer judgment before approving the job', 409);
+  if (body.decision === 'efile_ready') {
+    const evidence = await efileReviewStatements(db, actor, j, body.signedId, note);
+    const [resolved, resolvedDone] = guard(db, "NOT EXISTS(SELECT 1 FROM b_readiness_questions WHERE job_id=? AND status='approved')", j.id);
+    const revision = id();
+    await atomic(db, actor, [check, resolved, ...evidence,
+      stmt(db, `UPDATE b_jobs SET status='open',open_stage='in_progress',sub_status_id=NULL,revision=?,efile_reviewed_revision=?
+        WHERE id=?`, revision, revision, j.id),
+      release, resolvedDone, historyRow(db, j.id, from, { stage: 'in_progress', sub: null }, actor.email)]);
+    await advance(env, await dependents(db, j), actor.email);
+    return jobDetail(db, actor, j.id);
+  }
+  await requireTransactionEvidence(db, j.id);
   // Extension work stays open until the agency's acknowledgment is recorded (DUE-001); a checklist never implies filing.
   insist(!await stmt(db, 'SELECT 1 FROM b_job_deadlines WHERE job_id=? AND extension_recorded_at IS NOT NULL AND filing_recorded_at IS NULL', j.id).first(),
     'Extension work stays open until the filing acknowledgment is recorded', 409);
@@ -235,13 +267,14 @@ export async function reviewJob(env: Bindings, actor: Actor, jobId: string, body
   // A solo principal may review their own work, but must say so; it is recorded.
   insist(!selfReview || (actor.role === 'owner' && body.selfReview === true), 'A different person must review this job', 403);
   const recorded = selfReview ? `${note} [self-review acknowledged]` : note;
+  const reconciliationGuard = await bankReconciliationReviewGuard(db, actor, j);
   if (j.partner_email && !partnerStep) {
-    await atomic(db, actor, [check, stmt(db, 'UPDATE b_jobs SET sub_status_id=NULL,reviewed_by=?,reviewed_at=?,revision=? WHERE id=?', actor.email, now(), id(), j.id), release,
+    await atomic(db, actor, [check, ...reconciliationGuard, stmt(db, 'UPDATE b_jobs SET sub_status_id=NULL,reviewed_by=?,reviewed_at=?,revision=? WHERE id=?', actor.email, now(), id(), j.id), release,
       historyRow(db, j.id, from, { stage: 'in_review', sub: PARTNER_SIGN_OFF }, actor.email), audit(db, actor, 'job.reviewed', j.id, `${recorded} (partner sign-off by ${j.partner_email})`)]);
     await notify(env, [j.partner_email], { kind: 'partner_sign_off', jobId: j.id, summary: `${actor.name || actor.email} reviewed ${j.title} ${j.period_label}; it waits for your partner sign-off` }, actor.email);
     return jobDetail(db, actor, j.id);
   }
-  await atomic(db, actor, [check,
+  await atomic(db, actor, [check, ...reconciliationGuard,
     stmt(db, "UPDATE b_jobs SET status='signed_off',sub_status_id=NULL,signed_off_by=?,signed_off_at=?,sign_off_note=?,revision=? WHERE id=?", actor.email, now(), recorded, id(), j.id),
     historyRow(db, j.id, from, { stage: 'completed', sub: null }, actor.email),
     stmt(db, 'UPDATE b_portal_links SET revoked_at=? WHERE job_id=? AND revoked_at IS NULL', now(), j.id), release,

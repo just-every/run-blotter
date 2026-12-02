@@ -14,6 +14,7 @@ import {actOnPayment,invoicePayments,paymentLink,portalPayment,portalRevokeManda
 import {stripeEvent} from './payment-events';
 import {runtimeBindings} from '../auth.server';
 import {insist} from './model';
+import {offerInstallments,recordInstallmentReceipt,withdrawInstallments} from './invoice-installments';
 import {bulkResend,clientStatement,clientStatementCsv,previewResend,reminderState,setClientReminders,setCollectionHold,setReminderPolicy} from './invoices-collections';
 export function invoiceRoutes(api:Hono<{Bindings:Bindings}>,{as,body,db,param}:any){
  const P='/api/blotter';
@@ -39,6 +40,9 @@ export function invoiceRoutes(api:Hono<{Bindings:Bindings}>,{as,body,db,param}:a
  api.post(`${P}/clients/:id/invoice-reminders`,as(async(a:any,c:any)=>setClientReminders(db(c),a,param(c),await body(c))));
  api.get(`${P}/invoices/:id`,as((a:any,c:any)=>invoiceDetail(db(c),a,param(c))));
  api.post(`${P}/invoices/:id/collection`,as(async(a:any,c:any)=>setCollectionHold(db(c),a,param(c),await body(c))));
+ api.post(`${P}/invoices/:id/installment-plans`,as(async(a:any,c:any)=>offerInstallments(db(c),a,param(c),await body(c))));
+ api.post(`${P}/invoices/:id/installment-plans/:plan/withdraw`,as(async(a:any,c:any)=>withdrawInstallments(db(c),a,param(c),param(c,'plan'),await body(c))));
+ api.post(`${P}/invoices/:id/installment-plans/:plan/receipts`,as(async(a:any,c:any)=>recordInstallmentReceipt(db(c),a,param(c),param(c,'plan'),await body(c))));
  api.get(`${P}/invoices/:id/payments`,as((a:any,c:any)=>invoicePayments(c.env,a,param(c))));
  api.post(`${P}/invoices/:id/payment-link`,as(async(a:any,c:any)=>paymentLink(c.env,a,param(c),await body(c))));
  api.post(`${P}/invoices/:id/quick-collect`,as(async(a:any,c:any)=>quickCollect(c.env,a,param(c),await body(c))));

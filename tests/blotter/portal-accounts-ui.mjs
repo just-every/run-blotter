@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { scan } from './language-ui.mjs';
 
 /**
@@ -101,6 +101,37 @@ const clientContext = async (browser, origin, cookie) => {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
   const [name, value] = cookie.split('='); await context.addCookies([{ name, value, url: origin, httpOnly: true, secure: true, sameSite: 'Strict' }]); return context;
 };
+export async function portalDocumentsJourney(h, { allowed, other, november, october, september, bytes, name, note, returnRequest }) {
+  const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
+  const section = page => page.getByRole('region', { name: 'Documents to upload' });
+  const request = (page, { job }) => section(page).getByRole('listitem').filter({ hasText: `${job.title} · ${job.period_label}` });
+  try {
+    const context = await clientContext(browser, h.origin, allowed), page = await context.newPage();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(`${h.origin}/client`);
+    await expect(section(page).getByRole('listitem')).toHaveCount(2);
+    const target = request(page, november);
+    await expect(request(page, october)).toBeVisible();
+    await target.getByText('Upload Bank statement', { exact: true }).press('Enter');
+    await target.getByLabel('Choose a file to upload').setInputFiles({ name, mimeType: 'text/plain', buffer: bytes });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await target.getByRole('button', { name: 'Upload file', exact: true }).click();
+    await expect(target).toHaveCount(0);
+    await expect(section(page).getByRole('status')).toHaveText('We received your upload for Bank statement.');
+    await expect(request(page, october)).toBeVisible();
+    await returnRequest();
+    await page.reload();
+    await expect(target.getByText(note, { exact: false })).toBeVisible();
+    await expect(target.getByText('Upload Bank statement', { exact: true })).toBeVisible();
+
+    const otherContext = await clientContext(browser, h.origin, other), otherPage = await otherContext.newPage();
+    await otherPage.goto(`${h.origin}/client`);
+    await expect(request(otherPage, september)).toBeVisible();
+    await expect(request(otherPage, november)).toHaveCount(0);
+    await expect(request(otherPage, october)).toHaveCount(0);
+  } finally { await browser.close(); }
+}
+
 /** The synthetic Spanish contact enrolls through the real UI; no profile, session or setup key is saved as evidence. */
 export async function spanishAccountEnrollment(h, { clientCookie, inviteUrl, code }) {
   const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });

@@ -46,7 +46,7 @@ If someone loses their authenticator and recovery codes, open **Reset someone's 
 
 ## Try reviewer and preparer roles locally
 
-Save `reviewer@dev.localhost` as a reviewer and `preparer@dev.localhost` as a preparer in **Team & safety**. Stop the app, then start as the role you want:
+In **Team & safety**, enrol a second factor before adding staff. Save `reviewer@dev.localhost` as a reviewer and `preparer@dev.localhost` as a preparer. Stop the app, then start as the role you want:
 
 ```sh
 rer dev --stop
@@ -63,9 +63,13 @@ Open **Clients & templates**, add a client and save a job template. [Jobs and te
 
 Under **Client fields → Add a field**, the principal or a reviewer defines a field such as *Fiscal year end* (a date) or *Service tier* (a choice). Tick the required box and every client added or changed afterwards, in the app, through the API or by CSV import, must have a value. Values are checked against the field's type and choices everywhere.
 
+Field values appear on client rows and match queries in the workspace search box. **Download client profiles CSV** under **Clients** exports client IDs, names and one column per field, using the stable `field:<key>` names. **Download this segment CSV** applies the current segment's filters when the file is downloaded. The principal and reviewers can export visible clients after confirming a fresh second factor.
+
 Add tags when adding a client, separated by commas. Under **Client groups → Group related clients**, name a group and mark each member as parent, subsidiary, household or member.
 
 Under **Segments**, filter clients by group, tag or field value. The segment is preselected in **Schedule work in bulk**, so you can start its next period's work in one batch. **Change a field for this segment** previews each client's current and new value: an invalid value is rejected on its line, and applying the preview changes only the lines marked *change*. Clients outside the preview are never touched.
+
+Workspace **Search** also matches the saved values of client fields. After filtering in **Segments**, the principal can choose **Download segment CSV** and confirm with an authenticator or recovery code. The download uses the selected filters and includes a client ID, name and one `field:<key>` column per configured field.
 
 To stop local serving, run:
 

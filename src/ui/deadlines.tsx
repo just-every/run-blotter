@@ -1,7 +1,7 @@
 // Sourced deadlines (DUE-001, DUE-003): the principal's rule catalog, firm rules and
 // source revisions; a client's obligations; a job's calculated dates.
 import { useEffect, useState } from 'react';
-import { api, day, Empty, Field, Form, when, type Row, type Run } from './common';
+import { api, day, Empty, Field, Form, readFile, when, type Row, type Run } from './common';
 
 const kindLabel = (r: Row) => r.jurisdiction === 'Firm' ? 'Firm-defined (not an agency deadline)' : r.jurisdiction === 'US' ? 'Federal' : r.jurisdiction;
 
@@ -63,8 +63,12 @@ export function JobDeadline({ detail, actor, run }: { detail: Row; actor: Row; r
   const d = detail.deadline, job = detail.job, base = `/jobs/${job.id}/deadline`;
   const [filing, setFiling] = useState<Row>();
   useEffect(() => {
-    setFiling(undefined);
-    if (d && d.kind !== 'firm' && job.access === 'full') api(`/jobs/${job.id}/filing-status`).then(setFiling).catch(() => setFiling(undefined));
+    let active = true;
+    if (d && d.kind !== 'firm' && job.access === 'full') {
+      api(`/jobs/${job.id}/filing-status`).then(result => { if (active) setFiling(result); })
+        .catch(() => { if (active) setFiling(undefined); });
+    } else setFiling(undefined);
+    return () => { active = false; };
   }, [job.id, detail]);
   if (!d) return null;
   const files = (detail.requests as Row[]).flatMap(r => r.files ?? []).filter(f => !f.erased_at), open = job.status !== 'signed_off';
@@ -77,7 +81,7 @@ export function JobDeadline({ detail, actor, run }: { detail: Row; actor: Row; r
       {d.relief_due && <li>Postponed to {day(d.relief_due)} by {d.relief_title}</li>}
       <li>Internal target {day(d.internal_due)}</li>
       {d.override_due && <li>Overridden to {day(d.override_due)} by {d.override_by}: {d.override_reason}</li>}
-      <li>Filing: {d.filing}{d.filing_submission_id && ` · ${d.filing_submission_id} accepted ${day(d.filing_accepted_on)} (${d.filing_file_name})`}</li>
+      {!filing?.source && <li>Filing: {d.filing}{d.filing_submission_id && ` · ${d.filing_submission_id} accepted ${day(d.filing_accepted_on)} (${d.filing_file_name})`}</li>}
     </ul>
     {open && d.extension_form && !d.extension_automatic && !d.extension_recorded_at && <button className="quiet" onClick={() => run(() => api(base + '/extension', {}), 'Extension recorded; the job stays open until filing is acknowledged')}>Record extension request (Form {d.extension_form})</button>}
     {open && actor.role !== 'preparer' && <details><summary>Override the working due date</summary>
@@ -88,31 +92,61 @@ export function JobDeadline({ detail, actor, run }: { detail: Row; actor: Row; r
       <p>Form {filing.return.form} · {filing.return.jurisdiction} · tax year {filing.return.taxYear}</p>
       {filing.source ? <>
         <p><strong>{filing.status} · practitioner-recorded</strong> · {filing.source.stack}</p>
-        <p>{filing.source.noStatusDeclaration}</p>
-        <p>Submission {filing.source.submissionId} · accepted {day(filing.source.acceptedOn)}</p>
-        <p>{filing.source.evidenceAvailable ? <a href={`/api/blotter/files/${filing.source.fileId}`}>{filing.source.fileName}</a> : 'Acknowledgment file erased or unavailable'}</p>
-        <p className="muted">Acknowledgment recorded by {filing.source.acknowledgmentRecordedBy} {when(filing.source.acknowledgmentRecordedAt)}. Source mapped by {filing.source.recordedBy} {when(filing.source.recordedAt)}.</p>
-      </> : <>
-        <p>No stack status recorded. Checklist completion, signatures and job sign-off do not establish filing.</p>
-        {!actor.readOnly && files.length > 0 && <details><summary>Record a no-status fallback</summary>
-          <p>Use only when the named stack exposes no status for this return. This records an accepted agency acknowledgment, with practitioner provenance.</p>
-          <Form label="Save practitioner source" submit={async data => run(async () => {
-            await api(`/jobs/${job.id}/filing-status`, { ...data, ...filing.return, noStatus: data.noStatus === 'on' });
-          }, 'Practitioner filing source recorded')}>
-            <Field label="Tax stack" name="stack"><select name="stack">{filing.stacks.map((stack: string) => <option key={stack}>{stack}</option>)}</select></Field>
-            <Field label="This stack exposes no status for this return" name="noStatus" type="checkbox" />
-            <Field label="No-status declaration" name="noStatusDeclaration"><textarea name="noStatusDeclaration" required maxLength={500} /></Field>
-            <div className="row"><Field label="Fallback acknowledgment file" name="fileId"><select name="fileId" defaultValue={d.filing_file_id ?? files[0]?.id}>{files.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
-              <Field label="Fallback submission ID" name="submissionId" value={d.filing_submission_id ?? ''} /><Field label="Fallback accepted on" name="acceptedOn" type="date" value={d.filing_accepted_on ?? ''} /></div>
-          </Form>
-        </details>}
-      </>}
+        <ol aria-label="Acknowledgment history">
+          {filing.acknowledgments.map((ack: Row) => <li key={`${ack.status}:${ack.submissionId}`}>
+            <p>Submission {ack.submissionId} · {ack.status} {day(ack.acceptedOn ?? ack.rejectedOn)}{ack.rejectCode && ` · Reject code ${ack.rejectCode}`} · {ack.stack}</p>
+            <p>{ack.noStatusDeclaration}</p>
+            <p>{ack.evidenceAvailable ? <a href={`/api/blotter/files/${ack.fileId}`}>{ack.fileName}</a> : 'Acknowledgment file erased or unavailable'}</p>
+            <p className="muted">Acknowledgment recorded by {ack.acknowledgmentRecordedBy} {when(ack.acknowledgmentRecordedAt)}. Source mapped by {ack.recordedBy} {when(ack.recordedAt)}.</p>
+          </li>)}
+        </ol>
+      </> : <p>No stack status recorded. Checklist completion, signatures and job sign-off do not establish filing.</p>}
+      {!actor.readOnly && filing.source?.status !== 'accepted' &&
+        <PractitionerAcknowledgment key={`${job.id}:${filing.source?.submissionId ?? ''}`} filing={filing} deadline={d} files={files} run={run} />}
     </section>}
-    {!actor.readOnly && !d.filing_recorded_at && files.length > 0 && <details><summary>Record the agency's filing acknowledgment</summary>
+    {!actor.readOnly && !filing?.source && !d.filing_recorded_at && files.length > 0 && <details><summary>Record the agency's filing acknowledgment</summary>
       <Form label="Record acknowledgment" submit={async data => run(() => api(base + '/filing', data), 'Filing acknowledgment recorded')}>
         <div className="row"><Field label="Acknowledgment file" name="fileId"><select name="fileId">{files.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
           <Field label="Submission ID" name="submissionId" /><Field label="Accepted on" name="acceptedOn" type="date" /></div>
       </Form>
     </details>}
   </div>;
+}
+
+function PractitionerAcknowledgment({ filing, deadline, files, run }: { filing: Row; deadline: Row; files: Row[]; run: Run }) {
+  const [status, setStatus] = useState('accepted');
+  const [saving, setSaving] = useState(false);
+  const rejected = status === 'rejected';
+  const door = `/jobs/${filing.return.jobId}/filing-status`;
+  return <details><summary>{filing.source ? 'Record a later acknowledgment' : 'Record a no-status fallback'}</summary>
+    <p>Use the agency’s acknowledgment when the named stack exposes no status for this return.</p>
+    <Form label="Save practitioner source" disabled={saving} submit={async data => {
+      setSaving(true);
+      try {
+        await run(async () => {
+          const { attachment, fileId, ...fields } = data;
+          const original = attachment?.name ? { attachment: await readFile(attachment) } : { fileId };
+          await api(door, { ...fields, ...original, ...filing.return, status, noStatus: data.noStatus === 'on' });
+        }, rejected ? 'Rejection recorded. The return is open for rework.' : 'Practitioner filing source recorded');
+      } finally { setSaving(false); }
+    }}>
+      <Field label="Tax stack" name="stack"><select name="stack" defaultValue={filing.source?.stack}>{filing.stacks.map((stack: string) => <option key={stack}>{stack}</option>)}</select></Field>
+      <Field label="This stack exposes no status for this return" name="noStatus" type="checkbox" />
+      <Field label="No-status declaration" name="noStatusDeclaration"><textarea name="noStatusDeclaration" required maxLength={500} /></Field>
+      {!deadline.filing_recorded_at && <Field label="Acknowledgment outcome" name="status"><select name="status" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="accepted">Accepted</option><option value="rejected">Rejected</option>
+      </select></Field>}
+      <div className="row">
+        <Field label="Fallback acknowledgment file" name="fileId"><select name="fileId" defaultValue={deadline.filing_file_id ?? ''}>
+          <option value="">Choose an existing file</option>
+          {files.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+        {!deadline.filing_recorded_at && <Field label="Or upload an acknowledgment file" name="attachment" type="file" required={false} />}
+        <Field label="Fallback submission ID" name="submissionId" value={deadline.filing_submission_id ?? ''} />
+        {rejected ? <>
+          <Field label="Rejected on" name="rejectedOn" type="date" />
+          <Field label="Reject code" name="rejectCode" />
+        </> : <Field label="Fallback accepted on" name="acceptedOn" type="date" value={deadline.filing_accepted_on ?? ''} />}
+      </div>
+    </Form>
+  </details>;
 }
