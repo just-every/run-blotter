@@ -5768,7 +5768,7 @@
       "executable": false
     },
     "tests/agent-door/activity.mjs": {
-      "sha256": "35f1b9e0613f2f30d0c17625a1e291d4e6de097a37221ed1bdce33294e028033",
+      "sha256": "467e5b94fa7e28747db2512eca8478ec156c249314216ff91d9978de83c50aea",
       "executable": false
     },
     "tests/agent-door/docs.mjs": {

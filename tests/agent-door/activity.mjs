@@ -163,8 +163,10 @@ export async function agentActivityJourney({request,origin,cookie,email,phase,ou
    await ready();
   };
   await reloadBy(['Home','Enter']);
+  const afterHome=await page.evaluate(()=>{const el=document.getElementById('activity-class');return `value=${el.value} disabled=${el.disabled}`;});
   await reloadBy(['ArrowDown','Enter']);
-  assert.equal(await page.getByLabel('Class',{exact:true}).inputValue(),'standard','Keyboard selects the class filter');
+  const classState=()=>page.evaluate(()=>{const el=document.getElementById('activity-class');return `value=${el.value} disabled=${el.disabled} focused=${document.activeElement===el} status=${document.querySelector('[role=status]')?.textContent}`;});
+  assert.equal(await page.getByLabel('Class',{exact:true}).inputValue(),'standard',`Keyboard selects the class filter (${await classState()}; after Home: ${afterHome})`);
   await rendered(expected);
   const visibleDetails=page.locator('[data-audit-id]').first().locator('details');
   if(await visibleDetails.getAttribute('open')===null){await visibleDetails.locator('summary').focus();await page.keyboard.press('Enter');}
