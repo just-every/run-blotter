@@ -44,6 +44,10 @@ export async function checkXeroCli(h, organizationId) {
     await assert.rejects(run('--approve', JSON.parse(saved).fingerprint, '--receipt', receipt));
     const createdOnFailure = await h.db.prepare("SELECT count(*) FROM b_clients WHERE name='CLI practice'").first('count(*)');
     assert.equal(await readFile(receipt, 'utf8'), saved);
+    const applied = join(dir, 'applied.json');
+    await run('--approve', JSON.parse(saved).fingerprint, '--receipt', applied);
+    assert.equal(JSON.parse(await readFile(applied, 'utf8')).created.clients, 1);
+    assert.equal(JSON.parse((await run('--approve', JSON.parse(saved).fingerprint)).stdout).created.clients, 0);
     await writeFile(source, 'Private source contents should stay local');
     const invalid = await run().catch(error => error);
     assert.equal(createdOnFailure, 0);

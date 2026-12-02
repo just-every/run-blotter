@@ -6480,11 +6480,11 @@
       "executable": false
     },
     "tests/blotter/xero-cli.mjs": {
-      "sha256": "ba4f2d9ebafe6589846539688776e3748b7a6090dee095e8579292164b13334a",
+      "sha256": "08905633d7d8942e9104b63fbdaff8e3d88ca83747629c0336414ffcc7c589ff",
       "executable": false
     },
     "tests/blotter/xero-import.test.mjs": {
-      "sha256": "29c6262613f402ead099964ec6c40716c91b4e3950c30a45ed9396b7b7c671a5",
+      "sha256": "edb4113a7042fa8dfe0d929a99aebca588bf5fea33e8f60652c710d8044ad7e7",
       "executable": false
     },
     "tests/email-link.mjs": {

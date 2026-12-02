@@ -107,6 +107,12 @@ test('Xero accounting exports reconcile every row, activate verified staff silen
     assert.deepEqual((await h.json(commitPath, { ...proof, fingerprint: preview.fingerprint }, h.owner)).created, nothing);
     assert.deepEqual(await counts(h.db), after);
     assert.equal(h.mails.length, messages, 'Import and replay never enqueue mail at the provider');
+    const [separateClient, sharedAddress] = [sourceClients[0], sourceUsers[1]];
+    const otherTenant = await h.json(previewPath, { organizationId: 'bbbbbbbb-1111-4000-8000-000000000001',
+      files: [{ Contacts: [separateClient] }, { Users: [sharedAddress] }],
+      currentStaff: { [sharedAddress.UserID]: 'reviewer' } }, h.owner);
+    assert.notEqual(otherTenant.records.find(r => r.entity === 'clients').targetId, byId.get(separateClient.ContactID));
+    assert.deepEqual(otherTenant.counts.staff, { in: 1, carried: 0, notCarried: 1 });
     for (const user of sourceUsers.slice(1, 3)) {
       const session = await h.login(user.EmailAddress);
       const state = await h.json('/team', undefined, session);
