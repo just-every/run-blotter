@@ -106,12 +106,20 @@ test('US-001 firm setup: US practice details, filing calendar, local DST clock a
   try {
     const reviewer = await member(h, 'reviewer@example.test', 'reviewer');
     const settings = { name: 'Maple Practice LLC', currency: 'USD', ein: '12-3456789', entity: 'LLC', address: '125 Main Street', city: 'Albany', state: 'NY', zip: '12207', fiscalYearEnd: '06-30', services: ['Bookkeeping', 'Payroll', 'Federal and state tax', 'Sales tax'], timeZone: 'America/New_York', notificationStart: '09:00', notificationEnd: '17:00', calendars: [{ name: '941 payroll', jurisdiction: 'Federal', dueDate: '2026-10-31', source: 'Principal recorded engagement calendar; verify before filing' }, { name: 'Sales tax', jurisdiction: 'New York', dueDate: '2026-11-20', source: 'Client filing schedule reviewed by principal' }] };
-    const saved = await h.json('/firm/settings', settings, h.owner);
-    assert.deepEqual(saved, { ...settings, ein: '123456789' });
+    const australian = { currency: 'AUD', timeZone: 'Australia/Sydney', locale: 'en-AU' };
+    await h.json('/firm/settings', australian, h.owner);
+    const fresh = await h.json('/firm/settings', undefined, h.owner);
+    assert.deepEqual([fresh.currency, fresh.timeZone, fresh.locale, fresh.ein, fresh.state, fresh.zip],
+      [australian.currency, australian.timeZone, australian.locale, '', '', '']);
+    assert.deepEqual((await h.json('/state', undefined, h.owner)).firm, australian);
+    const sydney = await h.json('/firm/time?at=2026-11-01T06:30:00Z', undefined, h.owner);
+    assert.equal(sydney.localTime, '17:30');
+    const saved = await h.json('/firm/settings', { ...settings, locale: 'en-US' }, h.owner);
+    assert.deepEqual(saved, { ...settings, ein: '123456789', locale: 'en-US' });
     assert.deepEqual((await h.json('/firm/settings', undefined, h.owner)).calendars, settings.calendars);
     await h.json('/firm/settings', settings, reviewer, 403);
     await h.json('/firm/settings', undefined, reviewer, 403);
-    for (const bad of [{ ein: '123' }, { zip: '000' }, { state: 'XX' }, { timeZone: 'US/NoSuchZone' }, { fiscalYearEnd: '02-30' }, { notificationStart: '25:00' }, { calendars: [{ ...settings.calendars[0], dueDate: '2026-02-30' }] }]) await h.json('/firm/settings', { ...settings, ...bad }, h.owner, 400);
+    for (const bad of [{ ein: '123' }, { zip: '000' }, { state: 'XX' }, { timeZone: 'US/NoSuchZone' }, { locale: 'invalid' }, { fiscalYearEnd: '02-30' }, { notificationStart: '25:00' }, { calendars: [{ ...settings.calendars[0], dueDate: '2026-02-30' }] }]) await h.json('/firm/settings', { ...settings, ...bad }, h.owner, 400);
     assert.equal((await h.json('/firm/settings', undefined, h.owner)).ein, saved.ein, 'invalid saves are atomic');
     for (const [at, localDate, localTime, zone, allowed] of [
       ['2026-03-08T06:30:00Z', '2026-03-08', '01:30', 'EST', false], ['2026-03-08T07:30:00Z', '2026-03-08', '03:30', 'EDT', false],
@@ -153,12 +161,14 @@ test('US-001 firm setup: US practice details, filing calendar, local DST clock a
     await h.json('/firm/settings', { ...settings, notificationStart: '22:00', notificationEnd: '06:00' }, h.owner);
     assert.equal((await h.json('/firm/time?at=2026-11-02T04:00:00Z', undefined, h.owner)).notificationsAllowed, true);
     assert.equal((await h.json('/firm/time?at=2026-11-02T17:00:00Z', undefined, h.owner)).notificationsAllowed, false);
-    await h.json('/firm/settings', { ...settings, currency: 'AUD' }, h.owner);
+    const localized = await h.json('/firm/settings', australian, h.owner);
+    assert.deepEqual([localized.ein, localized.state, localized.zip, localized.name, localized.calendars],
+      [saved.ein, saved.state, saved.zip, saved.name, saved.calendars]);
     const historicalDefault = await h.json('/templates', { name: 'Australian historical service', recurrence: 'monthly', steps: 'Review work', requests: 'Source evidence', feeCents: 300 }, h.owner);
     assert.equal(historicalDefault.currency, 'AUD');
     const unchanged = await h.json('/jobs/' + jobs[0].id, undefined, h.owner);
     assert.equal(unchanged.job.currency, 'USD');
-    await h.json('/firm/settings', settings, h.owner);
+    await h.json('/firm/settings', { currency: settings.currency, timeZone: settings.timeZone, locale: saved.locale, notificationStart: settings.notificationStart, notificationEnd: settings.notificationEnd }, h.owner);
     const archive = await (await h.request('/api/blotter/backup', undefined, h.owner)).text();
     restored = await harness(); await restored.json('/restore', { archive, confirm:'RESTORE',acknowledge: 'erasure history unverified: supply your latest erasure journal' }, restored.owner);
     assert.deepEqual(await restored.json('/firm/settings', undefined, restored.owner), saved);

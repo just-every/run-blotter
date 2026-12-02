@@ -14,6 +14,19 @@ These paths are relative to `/api/blotter`. Staff operations use a native staff 
 
 The [Harbour & Vine example](examples/harbour-and-vine/README.md) includes sample inputs for these endpoints.
 
+## Firm settings
+
+`GET /api/blotter/firm/settings` returns the firm's settings to a signed-in
+owner. `POST` to the same path requires recent second-factor confirmation,
+updates the supplied fields, and returns the updated settings. Send `currency`
+(`USD` or `AUD`), `timeZone` (IANA name),
+and `locale` (`en-US` or `en-AU`) together or individually. The locale controls
+staff date, time and currency formatting.
+
+A US tax profile can be saved separately. `ein`, `state` and `zip` accept
+empty strings. Non-empty values are validated as US tax and postal details.
+Omitted fields, including an existing tax profile, are preserved.
+
 ## Native read pages (API-002 partial)
 
 `GET /api/blotter/v1/work`, `GET /api/blotter/v1/time` and

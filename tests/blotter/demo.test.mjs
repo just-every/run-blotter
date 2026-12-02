@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { harness } from './harness.mjs';
 
 test('Demo: the sample practice opens with work in every state; approvals complete and nothing is mailed', async () => {
-  const h = await harness({ bindings: { RER_DEMO: '1' } });
+  // The sample has billable time this far into the month.
+  const clock = Date.parse('2026-11-30T16:00:00Z');
+  const h = await harness({ bindings: { RER_DEMO: '1' }, clock });
   try {
     const state = await h.json('/state', undefined, h.owner);
     assert.equal(state.actor.name, 'Jordan Morgan');
@@ -23,7 +25,7 @@ test('Demo: the sample practice opens with work in every state; approvals comple
     }
     assert.ok(returned.length, 'review-returned work includes its reviewer note');
     // The Inbox lifts that return, and Done this week holds exactly the sign-offs of the last seven days.
-    const wall = await h.json('/inbox', undefined, h.owner), week = Date.now() - 7 * 86_400_000;
+    const wall = await h.json('/inbox', undefined, h.owner), week = clock - 7 * 86_400_000;
     assert.ok(wall.jobs.some(j => j.band === 'look' && j.returned?.note.includes('state account')), 'the demo wall lifts the review return');
     assert.ok(wall.jobs.some(j => j.band === 'done'));
     assert.deepEqual(wall.jobs.filter(j => j.band === 'done' && j.status === 'signed_off').map(j => j.id).sort(),

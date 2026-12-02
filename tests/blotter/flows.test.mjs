@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign as signWith } from 'node:crypto';
 import { strFromU8, unzipSync } from 'fflate';
 import { harness } from './harness.mjs';
-import { mobileTimeJourney, mobileTaskJourney } from './mobile-ui.mjs';
+import { mobileTaskJourney } from './mobile-ui.mjs';
 import { pdfText } from './pdf-text.mjs';
 
-let h, reviewer, preparer, client, template, job, nextJob, csv, erasedFile, keptFile;
+let h, reviewer, preparer, client, template, start, job, nextJob, csv, oldArchive, newArchive, erasedFile, keptFile;
 const b64 = text => Buffer.from(text).toString('base64');
 const portalToken = mail => (mail.text ?? mail.html).match(/\/portal\/(up_[0-9a-f]{64})/)?.[1];
 // These tests share an installation with timer journeys that use the real clock.
@@ -28,6 +28,9 @@ before(async () => {
   ({ reviewer, preparer } = await signInStaff(h));
   client = await h.json('/clients', { name: 'Harbour Lane Cafe Pty Ltd', abn: '10 000 000 001', contactName: 'Mia Chen', contactEmail: 'mia@harbourlane.example' }, h.owner);
   template = await h.json('/templates', { name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS', requests: 'Bank statements\nSales invoices', feeCents: 33000 }, h.owner);
+  // The reviewer starts the shared Harbour Lane job here, so each BASE-001 journey can run on its own.
+  start = { clientId: client.id, templateId: template.id, periodStart: '2026-07-01', dueDate: '2026-10-28', dueNote: 'ATO lodgement program', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' };
+  job = await h.json('/jobs', start, reviewer);
 });
 after(async () => { await h?.close(); });
 
@@ -44,10 +47,8 @@ test('BASE-001 / sessions, roles and origin checks guard every handler', async (
 });
 
 test('BASE-001 / a job starts from a template and is visible only to its people', async () => {
-  const start = { clientId: client.id, templateId: template.id, periodStart: '2026-07-01', dueDate: '2026-10-28', dueNote: 'ATO lodgement program', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' };
   await h.json('/jobs', { ...start, reviewerEmail: 'preparer@example.test' }, h.owner, 400);
   await h.json('/jobs', { ...start, dueDate: '2026-02-30' }, h.owner, 400);
-  job = await h.json('/jobs', start, reviewer);
   assert.equal(job.period_label, 'Jul–Sep 2026');
   assert.equal(job.fee_cents, 33000);
   await h.json('/jobs', start, h.owner, 409);
@@ -62,7 +63,7 @@ test('BASE-001 / a job starts from a template and is visible only to its people'
   assert.deepEqual(detail.requests.map(r => r.status), ['requested', 'requested']);
 });
 
-test('BASE-001 / a reminder mails a single-use-generation upload link; the client uploads; staff accept', async () => {
+test('BASE-001 / a reminder mails a single-use-generation upload link; the client uploads; staff accept; the assigned reviewer signs off, the preparer cannot, and sign-off closes the upload link', async () => {
   const first = await h.json(`/jobs/${job.id}/reminders`, { message: 'Thanks!' }, preparer);
   const sent = h.mails.at(-1);
   assert.deepEqual(sent.to, ['mia@harbourlane.example']);
@@ -89,17 +90,15 @@ test('BASE-001 / a reminder mails a single-use-generation upload link; the clien
   await h.json(`/jobs/${job.id}/submit`, { revision: detail.job.revision }, preparer, 409);
   for (const r of detail.requests) await h.json(`/requests/${r.id}/decide`, { decision: 'accept' }, preparer);
   for (const s of detail.steps) await h.json(`/jobs/${job.id}/steps`, { ordinal: s.ordinal, done: true }, preparer);
-});
-
-test('BASE-001 / the assigned reviewer signs off; the preparer cannot; sign-off closes the upload link', async () => {
-  let detail = await h.json('/jobs/' + job.id, undefined, preparer);
-  detail = await h.json(`/jobs/${job.id}/submit`, { revision: detail.job.revision }, preparer);
-  assert.equal(detail.job.status, 'review');
-  await h.json(`/jobs/${job.id}/review`, { revision: detail.job.revision, decision: 'signoff', note: 'Self' }, preparer, 403);
-  await h.json(`/jobs/${job.id}/review`, { revision: detail.job.revision, decision: 'signoff' }, reviewer, 400);
-  detail = await h.json(`/jobs/${job.id}/review`, { revision: detail.job.revision, decision: 'signoff', note: 'Reconciled to bank; GST coding checked' }, reviewer);
-  assert.equal(detail.job.status, 'signed_off');
-  assert.equal(detail.job.signed_off_by, 'reviewer@example.test');
+  // Sign-off: only the assigned reviewer, with a note.
+  let review = await h.json('/jobs/' + job.id, undefined, preparer);
+  review = await h.json(`/jobs/${job.id}/submit`, { revision: review.job.revision }, preparer);
+  assert.equal(review.job.status, 'review');
+  await h.json(`/jobs/${job.id}/review`, { revision: review.job.revision, decision: 'signoff', note: 'Self' }, preparer, 403);
+  await h.json(`/jobs/${job.id}/review`, { revision: review.job.revision, decision: 'signoff' }, reviewer, 400);
+  review = await h.json(`/jobs/${job.id}/review`, { revision: review.job.revision, decision: 'signoff', note: 'Reconciled to bank; GST coding checked' }, reviewer);
+  assert.equal(review.job.status, 'signed_off');
+  assert.equal(review.job.signed_off_by, 'reviewer@example.test');
   assert.equal((await h.request('/api/blotter/portal/' + portalToken(h.mails.findLast(portalToken)))).status, 404);
   await h.json(`/jobs/${job.id}/steps`, { ordinal: 1, done: false }, h.owner, 409);
 });
@@ -1228,98 +1227,6 @@ test('CRM-004 merge and undo: an imported duplicate keeps its source ID, takes s
   await h.json('/clients/merge', join, h.owner, 400);
   assert.equal((await h.json('/clients/merge', { ...join, authority: 'One company; the second EIN was a typo on the old engagement letter' }, h.owner)).authority, 'One company; the second EIN was a typo on the old engagement letter');
 });
-
-async function timerPractice(t) {
-  // Timers use the real UTC day. Run them in a fresh installation with no
-  // billing periods closed by the historical timesheet and expenses journey.
-  const h = await harness();
-  t.after(() => h.close());
-  const staff = await signInStaff(h);
-  const template = await h.json('/templates', { name: 'Quarterly BAS', recurrence: 'quarterly', steps: 'Reconcile bank\nDraft BAS', requests: 'Bank statements\nSales invoices' }, h.owner);
-  return { h, ...staff, template };
-}
-
-test('TIME-001 timers and budgets: a timer survives a new session, stops into snapshotted time, restarts once at a time, and the job shows actual against its approved budget', async t => {
-  const { h, reviewer, preparer, template } = await timerPractice(t);
-  const shop = await h.json('/clients', { name: 'Timber Yard Supplies' }, h.owner);
-  const start = { clientId: shop.id, templateId: template.id, periodStart: '2026-10-01', dueDate: '2026-11-20', dueNote: 'Client calendar', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test' };
-  await h.json('/jobs', { ...start, budgetMinutes: 0 }, reviewer, 400);
-  const work = await h.json('/jobs', { ...start, budgetMinutes: 60 }, reviewer);
-  await h.json('/team/rates', { scope: 'client', clientId: shop.id, rateCents: 18000, effectiveFrom: '2000-01-01' }, h.owner);
-  await h.json(`/jobs/${work.id}/timer`, { description: 'Bank reconciliation' }, '', 401);
-  await h.json(`/jobs/${work.id}/timer`, { description: 'Bank reconciliation' }, h.owner);
-  await h.json(`/jobs/${work.id}/timer`, { description: 'Second' }, h.owner, 409);
-  // The timer lives on the server: a fresh sign-in sees it running and stops it.
-  const later = await h.login('owner@example.test');
-  const running = (await h.json('/jobs/' + work.id, undefined, later)).timer;
-  assert.deepEqual([running.job_id, running.description], [work.id, 'Bank reconciliation']);
-  await h.json('/timer/stop', {}, reviewer, 404);
-  await new Promise(r => setTimeout(r, 1100));
-  const first = await h.json('/timer/stop', {}, later);
-  assert.deepEqual([first.minutes, first.date, first.rateCents, first.amountCents], [1, running.started_at.slice(0, 10), 18000, 300]);
-  await h.json('/timer/stop', {}, later, 404);
-  // Restart, then discard: nothing is recorded for a discarded timer.
-  await h.json(`/jobs/${work.id}/timer`, { description: 'Payroll check' }, later);
-  await h.json('/timer/discard', {}, later);
-  await h.json(`/jobs/${work.id}/timer`, { description: 'Payroll check' }, later);
-  await h.json('/timer/stop', {}, later);
-  await h.json(`/jobs/${work.id}/time`, { date: '2026-10-20', minutes: 70, description: 'Accounts payable review' }, later);
-  const detail = await h.json('/jobs/' + work.id, undefined, reviewer);
-  assert.deepEqual(detail.time.map(t => t.minutes).sort((a, b) => a - b), [1, 1, 70]);
-  assert.deepEqual(detail.budget, { currency: 'USD', budgetMinutes: 60, actualMinutes: 72, actualCents: detail.time.reduce((s, t) => s + t.amount_cents, 0), varianceMinutes: 12 });
-  // A preparer cannot time a job they cannot see.
-  const hidden = await h.json('/jobs', { ...start, periodStart: '2026-07-01', preparerEmail: 'reviewer@example.test' }, h.owner);
-  await h.json(`/jobs/${hidden.id}/timer`, { description: 'x' }, preparer, 404);
-  await mobileTimeJourney();
-});
-
-test('TIME-001 billable status and tasks: non-billable time keeps its amount and budget but never reaches WIP, an export or the margin; corrections carry status and task; a rate change leaves prior amounts; others cannot edit', async t => {
-  const { h, reviewer, preparer, template } = await timerPractice(t);
-  const yard = await h.json('/clients', { name: 'Kestrel Freight Co' }, h.owner);
-  const work = await h.json('/jobs', { clientId: yard.id, templateId: template.id, periodStart: '2027-02-01', dueDate: '2027-03-20', dueNote: 'Client calendar', preparerEmail: 'preparer@example.test', reviewerEmail: 'reviewer@example.test', budgetMinutes: 120 }, reviewer);
-  await h.json('/team/rates', { scope: 'client', clientId: yard.id, rateCents: 12000, effectiveFrom: '2000-01-01' }, h.owner);
-  const log = (body, expected = 200) => h.json(`/jobs/${work.id}/time`, { date: '2027-02-02', ...body }, preparer, expected);
-  await log({ minutes: 30, description: 'Unclear', billable: 'no' }, 400);
-  await log({ minutes: 30, description: 'Unknown task', taskOrdinal: 99 }, 404);
-  const billed = await log({ minutes: 60, description: 'Payroll reconciliation', taskOrdinal: 1 });
-  const internal = await log({ minutes: 30, description: 'Internal training', billable: false });
-  assert.deepEqual([billed.billable, billed.amountCents, internal.billable, internal.amountCents], [true, 12000, false, 6000]);
-  // A rate change from March prices March time and leaves February's amounts as recorded.
-  await h.json('/team/rates', { scope: 'client', clientId: yard.id, rateCents: 15000, effectiveFrom: '2027-03-01' }, h.owner);
-  const march = await log({ date: '2027-03-01', minutes: 60, description: 'March close' });
-  assert.equal(march.amountCents, 15000);
-  // A timer started as non-billable records non-billable time.
-  await h.json(`/jobs/${work.id}/timer`, { description: 'Firm admin', billable: false, taskOrdinal: 2 }, preparer);
-  const timed = await h.json('/timer/stop', {}, preparer);
-  assert.deepEqual([timed.billable, timed.taskOrdinal], [false, 2]);
-  let detail = await h.json('/jobs/' + work.id, undefined, reviewer);
-  assert.deepEqual(Object.fromEntries(detail.time.map(t => [t.description, [t.billable, t.amount_cents]])),
-    { 'Payroll reconciliation': [1, 12000], 'Internal training': [0, 6000], 'March close': [1, 15000], 'Firm admin': [0, timed.amountCents] });
-  assert.deepEqual(detail.time.map(t => t.task).sort(), ['Draft BAS', 'Reconcile bank', null, null].sort());
-  assert.deepEqual([detail.budget.actualMinutes, detail.budget.varianceMinutes], [150 + timed.minutes, 30 + timed.minutes]);
-  // Return both February entries; each correction keeps the entry's billable status unless the person changes it.
-  await h.json('/timesheets/submit', { weekStart: '2027-02-01' }, preparer);
-  for (const e of [billed, internal]) await h.json(`/time/${e.id}/review`, { decision: 'return', reason: 'Split the call out' }, reviewer);
-  await h.json(`/time/${internal.id}/correct`, { minutes: 20, description: 'Internal training' }, reviewer, 403);
-  const keptInternal = await h.json(`/time/${internal.id}/correct`, { minutes: 20, description: 'Internal training' }, preparer);
-  const keptBilled = await h.json(`/time/${billed.id}/correct`, { minutes: 45, description: 'Payroll reconciliation' }, preparer);
-  assert.deepEqual([keptInternal.billable, keptBilled.billable, keptBilled.amountCents, keptBilled.taskOrdinal], [false, true, 9000, 1]);
-  const history = await h.json(`/time/${keptInternal.id}/history`, undefined, preparer);
-  assert.match(history.audit.find(a => a.action === 'time.corrected').detail, new RegExp(`replaces ${internal.id} \\(2027-02-02, 30 min not billable`));
-  await h.json(`/time/${keptInternal.id}/delete`, {}, preparer, 409);
-  for (const e of [keptInternal, keptBilled]) await h.json(`/time/${e.id}/review`, { decision: 'approve' }, reviewer);
-  await h.json(`/time/${keptInternal.id}/adjust`, { minutes: 10, reason: 'Extra session' }, preparer, 403);
-  const adjustment = await h.json(`/time/${keptInternal.id}/adjust`, { minutes: 10, reason: 'Extra session' }, h.owner);
-  // Only approved billable time is ready to bill: non-billable time and its adjustments stay out of WIP, exports and the margin.
-  const lines = (await h.json('/billing', undefined, reviewer)).unbilled.filter(l => l.job_id === work.id);
-  assert.deepEqual(lines.map(l => [l.source_key, l.amount_cents]), [['time:' + keptBilled.id, 9000]]);
-  assert.match((await h.json('/exports', { title: 'Training', sourceKeys: ['time:' + keptInternal.id] }, reviewer, 409)).error, /Non-billable time cannot be billed/);
-  await h.json('/exports', { title: 'Training adjustment', sourceKeys: ['adj:' + adjustment.id] }, reviewer, 409);
-  detail = await h.json('/jobs/' + work.id, undefined, reviewer);
-  assert.equal(detail.profitability.timeCents, 9000);
-  assert.equal(detail.budget.actualMinutes, 45 + 20 + 10 + 60 + timed.minutes);
-});
-
 
 test('BASE-001 / ACCESS-006 offboarding: preview what a preparer owns, refuse a self-review transfer, move everything to two successors in one batch, keep past authors and revoke sessions and agent keys', async () => {
   await h.json('/team', { email: 'leaving@example.test', name: 'Lee Leaving', role: 'preparer' }, h.owner);

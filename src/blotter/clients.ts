@@ -115,7 +115,7 @@ export async function workspace(db: D1Database, actor: Actor) {
     clients: await readClients(db, actor),
     templates: await rows(db, 'SELECT * FROM b_templates ORDER BY name'),
     statusModel: await statusModel(db),
-    firm: { timeZone: firm.timeZone, currency: firm.currency },
+    firm: { timeZone: firm.timeZone, currency: firm.currency, locale: firm.locale },
     fields: await fieldDefs(db),
     groups: wide ? await groups(db) : [],
     people: wide ? await rows(db, `SELECT email,name,role FROM b_members WHERE active=1 UNION ALL SELECT email,display_name,'owner' FROM oa_operators WHERE role='owner' AND status='active' ORDER BY 2`) : [],
