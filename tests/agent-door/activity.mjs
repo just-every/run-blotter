@@ -155,8 +155,15 @@ export async function agentActivityJourney({request,origin,cookie,email,phase,ou
   assert.equal(await summary.locator('..').getAttribute('open'),'','Keyboard expands complete audit fields');
   await page.keyboard.press('Tab');assert.equal(await page.locator('[data-audit-fields]').first().evaluate(el=>el===document.activeElement),true,'Keyboard reaches long audit details');
   assert.ok((await page.locator('[data-audit-fields]').first().textContent()).length>1000,'Inspect a populated long row');
-  await page.getByLabel('Class',{exact:true}).focus();await page.keyboard.press('Home');await page.keyboard.press('Enter');await ready();
-  await page.getByLabel('Class',{exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await ready();
+  // A keyboard change commits the filter before the page marks itself busy; wait for the reload it starts, not only for ready().
+  const reloadBy=async keys=>{
+   const field=page.getByLabel('Class',{exact:true}),before=await field.inputValue(),reads=()=>traffic.filter(item=>item.path==='/agents/api/agents').length,count=reads();
+   await field.focus();for(const key of keys)await page.keyboard.press(key);
+   if(await field.inputValue()!==before)for(const end=Date.now()+30000;reads()===count;){assert.ok(Date.now()<end,'A keyboard class change reloads activity');await page.waitForTimeout(50);}
+   await ready();
+  };
+  await reloadBy(['Home','Enter']);
+  await reloadBy(['ArrowDown','Enter']);
   assert.equal(await page.getByLabel('Class',{exact:true}).inputValue(),'standard','Keyboard selects the class filter');
   await rendered(expected);
   const visibleDetails=page.locator('[data-audit-id]').first().locator('details');
