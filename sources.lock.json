@@ -184,7 +184,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "064a64eb08557c9477a7fe7a81fcce5d7770c710a0eba59009d027f716f78bc2",
+      "sha256": "c7847b7dfed97c403d0db9942242db49b798799d4d5902c6d92e0f08e00695f6",
       "executable": false
     },
     "docs/CLAIMS.md": {
@@ -1841,6 +1841,10 @@
     },
     "scripts/reap-local.py": {
       "sha256": "8ffa4a97610053f100c2e74d90c7a3e04d13c4b8c1936646921e50124b13c30f",
+      "executable": false
+    },
+    "scripts/recover-local-draft-time.py": {
+      "sha256": "649cf2d5c3e6075e7b5e931f283b325c419673423bb0205b2c7dc8de472e9a63",
       "executable": false
     },
     "scripts/run-with-child-reaper.py": {

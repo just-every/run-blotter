@@ -31,6 +31,54 @@ rer dev
 
 The checkout gets a new local owner. Open the new sign-in link `rer dev` prints and finish setup to use the restored practice.
 
+## Recover selected draft time after a staff mistake
+
+Use this procedure for a local installation when manually entered, unsubmitted
+time was deleted and the practice has since recorded more work. The usual
+archive restore prepares an isolated source for the missing entries. The
+repair starts from the current database so later entries, sign-ins, client
+links and intentional deletions stay in place.
+
+1. Hold practice writes. As the principal, take a fresh archive of the
+   damaged practice after **Confirm sensitive access**. Keep it and the
+   last good archive private. In the audit log, identify each accidental
+   `time.deleted` event and take its time entry ID from the event's object ID.
+2. At the same Blotter commit, set up an empty local checkout on a separate
+   port with external delivery disabled. Restore the good archive there and
+   supply the damaged archive as its later erasure journal. Confirm that the
+   original job and draft entries open in the restored practice.
+3. Stop both installations and confirm their listeners and database writers
+   have exited. Identify the D1 database file in each checkout under
+   `.wrangler/state/v3/d1/miniflare-D1DatabaseObject/`. In a standard Blotter
+   install there is one practice `.sqlite` file alongside `metadata.sqlite`.
+   Use the practice files. Keep a stopped backup of the damaged database and
+   any SQLite sidecars for undo, and create the candidate in private storage.
+
+   ```sh
+   python3 scripts/recover-local-draft-time.py \
+     --restored "$RESTORED_DB" --damaged "$DAMAGED_DB" \
+     --output "$PRIVATE_DIR/repaired.sqlite" \
+     --principal "$OWNER_EMAIL" --reason "$INCIDENT_REFERENCE" \
+     "$FIRST_DELETED_ENTRY_ID" "$SECOND_DELETED_ENTRY_ID"
+   ```
+
+   Pass only IDs the principal confirmed were deleted by mistake. The command
+   writes a new database with each entry's original ID, job, author, date,
+   rate, and cents and a `time.recovered` audit event for each recovery. It
+   requires a matching practice, migration history, erasure journal, open job
+   and billing period. A refusal leaves both inputs intact.
+4. Check the candidate against the historical and current counts. With the
+   installation still stopped, move the original database and any sidecars
+   together to the private undo location and put the candidate at the
+   original database path. Restart on the original port. Check the recovered
+   drafts, later work, intentional absences, the approved billing CSV,
+   principal sign-in and customer access before releasing the write hold. If
+   a check fails, stop, remove the candidate and its sidecars from the running
+   path and move the original database and sidecars back together.
+
+For other records or hosted installations, rehearse the recovery on an
+isolated restore and reconcile later work with the principal before any switch.
+
 ## After erasing a file
 
 **Team & safety → Erase a client file** permanently removes the selected file's bytes. You must type its filename and give a reason. Its name, hash and history remain.
