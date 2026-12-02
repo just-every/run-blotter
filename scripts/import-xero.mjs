@@ -1,10 +1,15 @@
 // Make a reviewed Blotter call with locally saved Xero responses. The responses stay in their original files.
-import { readFile, writeFile } from 'node:fs/promises';
+import { open, readFile, unlink } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 async function readJson(path) {
-  return JSON.parse(await readFile(path, 'utf8'));
+  const contents = await readFile(path, 'utf8');
+  try { return JSON.parse(contents); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new Error(`Expected saved Xero JSON in ${path}`);
+  }
 }
 
 export async function xeroMoveInput(path) {
@@ -40,20 +45,30 @@ async function run() {
   if (!cookie || /[\r\n]/.test(cookie)) throw new Error('The session file must contain one Cookie header value');
   const phase = values.approve === undefined ? 'preview' : 'commit';
   if (values.approve !== undefined) input.fingerprint = values.approve;
-  const response = await fetch(base.origin + '/api/blotter/import/xero-' + phase, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
-    headers: { 'content-type': 'application/json', origin: base.origin, cookie },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) {
-    const problem = await response.json().catch(() => ({}));
-    throw new Error(`Xero ${phase} returned HTTP ${response.status}${problem.error ? ': ' + problem.error : ''}`);
+  // Reserve the requested receipt before a commit can change the installation.
+  const file = values.receipt ? await open(values.receipt, 'wx', 0o600) : undefined;
+  let receipt;
+  try {
+    const response = await fetch(base.origin + '/api/blotter/import/xero-' + phase, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
+      headers: { 'content-type': 'application/json', origin: base.origin, cookie },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      throw new Error(`Xero ${phase} returned HTTP ${response.status}${problem.error ? ': ' + problem.error : ''}`);
+    }
+    receipt = await response.json();
+    if (file) await file.writeFile(JSON.stringify(receipt, null, 2) + '\n');
+  } catch (error) {
+    if (file) await unlink(values.receipt);
+    throw error;
+  } finally {
+    await file?.close();
   }
-  const receipt = await response.json();
-  if (values.receipt) {
-    await writeFile(values.receipt, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  } else {
+  if (!file) {
     console.log(JSON.stringify(receipt, null, 2));
+    return;
   }
   const { fingerprint, counts, wouldCreate, created } = receipt;
   console.log(JSON.stringify({ phase, finishedAt: new Date().toISOString(), elapsedMs: Math.round(performance.now() - started),

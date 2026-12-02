@@ -19,7 +19,7 @@ function attempt<T>(map: () => T): { value: T; reason?: never } | { value?: neve
 }
 
 async function planXero(db: D1Database, actor: Actor, body: Data) {
-  const { source, organizationId, currentStaff, input } = xeroSource(body);
+  const { source, organizationId, currentStaff, input, pages } = xeroSource(body);
   const records: Receipt[] = [];
   const clients: Client[] = [];
   const cards: ContactCard[] = [];
@@ -45,12 +45,16 @@ async function planXero(db: D1Database, actor: Actor, body: Data) {
   const clientId = (row: SourceRow) => xeroId(organizationId, 'client', row.sourceId!);
   const staffId = (row: SourceRow) => xeroId(organizationId, 'staff', row.sourceId!);
   const ids = JSON.stringify(source.Contacts.filter(row => !clientRows.has(row)).map(clientId));
+  const names = JSON.stringify(source.Contacts.flatMap(({ record }) => typeof record.Name === 'string' ? [record.Name.trim()] : []));
   const memberships = JSON.stringify(people.flatMap(({ row, value }) => value ? [{ id: staffId(row), email: value.email }] : []));
   // SQL observes the exact native records used by the plan. Reuse it inside the write batch.
   const observe = `SELECT json_object(
     'clients', json(COALESCE((SELECT json_group_array(json(item)) FROM (
       SELECT json_object('id',id,'name',name,'lifecycle',lifecycle,'source',source,'merged_into',merged_into,'erased_at',erased_at,'fields',json(fields)) item
       FROM b_clients WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id)), '[]')),
+    'possibleMatches', json((SELECT json_group_array(name) FROM (
+      SELECT DISTINCT name FROM b_clients WHERE merged_into IS NULL AND erased_at IS NULL AND source<>'xero'
+      AND name COLLATE NOCASE IN (SELECT value FROM json_each(?4)) ORDER BY name))),
     'cards', json(COALESCE((SELECT json_group_array(json(item)) FROM (
       SELECT json_object('id',id,'client_id',client_id,'name',name,'first_name',first_name,'last_name',last_name,'email',email,'phone',phone,'roles',roles,'active',active)
       item FROM b_client_contacts WHERE client_id IN (SELECT value FROM json_each(?1)) ORDER BY id)), '[]')),
@@ -69,9 +73,10 @@ async function planXero(db: D1Database, actor: Actor, body: Data) {
       SELECT json_object('key',key,'type',type,'label',label,'choices',choices,'required',required) item FROM b_client_fields
       WHERE required=1 OR key IN (SELECT value FROM json_each(?3)) ORDER BY key)), '[]'))) AS snapshot`;
   const profileKeys = JSON.stringify(xeroProfileKeys);
-  const snapshot = (await stmt(db, observe, ids, memberships, profileKeys).first<string>('snapshot'))!;
-  const prior = JSON.parse(snapshot) as Record<'clients' | 'cards' | 'members' | 'operators', Data[]> & { occupied: string[]; fields: FieldDef[] };
+  const snapshot = (await stmt(db, observe, ids, memberships, profileKeys, names).first<string>('snapshot'))!;
+  const prior = JSON.parse(snapshot) as Record<'clients' | 'cards' | 'members' | 'operators', Data[]> & { occupied: string[]; possibleMatches: string[]; fields: FieldDef[] };
   const byClient = new Map(prior.clients.map(client => [client.id, client]));
+  const possibleMatches = new Set(prior.possibleMatches.map(name => name.toLowerCase()));
   const byCard = new Map(prior.cards.map(card => [card.id, card]));
   const byMember = new Map(prior.members.map(member => [member.email, member]));
   const byOperator = new Map(prior.operators.map(operator => [operator.email, operator]));
@@ -86,6 +91,7 @@ async function planXero(db: D1Database, actor: Actor, body: Data) {
     const mapped = invalid ? { reason: invalid } : attempt<Client>(() => {
       const name = text(record.Name, 'Xero contact name', 200);
       const status = record.ContactStatus;
+      insist(!record.MergedToContactID, 'Xero merged this identity into another contact. Import the surviving client.');
       insist(status !== 'GDPRREQUEST', 'Xero marks this contact for privacy handling; importing it could restore data pending erasure');
       insist(status === 'ACTIVE' || status === 'ARCHIVED', 'Xero contact status has no safe active or archived Blotter equivalent');
       return { id: clientId(row), name, lifecycle: status === 'ARCHIVED' ? 'archived' : 'active', fields: profile.values };
@@ -95,8 +101,11 @@ async function planXero(db: D1Database, actor: Actor, body: Data) {
     let reason = mapped.reason;
     if (client && existing && (existing.source !== 'xero' || existing.merged_into || existing.erased_at ||
       existing.name !== client.name || existing.lifecycle !== client.lifecycle ||
-      Object.entries(client.fields).some(([key, value]) => existing.fields[key] !== value))) {
+      xeroProfileKeys.some(key => existing.fields[key] !== client.fields[key]))) {
       reason = 'Existing destination client differs, was merged, or was erased. Reconcile it in Blotter before moving this row.';
+    }
+    if (client && !existing && possibleMatches.has(client.name.toLowerCase())) {
+      reason = 'A destination client from another source has the same name. Reconcile the possible duplicate before importing.';
     }
     if (client && !existing && !reason) {
       const missing = prior.fields.filter(field => field.required && !Object.hasOwn(client.fields, field.key));
@@ -109,10 +118,10 @@ async function planXero(db: D1Database, actor: Actor, body: Data) {
         clients.push(client);
         for (const definition of profile.definitions) fieldsToCreate.set(definition.key, definition);
       }
-      const fields = omitted(record, ['Name', 'ContactStatus', 'FirstName', 'LastName', 'EmailAddress', 'Phones', 'ContactPersons', 'HasAttachments', ...profile.mappedFields],
+      const fields = omitted(record, ['Name', 'ContactStatus', 'FirstName', 'LastName', 'EmailAddress', 'Phones', 'ContactPersons', 'Attachments', 'HasAttachments', ...profile.mappedFields],
         'No equivalent field is mapped to a Blotter practice client');
       fields.push(...profile.issues);
-      if (record.HasAttachments === true) fields.push({ field: 'HasAttachments', reason: 'The contact response contains a flag, without file IDs or file bytes. Supply the Attachments response for item counts.' });
+      if (record.HasAttachments === true && !record.Attachments?.length) fields.push({ field: 'HasAttachments', reason: 'The contact response contains a flag, without file IDs or file bytes. Supply the Attachments response for item counts.' });
       if (fields.length) report.fields = fields;
     }
     records.push(report);
@@ -182,8 +191,8 @@ async function planXero(db: D1Database, actor: Actor, body: Data) {
     counts[record.entity].in++;
     counts[record.entity][record.outcome]++;
   }
-  const review = { version: VERSION, fingerprint: xeroHash([VERSION, input, records]), counts, records };
-  return { review, clients, cards, staff, fieldsToCreate, organizationId, observe, ids, memberships, profileKeys, snapshot };
+  const review = { version: VERSION, fingerprint: xeroHash([VERSION, actor.id, input, records]), counts, records, pages };
+  return { review, clients, cards, staff, fieldsToCreate, organizationId, observe, ids, memberships, profileKeys, names, snapshot };
 }
 
 export async function xeroImport(db: D1Database, actor: Actor, op: 'preview' | 'commit', body: Data) {
@@ -198,8 +207,8 @@ export async function xeroImport(db: D1Database, actor: Actor, op: 'preview' | '
 
   const at = now(), clientData = JSON.stringify(clients), contactData = JSON.stringify(cards), staffData = JSON.stringify(staff);
   // Shift the numbered read bindings by one for guard's own key parameter.
-  const observation = plan.observe.replaceAll('?3', '?4').replaceAll('?2', '?3').replaceAll('?1', '?2');
-  const [check, release] = guard(db, `(${observation})=?5`, plan.ids, plan.memberships, plan.profileKeys, plan.snapshot);
+  const observation = plan.observe.replace(/\?(\d+)/g, (_, index) => '?' + (Number(index) + 1));
+  const [check, release] = guard(db, `(${observation})=?6`, plan.ids, plan.memberships, plan.profileKeys, plan.names, plan.snapshot);
   const writes = [...plan.fieldsToCreate.values()].map(field => stmt(db, `INSERT INTO b_client_fields(key,label,type,choices,required,created_by,created_at)
     VALUES(?,?,?,?,?,?,?)`, field.key, field.label, field.type, field.choices, field.required, actor.email, at));
   if (clients.length) writes.push(stmt(db, `INSERT INTO b_clients(id,name,source,revision,created_at,lifecycle,archived_at,archived_by,fields)

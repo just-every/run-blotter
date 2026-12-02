@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import { xeroMoveInput } from '../../scripts/import-xero.mjs';
 import { harness } from './harness.mjs';
+import { checkXeroCli } from './xero-cli.mjs';
 
 const proof = await xeroMoveInput('fixtures/xero/move-in.json');
 const sourceClients = proof.files.flatMap(file => file.Contacts ?? []);
@@ -106,6 +107,15 @@ test('Xero accounting exports reconcile every row, activate verified staff silen
     assert.deepEqual((await h.json(commitPath, { ...proof, fingerprint: preview.fingerprint }, h.owner)).created, nothing);
     assert.deepEqual(await counts(h.db), after);
     assert.equal(h.mails.length, messages, 'Import and replay never enqueue mail at the provider');
+    for (const user of sourceUsers.slice(1, 3)) {
+      const session = await h.login(user.EmailAddress);
+      const state = await h.json('/team', undefined, session);
+      assert.equal(state.members.length > 0, proof.currentStaff[user.UserID] === 'reviewer');
+      const single = { organizationId: proof.organizationId, files: [{ Contacts: [sourceClients[0]] }] };
+      await h.json(previewPath, single, session, 403);
+      await h.stepUp(session);
+      await h.json(commitPath, { ...single, fingerprint: preview.fingerprint }, session, 403);
+    }
   } finally {
     await h.close();
   }
@@ -193,5 +203,77 @@ test('Xero reviewed commits are atomic and hold competing source and native reco
     assert.deepEqual(await counts(h.db), { clients: 1, contacts: 2, staff: 1, members: 1, invoices: 0, attachments: 0, invites: 0, links: 0, marketing: 0, imports: 1 });
   } finally {
     await h.close();
+  }
+});
+
+test('Xero receipts reflect the source pages and the specific destination without delivering pending mail', async () => {
+  const h = await harness();
+  const other = await harness();
+  try {
+    const plain = (id, name) => ({ ContactID: id, Name: name, ContactStatus: 'ACTIVE' });
+    const client = plain(sourceClients[0].ContactID, 'North Practice');
+    const archived = { ...sourceClients[0], ContactID: sourceClients[1].ContactID, ContactStatus: 'ARCHIVED',
+      Name: 'Former Practice', ContactPersons: [{ FirstName: 'Former colleague', EmailAddress: sourceClients[0].EmailAddress }] };
+    const attachment = proof.files.find(file => file.Attachments).Attachments;
+    const page = { page: 1, pageSize: 3, pageCount: 2, itemCount: 4 };
+    const move = { organizationId: proof.organizationId, files: [
+      { Contacts: [{ ...client, Phones: [{ PhoneType: 'DEFAULT', PhoneNumber: '' }], Attachments: [attachment[0]] },
+        archived, { ...plain(sourceClients[2].ContactID, 'Former identity'), MergedToContactID: client.ContactID }],
+        pagination: page },
+      { Invoices: [{ InvoiceID: proof.files.find(file => file.Invoices).Invoices[0].InvoiceID, Attachments: [attachment[1]] }] },
+      { Users: [{ ...sourceUsers[1], OrganisationRole: 'ADMIN' }, { ...sourceUsers[0], EmailAddress: 'owner@example.test', OrganisationRole: 'REMOVED' }] },
+    ], currentStaff: { [sourceUsers[0].UserID]: 'principal', [sourceUsers[1].UserID]: 'reviewer' } };
+
+    const sameName = { ...client, ContactID: sourceClients[6].ContactID, Name: 'Existing native record' };
+    await h.json('/clients', { name: sameName.Name }, h.owner);
+    const collision = await h.json(previewPath, { organizationId: move.organizationId, files: [{ Contacts: [sameName] }] }, h.owner);
+    const possibleMatch = collision.records.find(row => row.entity === 'clients');
+    const messages = h.mails.length;
+    await h.db.prepare("INSERT INTO b_notifications(id,to_email,kind,summary,delivery,created_at) VALUES('queued-review','owner@example.test','mention','Pending reminder','in-app only',?)")
+      .bind(new Date().toISOString()).run();
+    const preview = await h.json(previewPath, move, h.owner);
+    const phoneContact = { ...client, ContactID: sourceClients[8].ContactID, Name: 'Overseas office', FirstName: 'Ada',
+      Phones: [{ PhoneType: 'DEFAULT', PhoneCountryCode: '44', PhoneAreaCode: '020', PhoneNumber: '7946 0555' }] };
+    const telephone = { organizationId: move.organizationId, files: [{ Contacts: [phoneContact] }] };
+    const phonePreview = await other.json(previewPath, telephone, other.owner);
+    await other.json(commitPath, { ...telephone, fingerprint: phonePreview.fingerprint }, other.owner);
+    const card = phonePreview.records.find(row => row.entity === 'contacts');
+    const savedPhone = await other.db.prepare('SELECT phone FROM b_client_contacts WHERE id=?').bind(card.targetId).first('phone');
+    assert.equal(savedPhone, '+442079460555', 'The domestic UK trunk zero is removed when dialing internationally');
+
+    const single = { organizationId: move.organizationId, files: [{ Contacts: [client] }] };
+    const local = await h.json(previewPath, single, h.owner);
+    const otherPreview = await other.json(previewPath, single, other.owner);
+    const applied = await h.json(commitPath, { ...move, fingerprint: preview.fingerprint }, h.owner);
+    const replay = await h.json(commitPath, { ...move, fingerprint: preview.fingerprint }, h.owner);
+    const { results: archivedCards } = await h.db.prepare('SELECT email,active FROM b_client_contacts WHERE client_id=? ORDER BY id')
+      .bind(preview.records.find(r => r.entity === 'clients' && r.sourceId === archived.ContactID).targetId).all();
+    const { results: received } = await h.db.prepare("SELECT name FROM b_clients WHERE source='xero' ORDER BY name").all();
+    const pageReport = preview.pages?.[0];
+    const warnings = { ...single, files: [{ Contacts: [client], Warnings: [] }] };
+    const cleanResponse = await h.send('/api/blotter' + previewPath, warnings, h.owner);
+    const staleField = await h.json(previewPath, { ...single, files: [{ Contacts: [{ ...archived, AccountNumber: '' }] }] }, h.owner);
+    const changed = staleField.records.find(row => row.entity === 'clients');
+    assert.deepEqual(received.map(row => row.name), [archived.Name, client.Name]);
+    assert.deepEqual(applied.counts.contacts, { in: 2, carried: 2, notCarried: 0 });
+    assert.deepEqual(archivedCards.map(row => [row.email, row.active]), [[archived.EmailAddress, 0], [archived.EmailAddress, 0]]);
+    assert.deepEqual(applied.records.filter(r => r.entity === 'attachments' && r.outcome === 'notCarried' && r.reason)
+      .map(r => r.sourceId), attachment.map(a => a.AttachmentID));
+    assert.deepEqual(pageReport, { file: 1, collection: 'Contacts', ...page, rows: 3 });
+    assert.equal(cleanResponse.status, 200);
+    assert.equal(changed.outcome, 'notCarried');
+    assert.ok(changed.reason);
+    assert.equal(possibleMatch.outcome, 'notCarried');
+    assert.ok(possibleMatch.reason);
+    assert.deepEqual(applied.counts.staff, { in: 2, carried: 0, notCarried: 2 });
+    assert.notEqual(local.fingerprint, otherPreview.fingerprint);
+    await other.json(commitPath, { ...single, fingerprint: local.fingerprint }, other.owner, 409);
+    assert.equal(h.mails.length, messages);
+    assert.equal(await h.db.prepare("SELECT delivery FROM b_notifications WHERE id='queued-review'").first('delivery'), 'in-app only');
+    assert.deepEqual(replay.created, nothing);
+    await h.json(previewPath, { ...warnings, files: [{ Contacts: [client], Warnings: [{ Message: 'Source warning' }] }] }, h.owner, 400);
+    await checkXeroCli(h, move.organizationId);
+  } finally {
+    await Promise.all([h.close(), other.close()]);
   }
 });

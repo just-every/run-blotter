@@ -25,7 +25,7 @@ export type Receipt = {
 export type SourceRow = { record: Data; sourceId: string | null; location: string };
 const collections = { Contacts: 'ContactID', Users: 'UserID', Invoices: 'InvoiceID', Attachments: 'AttachmentID' } as const;
 type Collection = keyof typeof collections;
-const metadata = new Set(['Id', 'Status', 'ProviderName', 'DateTimeUTC', 'pagination']);
+const metadata = new Set(['Id', 'Status', 'ProviderName', 'DateTimeUTC', 'pagination', 'Warnings']);
 type StaffRole = 'principal' | 'reviewer' | 'preparer';
 const staffRoles = new Set(['principal', 'reviewer', 'preparer']);
 
@@ -38,6 +38,12 @@ export function xeroSource(body: Data) {
   insist(new TextEncoder().encode(JSON.stringify(input)).length <= XERO_MAX_BYTES, 'Xero import exceeds 1 MB', 413);
 
   const source: Record<Collection, SourceRow[]> = { Contacts: [], Users: [], Invoices: [], Attachments: [] };
+  const pages: { file: number; collection: Collection; page: number; pageSize: number; pageCount: number; itemCount: number; rows: number }[] = [];
+  function append(kind: Collection, value: unknown, location: string) {
+    const record = isObject(value) ? value : {};
+    const id = record[collections[kind]];
+    source[kind].push({ record, sourceId: typeof id === 'string' && uuid.test(id) ? id.toLowerCase() : null, location });
+  }
   let count = 0;
   for (const [index, file] of body.files.entries()) {
     const label = `File ${index + 1}`;
@@ -47,13 +53,24 @@ export function xeroSource(body: Data) {
     const kind = keys[0] as Collection;
     const records = file[kind];
     insist((file.Status === undefined || file.Status === 'OK') && Array.isArray(records), `${label}: expected a successful Xero ${kind} response`);
+    insist(file.Warnings === undefined || (Array.isArray(file.Warnings) && !file.Warnings.length),
+      `${label}: review the source response warnings before importing`);
+    if (file.pagination !== undefined) {
+      const paging = file.pagination;
+      insist(isObject(paging) && ['page', 'pageSize', 'pageCount', 'itemCount'].every(key => Number.isSafeInteger(paging[key]) && paging[key] >= 0) &&
+        paging.page >= 1 && paging.pageSize >= 1, `${label}: invalid Xero pagination`);
+      pages.push({ file: index + 1, collection: kind, page: paging.page, pageSize: paging.pageSize,
+        pageCount: paging.pageCount, itemCount: paging.itemCount, rows: records.length });
+    }
     count += records.length;
     insist(count <= 2_000, 'Xero import exceeds 2,000 top-level rows');
     for (const [rowIndex, value] of records.entries()) {
-      const record = isObject(value) ? value : {};
-      const valueId = record[collections[kind]];
-      source[kind].push({ record, sourceId: typeof valueId === 'string' && uuid.test(valueId) ? valueId.toLowerCase() : null,
-        location: `${label} ${kind}[${rowIndex + 1}]` });
+      const location = `${label} ${kind}[${rowIndex + 1}]`;
+      append(kind, value, location);
+      if ((kind === 'Contacts' || kind === 'Invoices') && isObject(value) && value.Attachments != null) {
+        insist(Array.isArray(value.Attachments), `${location}: expected a Xero attachment list`);
+        value.Attachments.forEach((attachment: unknown, i: number) => append('Attachments', attachment, `${location} Attachments[${i + 1}]`));
+      }
     }
   }
 
@@ -66,7 +83,7 @@ export function xeroSource(body: Data) {
     insist(userIds.has(id) && !currentStaff.has(id) && staffRoles.has(role), 'Each currentStaff UserID must occur in Users and have one principal, reviewer or preparer role');
     currentStaff.set(id, role);
   }
-  return { organizationId: organizationId.toLowerCase(), source, currentStaff, input };
+  return { organizationId: organizationId.toLowerCase(), source, currentStaff, input, pages };
 }
 
 export function receipt(entity: Entity, row: Pick<SourceRow, 'sourceId' | 'location'>, reason?: string): Receipt {
@@ -148,9 +165,13 @@ function contactPhone(raw: unknown): { phone: string; issues: NonNullable<Receip
       const country = part('PhoneCountryCode').replace(/^\+/, '');
       const number = part('PhoneNumber');
       const area = part('PhoneAreaCode');
-      // Xero separates the dialling code and area code. An Australian trunk zero is local only.
-      const national = country === '61' ? (area + number).replace(/^0/, '') : area + number;
-      const candidate = number.startsWith('+') ? number : country ? '+' + country + national : '';
+      const local = area + number;
+      let candidate = number.startsWith('+') ? number : '';
+      if (!candidate && country) {
+        // AU and UK drop the national trunk zero. Italy retains a leading zero.
+        if (country === '61' || country === '44') candidate = '+' + country + local.replace(/^0/, '');
+        else if (!local.startsWith('0') || country === '39') candidate = '+' + country + local;
+      }
       if (/^\+[1-9]\d{7,14}$/.test(candidate)) phone = candidate;
       else fields.push({ field, reason: 'No unambiguous international phone number' });
     }
@@ -174,7 +195,7 @@ export function xeroCards(organizationId: string, row: SourceRow, clientId: stri
   const people = record.ContactPersons;
   const primary = { FirstName: record.FirstName, LastName: record.LastName, EmailAddress: record.EmailAddress };
   const inputs = [
-    ...(Object.values(primary).some(hasValue) || hasValue(record.Phones) ? [{ person: primary, suffix: 'primary' }] : []),
+    ...(Object.values(primary).some(hasValue) || phones.phone || phones.issues.length ? [{ person: primary, suffix: 'primary' }] : []),
     ...(Array.isArray(people) ? people.map((person, i) => ({ person, suffix: `ContactPersons[${i + 1}]` })) :
       hasValue(people) ? [{ person: people, suffix: 'ContactPersons' }] : []),
   ];
@@ -189,7 +210,7 @@ export function xeroCards(organizationId: string, row: SourceRow, clientId: stri
       const values = contactValues({ firstName: person.FirstName, lastName: person.LastName,
         email: person.EmailAddress, phone: main ? phones.phone : '', roles: main ? ['primary'] : [],
         active: record.ContactStatus === 'ACTIVE' });
-      insist(!values.email || !seen.has(values.email), 'Another card for this client uses the same email; Blotter requires a unique email per active client contact');
+      insist(!values.active || !values.email || !seen.has(values.email), 'Another card for this client uses the same email; Blotter requires a unique email per active client contact');
       if (values.email) seen.add(values.email);
       const fields = omitted(person, ['FirstName', 'LastName', 'EmailAddress', 'IncludeInEmails'], 'No equivalent field on a Blotter contact card');
       if (hasValue(person.IncludeInEmails)) fields.push({ field: 'IncludeInEmails', reason: 'Xero accounting email-copy preference does not authorize Blotter messages or portal access' });
@@ -212,13 +233,13 @@ export function xeroStaff(row: SourceRow, role: StaffRole | undefined, ownerEmai
   const { record } = row;
   insist(role, 'Current accepted membership and a Blotter role were not confirmed');
   const address = email(record.EmailAddress);
+  insist(['STANDARD', 'FINANCIALADVISER'].includes(record.OrganisationRole),
+    'This Xero role has no supported active practitioner equivalent');
   if (role === 'principal') {
     insist(address === ownerEmail, 'Only the existing installation principal can match the principal role');
   } else {
     insist(address !== ownerEmail, 'The existing principal must be mapped as principal');
-    insist(['ADMIN', 'STANDARD', 'FINANCIALADVISER'].includes(record.OrganisationRole),
-      'This Xero role has no supported active practitioner equivalent');
-    insist(role !== 'reviewer' || ['ADMIN', 'FINANCIALADVISER'].includes(record.OrganisationRole),
+    insist(role !== 'reviewer' || record.OrganisationRole === 'FINANCIALADVISER',
       'This Xero role does not support mapping to reviewer');
   }
   insist([record.FirstName, record.LastName].every(part => part == null || typeof part === 'string'), 'Expected Xero staff name strings');

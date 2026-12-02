@@ -118,7 +118,8 @@ import { addSubStatus, deleteSubStatus, deleteView, editSubStatus, moveJob, prev
 type C = Context<{ Bindings: Bindings }>;
 export const api = new Hono<{ Bindings: Bindings }>();
 api.get('/health', c => c.json({ status: 'ok', ...deploymentHealth(c.env) }));
-api.use('/api/*', async (c, next) => { await next(); if(c.req.method==='POST' && c.res.ok && !/\/(restore|portability)(\/|$)/.test(c.req.path)) await refreshNotifications(c.env); c.header('cache-control', 'no-store'); c.header('x-content-type-options', 'nosniff'); c.header('referrer-policy', 'no-referrer'); });
+const silentImports = new Set(['/api/blotter/import/xero-preview', '/api/blotter/import/xero-commit']);
+api.use('/api/*', async (c, next) => { await next(); if(c.req.method==='POST' && c.res.ok && !silentImports.has(c.req.path) && !/\/(restore|portability)(\/|$)/.test(c.req.path)) await refreshNotifications(c.env); c.header('cache-control', 'no-store'); c.header('x-content-type-options', 'nosniff'); c.header('referrer-policy', 'no-referrer'); });
 api.onError((e, c) => {
   if (e instanceof Fault) return c.json({ error: e.message, ...e.detail }, e.status as 400);
   if (e instanceof SyntaxError) return c.json({ error: 'Supply valid JSON' }, 400);
