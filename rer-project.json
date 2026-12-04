@@ -11,7 +11,7 @@
   "operations": {
     "setup": "pnpm install --frozen-lockfile && pnpm exec rer install",
     "build": "pnpm run build",
-    "verify": "pnpm exec rer check --profile first-party && node scripts/edition-authoring/cli.mjs check && node scripts/edition-authoring/cli.mjs verify-base --offline && pnpm run verify && pnpm check:deployment-spec",
+    "verify": "pnpm exec rer check --profile first-party && node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check && node scripts/edition-authoring/cli.mjs verify-base --offline && pnpm run verify && pnpm check:deployment-spec",
     "artifact": "node scripts/delivery/base/cli.mjs artifact --config packaging.json",
     "recovery": "Follow docs/backup-and-restore.md. Export the practice before migration, preserve the exact source, applied SQL bytes and private vault key, restore into an empty installation, supply the latest erasure journal, recreate excluded sign-in accounts and agent keys, then re-export and compare the restored practice before routing traffic."
   },

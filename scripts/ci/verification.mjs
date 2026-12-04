@@ -25,7 +25,7 @@ if (mode === '--plan') {
 } else if (mode === '--light') {
   const readers = JSON.parse(process.env.LIGHT_READERS);
   if (!Array.isArray(readers) || readers.some(command => !readerCommands.has(command))) throw Error('Invalid light readers');
-  run('node scripts/edition-authoring/cli.mjs check');
+  run('node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check');
   run('pnpm exec rer check --profile first-party');
   for (const command of readers) run(command);
   run('pnpm run build --site');

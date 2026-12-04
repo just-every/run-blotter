@@ -41,8 +41,8 @@ checkout's app setup and database. If you extend the seed's product source,
 exercise the normal app or HTTP path. If you add a migration, run `rer build`
 and `rer run delivery:spec` to refresh the checked-in migration inventory,
 then run `rer run check:deployment-spec`. Stage new files so the source lock includes
-them, then run `node scripts/edition-authoring/cli.mjs lock` followed by
-`node scripts/edition-authoring/cli.mjs check`.
+them, then run `node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock` followed by
+`node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check`.
 
 To run the example's integration flow after a local build:
 
