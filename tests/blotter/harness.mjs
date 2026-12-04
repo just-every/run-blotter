@@ -20,19 +20,20 @@ export async function harness(settings={}){
   catch(e){if(e?.code!=='ERR_ADDRESS_IN_USE'||attempt>=3)throw e;}
  }
 }
-async function start({bindings={},mailResponse,aiResponse,stripeResponse,webhookResponse,identityResponse,clock}={}){
+async function start({bindings={},mailResponse,aiResponse,stripeResponse,webhookResponse,identityResponse,clock,dist='dist'}={}){
  const socket=createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const port=socket.address().port;await new Promise(r=>socket.close(r));
  const directory=await mkdtemp(join(tmpdir(),'blotter-http-')),origin=`https://127.0.0.1:${port}`,mails=[],aiCalls=[];
- const config=JSON.parse(await readFile('dist/server/wrangler.json','utf8'));
+ const server=resolve(dist,'server');
+ const config=JSON.parse(await readFile(join(server,'wrangler.json'),'utf8'));
  const mailOff=bindings.MAIL_PROVIDER==='none';
  const mailSettings=mailOff?{}:{MAIL_FROM:'auth@example.test',MAIL_API_KEY:'test-only-provider-key'};
  const vars={AUTH_LOCAL:'false',AUTH_ORIGIN:origin,OWNER_EMAIL:'owner@example.test',SESSION_SECRET:randomBytes(32).toString('hex'),VAULT_KEY:randomBytes(32).toString('hex'),SETUP_TOKEN:randomBytes(32).toString('hex'),MAIL_PROVIDER:'resend',...mailSettings,...bindings};
- const modules=[config.main,...(await readdir('dist/server/assets')).filter(f=>f.endsWith('.js')).map(f=>'assets/'+f)].map(f=>({type:'ESModule',path:resolve('dist/server',f)}));
+ const modules=[config.main,...(await readdir(join(server,'assets'))).filter(f=>f.endsWith('.js')).map(f=>'assets/'+f)].map(f=>({type:'ESModule',path:join(server,f)}));
  if(clock !== undefined) {
   // The first dependency sets the test Worker’s clock before the built entry loads.
-  modules.unshift({type:'ESModule',path:resolve('dist/server/test-entry.mjs'),contents:
+  modules.unshift({type:'ESModule',path:join(server,'test-entry.mjs'),contents:
     `import './test-clock.mjs'; export {default} from ${JSON.stringify('./'+config.main)};`},
-  {type:'ESModule',path:resolve('dist/server/test-clock.mjs'),contents:`
+  {type:'ESModule',path:join(server,'test-clock.mjs'),contents:`
     const NativeDate = globalThis.Date;
     globalThis.Date = class TestDate extends NativeDate {
       constructor(...args) { super(...(args.length ? args : [${clock}])); }
@@ -40,9 +41,9 @@ async function start({bindings={},mailResponse,aiResponse,stripeResponse,webhook
     };`});
  }
  const options={...convertV4MiniflareOptions({
-  host:'127.0.0.1',port,https:true,modulesRoot:resolve('dist/server'),modules,
+  host:'127.0.0.1',port,https:true,modulesRoot:server,modules,
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-  assets:{directory:resolve('dist/client'),routerConfig:{has_user_worker:true}},d1Databases:{DB:'blotter-test'},bindings:vars,
+  assets:{directory:resolve(dist,'client'),routerConfig:{has_user_worker:true}},d1Databases:{DB:'blotter-test'},bindings:vars,
   // Paid provider boundaries only; the built application stays unchanged.
   outboundService:async request=>{if(identityResponse&&['login.microsoftonline.com','graph.microsoft.com'].includes(new URL(request.url).hostname))return identityResponse(request);if(request.url.startsWith('https://hooks.zapier.com/')&&webhookResponse)return webhookResponse(request);if(request.url.startsWith('https://api.stripe.com/v1/') && stripeResponse)return stripeResponse(request);if(request.url==='https://api.openai.com/v1/chat/completions' && aiResponse){const payload=await request.clone().json();aiCalls.push(payload);return aiResponse(payload,request);}if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'){const data=await request.formData();return Response.json({success:data.get('response')==='test-accepted-challenge'});}assert.equal(request.url,'https://api.resend.com/emails');mails.push(await request.json());return mailResponse ? mailResponse(mails.at(-1),mails,request) : Response.json({id:'test-mail-'+mails.length});},
  }),resourcePersistencePath:join(directory,'state')};

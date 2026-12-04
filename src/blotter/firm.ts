@@ -18,17 +18,18 @@ const clock = (value: unknown, label: string) => {
   const v = text(value, label, 5); insist(/^([01]\d|2[0-3]):[0-5]\d$/.test(v), `${label}: use HH:MM`); return v;
 };
 const US_STATES = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AS GU MP PR VI'.split(' '));
+export function firmTimeZone(value: unknown) {
+  const zone = text(value, 'Time zone', 100);
+  try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); } catch { insist(false, 'Use a valid IANA time zone'); }
+  return zone;
+}
 const settingsFields = {
   currency,
   locale(value: unknown) {
     insist(value === 'en-US' || value === 'en-AU', 'Choose English (United States) or English (Australia)');
     return value;
   },
-  timeZone(value: unknown) {
-    const zone = text(value, 'Time zone', 100);
-    try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); } catch { insist(false, 'Use a valid IANA time zone'); }
-    return zone;
-  },
+  timeZone: firmTimeZone,
   ein(value: unknown) {
     const ein = optional(value, 'Firm EIN', 20).replace(/[\s-]/g, '');
     insist(!ein || /^\d{9}$/.test(ein), 'Firm EIN must have nine digits');

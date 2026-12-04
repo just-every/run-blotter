@@ -1,6 +1,7 @@
 // Incremental contract mirrors: preserve legacy clauses until each is migrated.
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {parseContract} from '../src/base/seed-contract.mjs';
+import {scopedSurface} from '../src/modules/agent-door/conformance/subset.mjs';
 const mode=process.argv[2];
 if(!['write','check'].includes(mode))throw Error('Use node scripts/contract-docs.mjs write or check');
 const migrated=['SECURE-001','MOBILE-001','ENGAGE-001','INTEGRATE-008','RESOLVE-001','PAY-002','SMS-001','SIGN-001','MAIL-001','READY-001','AI-003','RESCUE-001','AI-001','INTEGRATE-005','TIME-001','MIGRATE-001','MIGRATE-002','FOLLOWUP-001','PORTAL-003','MAIL-003','LEDGER-002','ONBOARD-001','NOTICE-002'];
@@ -50,7 +51,26 @@ for(const row of table.filter(row=>row[1].startsWith('BASE-AGENT-'))) {
  const text=`\n### ${clause.id} — ${clause.title}\n\nStatus: **${clause.status}**.\n\n${clause.text}\n\nEvidence: ${row[5]}\n\nGap: ${row[6]}\n`;
  acceptance+=text;claims+=text;
 }
-for(const [path,text] of [['CONTRACT.md',contract],['ACCEPTANCE.md',acceptance],['docs/CLAIMS.md',claims]]) {
+const surface=scopedSurface(JSON.parse(readFileSync('agent-surface.json','utf8')));
+const agentRows=surface.tools.map(tool=>`| \`${tool.name}\` | \`${tool.scope}\` | ${tool.readOnly?'Read':'Prepare'} | ${tool.classes.join(', ')} | ${tool.clauses.join(', ')} |`);
+const agents=[
+ '# Blotter MCP tools',
+ '',
+ '<!-- Generated from agent-surface.json by scripts/contract-docs.mjs. -->',
+ '',
+ 'Connect to `/mcp` on the Blotter installation using its authorized bearer credential.',
+ 'The authenticated `tools/list` reflects the active company policy. The practice coordinator',
+ 'reads scoped work and prepares drafts for the appropriate person to decide.',
+ '',
+ '| Tool | Scope | Operation | Classes | Contract clauses |',
+ '| --- | --- | --- | --- | --- |',
+ ...agentRows,
+ '',
+ 'See [Agent access](agent-access.md) for grants and approvals and open `/docs/agents`',
+ 'on the installation for the current tool schemas.',
+ '',
+].join('\n');
+for(const [path,text] of [['CONTRACT.md',contract],['ACCEPTANCE.md',acceptance],['docs/CLAIMS.md',claims],['docs/agents.md',agents]]) {
  if(mode==='write')writeFileSync(path,text);
  else if(!existsSync(path)||readFileSync(path,'utf8')!==text)throw Error(`Stale contract mirror: ${path}; run node scripts/contract-docs.mjs write`);
 }

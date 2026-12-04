@@ -8,6 +8,8 @@ import { runReports } from './blotter/report-schedules'
 import { runAutomation } from './blotter/automation-runner'
 import { purgeDocumentUploads } from './blotter/document-packets'
 import { withDemo } from './modules/demo/index.mjs'
+import { withFirstRun } from '@runeditrun/rer/modules/first-run'
+import { applyFirstRun, companyContent } from './blotter/first-run'
 import { rejectedResponse } from './base/rejected-response'
 import start from '@tanstack/react-start/server-entry'
 import { api } from './blotter/api'
@@ -37,7 +39,7 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-export default withDemo<Bindings, ExportedHandler<Bindings>>({
+const worker = {
   async fetch(request, env, execution) {
     const asset = await staticAssetResponse(request, env)
     if (asset) return asset
@@ -76,4 +78,9 @@ export default withDemo<Bindings, ExportedHandler<Bindings>>({
     await runBulk(env, new Date(controller.scheduledTime))
     await refreshNotifications(env, new Date(controller.scheduledTime), true)
   },
-} satisfies ExportedHandler<Bindings>, { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>
+
+export default withDemo<Bindings, ExportedHandler<Bindings>>(
+  withFirstRun<Bindings, ExportedHandler<Bindings>>(worker, { content: companyContent, apply: applyFirstRun }),
+  { seed: seedDemo },
+)

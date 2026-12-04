@@ -1,10 +1,23 @@
 {
-  "version": "0.1.3",
-  "previousVersion": "0.1.2",
-  "publicReleaseNotes": "rer 0.2.163: setup finishes inside an agent sandbox that refuses ps.",
+  "version": "0.1.4",
+  "previousVersion": "0.1.3",
+  "publicReleaseNotes": "Blotter now runs on rer 0.2.190. Company setup fills the workspace and a starter bookkeeping template, with optional public welcome copy. This release refreshes the MCP door and includes Base\u2019s setup and update instructions.",
   "migrations": [
-    "0124_agent_door_relay_upgrade.sql",
-    "0125_business_retired.sql"
+    "0124_bank_reconciliation.sql",
+    "0124_efile_handwritten.sql",
+    "0124_filing_rejections.sql",
+    "0124_followup_portal_recipient.sql",
+    "0124_invoice_installment_plans.sql",
+    "0124_karbon_work_sources.sql",
+    "0124_notice_responses.sql",
+    "0124_portal_account_uploads.sql",
+    "0124_portal_presentation.sql",
+    "0124_portal_question_triage.sql",
+    "0124_portal_upload_note.sql",
+    "0124_prospect_consultations.sql",
+    "0124_resolution_collection_forms.sql",
+    "0124_transaction_questions.sql",
+    "0125_efile_clearance.sql"
   ],
   "breaking": false,
   "agentUpdateInstructions": "Use the committed deployment specification and setup manifest. Retain the vault key and latest erasure journal when moving an existing practice."

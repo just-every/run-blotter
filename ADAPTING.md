@@ -26,3 +26,28 @@ node scripts/test-blotter.mjs tests/blotter/business-adaptation.test.mjs
 ```
 
 Use the pinned Node version in `package.json` for direct test commands. See [toolchain recovery](RUN-LOCALLY.md#first-run-toolchain-recovery) if the normal launch cannot fetch it.
+
+## Start with the company's content
+
+Pass a private, mode-0600 answers file to `rer setup --answers PATH --non-interactive`.
+Supply the practice's approved owner mailbox in `OWNER_EMAIL`, and the
+practice name in `company.name`. Blotter supports `en-US` or `en-AU` and
+`USD` or `AUD`. Give the firm's IANA time zone when its local clock should
+differ from the setup computer's. Optional offer names become firm service
+lines, up to 30 entries. Only supply public copy in `company.about`, which
+appears on the client portal at `/client` (up to 280 characters).
+
+Open the signed-in dev link and confirm the owner at `/setup`. The Inbox
+shows the ready template and links to **Clients & templates**. The default
+**Monthly bookkeeping** template has three checklist steps and two document
+requests. Override it with `company.starterTemplate` using `name`,
+`recurrence` (`monthly`, `quarterly` or `annual`), `steps` and `requests`.
+Supply 1–30 nonempty strings of up to 200 characters in each list. The
+template starts with a zero fixed fee in the firm's currency. The practice
+adds its clients, sets job due dates and assigns reviewers through the
+normal workflow.
+
+Setup records its initial writes in the practice audit. It leaves existing
+firm settings, portal branding and job templates in place. For a
+whole-practice restore, start with a checkout without company content so
+the destination is empty. See [Backup and restore](docs/backup-and-restore.md).

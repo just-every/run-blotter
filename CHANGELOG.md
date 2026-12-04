@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 — 2026-12-04
+
+- Set up with rer 0.2.190 and company answers. Open the named practice with a bookkeeping template, checklist and document requests. Add a public welcome for the client portal if the company supplies one.
+- Use the refreshed MCP door to read practice context and prepare work for human review. The installed catalogue lists the tools.
+- Follow Base’s inherited agent instructions to adapt the seed, prove the changes and take later releases. See [RELEASE.json](RELEASE.json) for the additive migrations since 0.1.3.
+
 ## 0.1.3 — 2026-12-01
 
 rer 0.2.163: setup finishes inside an agent sandbox that refuses ps.

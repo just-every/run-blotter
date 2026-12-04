@@ -13,7 +13,7 @@ import { Capacity } from './capacity';
 import { MfaGate } from './security';
 import { Search } from './search';
 import { Account } from './account';
-import branding from '../branding.json';
+import { name as workspaceName } from '../branding.json';
 
 const TABS = ['Inbox', 'Jobs', 'Capacity', 'Clients & templates', 'Time & billing', 'Preparations', 'Move in', 'Team & safety'] as const;
 export type Tab = typeof TABS[number];
@@ -52,7 +52,7 @@ export function Workspace() {
   const open = (id: string) => { setJobId(id); setTab('Jobs'); setNotice(''); setError(''); };
   return <div className="workspace" aria-busy={busy}>
     <header className="topbar">
-      <a className={branding.name.length > 14 ? 'brand brand-long' : 'brand'} href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{branding.name}</span></a>
+      <a className={workspaceName.length > 14 ? 'brand brand-long' : 'brand'} href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{workspaceName}</span></a>
       <nav aria-label="Workspace" className="tabs">
         {(actor && !gate ? (actor.readOnly || actor.accessScoped ? ['Inbox','Jobs',...(actor.financial&&!actor.readOnly?['Time & billing']:[]),'Team & safety'] as Tab[] : visible(actor.role)) : []).map(t => <button key={t} className={t === tab ? 'selected' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => go(t)}>{t}</button>)}
       </nav>
@@ -75,7 +75,7 @@ export function Workspace() {
         {tab === 'Move in' && <MoveIn run={run} tick={tick} />}
         {tab === 'Team & safety' && <><p><a href="/agent-activity">Inspect shared agent activity</a></p><Team state={state} run={run} tick={tick} /></>}
       </fieldset>}
-      <p className="boundary">Time and fees in their stored currency, USD by default. No filing, tax calculation or advice.</p>
+      <p className="boundary">Time and fees keep their stored currency.{state && ` The firm's default currency is ${state.firm.currency}.`} No filing, tax calculation or advice.</p>
     </main>
   </div>;
 }
