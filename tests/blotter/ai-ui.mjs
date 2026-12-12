@@ -23,9 +23,12 @@ export async function aiJourney(h,s) {
     if(evidence){await mkdir(evidence,{recursive:true});await element.screenshot({path:`${evidence}/${name}-${width}.png`});}
    };
    const before=h.aiCalls.length;
-   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Team & safety',exact:true}).click();
    const settings=page.locator('section').filter({has:page.getByRole('heading',{name:'AI assistance',exact:true})});
-   await settings.getByText('Enable source review assistance',{exact:true}).click();
+   const openSettings=async()=>{
+    await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Team & safety',exact:true}).click();
+    await settings.getByText('Enable source review assistance',{exact:true}).click();
+   };
+   await openSettings();
    assert.equal(await settings.getByRole('checkbox').isChecked(),false);await capture('ai-settings-off',settings);
    const saveSettings=async action=>{
     const [response]=await Promise.all([
@@ -38,13 +41,38 @@ export async function aiJourney(h,s) {
    };
    const ref=settings.getByLabel('Recorded attestation reference',{exact:true});
    const reference='synthetic-blotter-5: fictional provider no-training and no-retention attestation';
-   await ref.fill(reference);assert.equal((await saveSettings(()=>ref.blur())).attestationRef,reference);
    const threshold=settings.getByLabel('Document review confidence threshold',{exact:true});
-   await threshold.fill('0.95');assert.equal((await saveSettings(()=>threshold.blur())).reviewThreshold,0.95);
+   // Let the attestation refresh return while the threshold is still being edited.
+   const url=h.origin+'/api/blotter/ai/settings';
+   const edited=Promise.withResolvers();
+   const delayRead=async route=>{
+    if(route.request().method()==='GET')await edited.promise;
+    await route.continue();
+   };
+   await page.route(url,delayRead);
+   try {
+    await ref.fill(reference);assert.equal((await saveSettings(()=>ref.blur())).attestationRef,reference);
+    await threshold.fill('0.95');
+    const refreshed=page.waitForResponse(r=>r.url()===url&&r.request().method()==='GET');
+    edited.resolve();
+    assert.equal((await (await refreshed).json()).reviewThreshold,0.9);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await threshold.inputValue(),'0.95');
+   } finally {
+    edited.resolve();
+    await page.unroute(url,delayRead);
+   }
+   assert.equal((await saveSettings(()=>threshold.blur())).reviewThreshold,0.95);
    const limit=settings.getByLabel('Maximum requests under this approval',{exact:true});
    await limit.fill('4');assert.equal((await saveSettings(()=>limit.blur())).requestLimit,4);
    const enabled=await saveSettings(()=>settings.getByRole('checkbox').check());
    assert.deepEqual([enabled.enabled,enabled.requestLimit,enabled.reviewThreshold],[true,4,0.95]);
+   await page.reload();
+   await openSettings();
+   assert.equal(await settings.getByRole('checkbox').isChecked(),true);
+   assert.equal(await ref.inputValue(),reference);
+   assert.equal(await limit.inputValue(),'4');
+   assert.equal(await threshold.inputValue(),'0.95');
    assert.equal(h.aiCalls.length,before);await capture('ai-settings-enabled',settings);
    await page.goto(h.origin+`/app?job=${s.j.id}`);
    const ai=page.locator('details').filter({has:page.locator(':scope > summary').getByText('AI assistance',{exact:true})});

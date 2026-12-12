@@ -8,11 +8,12 @@ export function AiSettings({ run, tick }: { run: Run; tick: number }) {
   useEffect(() => {
     let active = true;
     api('/ai/settings').then(value => {
-      if (!active || saving.current) return;
+      // A refresh from the previous save can finish during the next edit.
+      if (!active || saving.current || dirty.current) return;
       setSettings(value);
       setLimit(String(value.requestLimit));
       setThreshold(String(value.reviewThreshold));
-      if (!dirty.current) setReference(value.attestationRef);
+      setReference(value.attestationRef);
     }).catch(error => run(async () => { throw error; }));
     return () => { active = false; };
   }, [tick]);

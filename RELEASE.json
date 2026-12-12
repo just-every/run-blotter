@@ -1,7 +1,7 @@
 {
-  "version": "0.1.4",
+  "version": "0.1.5",
   "previousVersion": "0.1.3",
-  "publicReleaseNotes": "Business can verify the active practice owner and revoke individual agent tokens. Blotter adds company setup, staff filters and workload balancing, portal uploads and reminders, signed scope changes, filing corrections, notice responses, bank reconciliation, installment plans and Karbon and TaxDome imports.",
+  "publicReleaseNotes": "Business can verify the active practice owner and revoke individual agent tokens. Blotter adds company setup, staff filters and workload balancing, portal uploads and reminders, signed scope changes, filing corrections, notice responses, bank reconciliation, installment plans and Karbon and TaxDome imports. A settings refresh now preserves edits to the document review threshold and request limit.",
   "migrations": [
     "0124_bank_reconciliation.sql",
     "0124_efile_handwritten.sql",

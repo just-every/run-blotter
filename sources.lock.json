@@ -140,11 +140,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "f984b8672571b0822e97b420d89bf1506c27714b6fa8f9222698eba3291072e3",
+      "sha256": "8ed22d98963d706f5ff8bea23188d6b4dd7cb4c3a5dade29bd492c847d9ed05c",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "40b8bd14339be527eee478d2f35a4b258bd24ce3e08aff62cf84de1338702a93",
+      "sha256": "9f2e7764fc4ab5eb27d986bcd3aa590234d75909d047ab4cb50b94f15dff22d5",
       "executable": false
     },
     "CLAUDE.md": {
@@ -824,7 +824,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "3b540213b74b4b420c138e4b44426390994d4bb8be4200824f25bab4a01a8aa9",
+      "sha256": "9c94f7a516515c98eb116eea574401f043406018299ddb8b5fc46a9f0431e492",
       "executable": false
     },
     "packaging.json": {
@@ -836,7 +836,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "46f4c8fae2e796ee5162c47d5426660fbbe9813dc4ae5072249088d663723c31",
+      "sha256": "c0f5afd8923d5459c3a0a6029cf9438379b64b0840905cbaff356d7707618ea0",
       "executable": false
     },
     "public/app/base.css": {
@@ -1092,7 +1092,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "402e446b9a367ee47945b4ce3d14cc6a1c2223867d732fb8996fc8c4791106f8",
+      "sha256": "39b07a582bc42191bb90e5f5e03ca52c05af47df5bf5fa84b97bdbae2951ec1b",
       "executable": false
     },
     "rer-project.json": {
@@ -1892,7 +1892,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "eafcc3e8b8384dbd3781137b17e9729b7241f6fab40902daa91f7e2ec56f79ac",
+      "sha256": "62aebe156e220109441b08af83b5a97f9e82e486ee11f3d35c426b4014fd0c2d",
       "executable": false
     },
     "SOURCES.md": {
@@ -5692,7 +5692,7 @@
       "executable": false
     },
     "src/ui/ai-settings.tsx": {
-      "sha256": "9fd93b0462477ff79c72613e0bbfcec24e5d64b304fd4e8e863a113f0edb91ca",
+      "sha256": "09952286084f377fc8151278e447503e359def500b0bea36f3ac0b6383c73373",
       "executable": false
     },
     "src/ui/archive-transfer-file.ts": {
@@ -6104,7 +6104,7 @@
       "executable": false
     },
     "tests/blotter/ai-ui.mjs": {
-      "sha256": "34ea6c021c0500d1218cee54fd584a932ca49121a8262d90b04bf72ca5db68d3",
+      "sha256": "691abd0d64c484ec486d183b51f8085a932d5523173f0a9f31f4a6ce42197798",
       "executable": false
     },
     "tests/blotter/ai.test.mjs": {
