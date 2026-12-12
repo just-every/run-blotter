@@ -24,7 +24,7 @@ export function blotterAgentDoor(original:Bindings) {
 }
 export async function agentResponse(request:Request,original:Bindings) {
  const path=new URL(request.url).pathname;
- if(!['/mcp','/api/rer/agent-policy','/api/rer/agent-decisions','/api/rer/business-settings','/agents','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path)&&!path.startsWith('/agents/'))return null;
+ if(!['/mcp','/api/rer/agent-access/revoke','/api/rer/agent-policy','/api/rer/agent-decisions','/api/rer/business-settings','/agents','/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp'].includes(path)&&!path.startsWith('/agents/'))return null;
  try {
   const settings=await businessSettings(runtimeBindings(original)).handle(request);
   return settings??await blotterAgentDoor(original).handle(request);

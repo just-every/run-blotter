@@ -7,6 +7,7 @@ import { runAuthorizationAlerts } from './blotter/authorizations'
 import { runReports } from './blotter/report-schedules'
 import { runAutomation } from './blotter/automation-runner'
 import { purgeDocumentUploads } from './blotter/document-packets'
+import { OWNER_CLAIM_STATUS_PATH, ownerClaimStatusResponse } from './modules/demo/owner-claim-status.mjs'
 import { withDemo } from './modules/demo/index.mjs'
 import { withFirstRun } from '@runeditrun/rer/modules/first-run'
 import { applyFirstRun, companyContent } from './blotter/first-run'
@@ -17,7 +18,7 @@ import { dispatch } from './base/dispatch'
 import { staticAssetResponse } from './base/static-assets'
 import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
-import { authResponse, runtimeBindings, type Bindings } from './auth.server'
+import { authResponse, operatorAuth, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
 import { seedDemo } from './demo'
 import { intakeResponse } from './blotter/intake-page'
@@ -59,7 +60,7 @@ const worker = {
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
-    const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
+    const lobby = await lobbyResponse(request, runtimeBindings(env), identity, undefined, req => operatorAuth(runtimeBindings(env)).getSession(req))
     if (lobby) return lobby
     return rejectedResponse(request, await dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request))))
   },
@@ -80,7 +81,16 @@ const worker = {
   },
 } satisfies ExportedHandler<Bindings>
 
-export default withDemo<Bindings, ExportedHandler<Bindings>>(
+const app = withDemo<Bindings, ExportedHandler<Bindings>>(
   withFirstRun<Bindings, ExportedHandler<Bindings>>(worker, { content: companyContent, apply: applyFirstRun }),
   { seed: seedDemo },
 )
+
+// Keep signed status reads outside first-run writes, even with company content.
+export default {
+  ...app,
+  fetch(request, env, execution) {
+    if (new URL(request.url).pathname === OWNER_CLAIM_STATUS_PATH) return ownerClaimStatusResponse(request, runtimeBindings(env))
+    return app.fetch!(request, env, execution)
+  },
+} satisfies ExportedHandler<Bindings>

@@ -42,3 +42,7 @@ rer import --input exports/older.rer --journal exports/newer.rer --yes
 ```
 
 The journal keeps erased file bytes from coming back during restore. `rer reset --yes` deletes local data and settings; export the practice first if you need to keep it.
+
+## Agent access after recovery
+
+Backups omit installer grants. Preserve later token denials when restoring an older backup. Keep Business agent access closed until those denials are restored or the tokens expire, including before using an older Worker. Local mailbox proof does not transfer.
