@@ -6,7 +6,7 @@ Business can verify the active practice owner and revoke individual agent tokens
 
 The update also includes consultation booking, reviewed Form 433-F and handwritten Form 8879 records, transaction questions, portal triage, recurring onboarding work and practice branding. Existing owners establish mailbox proof on a verified sign-in.
 
-- Set up with rer 0.2.242 and company answers. Open the named practice with a bookkeeping template, checklist and document requests. Add a public welcome for the client portal if the company supplies one.
+- Set up with rer 0.2.243 and company answers. Open the named practice with a bookkeeping template, checklist and document requests. Add a public welcome for the client portal if the company supplies one.
 - Use the refreshed MCP door to read practice context and prepare work for human review. The installed catalogue lists the tools.
 - Follow Base’s inherited agent instructions to adapt the seed, prove the changes and take later releases. See [RELEASE.json](RELEASE.json) for the additive migrations since 0.1.3.
 
