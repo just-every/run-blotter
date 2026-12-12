@@ -140,11 +140,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "e5225b216c12043c37268bcfcd3be88f16e03273700508d51d82ab8fedad9b60",
+      "sha256": "92ded45a681d71e45cb23d2fa37855320fab547d2614334644b48462ab901b08",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "963a6c34e2e741baa6a5f15b32055d12b136afca837d67f8db4ab787510b8a84",
+      "sha256": "5795e0c2be92dd0702faab9067ac53b6357f51433c864bc187c1aa286f94ca01",
       "executable": false
     },
     "CLAUDE.md": {
@@ -824,7 +824,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "917b7abdab332e5cc9497a35d5245a2b656128f8e1151474cfa75c373ee0b2e0",
+      "sha256": "ee9a4c832d51919232954caaecadbbb7a4f63c95e36f87856e6b742025746aca",
       "executable": false
     },
     "packaging.json": {
@@ -836,7 +836,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "839ffa63f0427c1ef01ace00e1e97dd07b1b5a50cdc8aba56fc039c104ee4701",
+      "sha256": "1ab2b9211dc32efceaa6390e22db73fb8901c21292a9d3cf810b82335914ef6f",
       "executable": false
     },
     "public/app/base.css": {
