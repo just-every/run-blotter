@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.5 — 2026-12-12
+## 0.1.6 — 2026-12-13
 
 Business can verify the active practice owner and revoke individual agent tokens. Blotter adds company setup, staff filters and workload balancing, portal uploads and reminders, signed scope changes, filing corrections, notice responses, bank reconciliation, installment plans and Karbon and TaxDome imports. A settings refresh now preserves edits to the document review threshold and request limit.
 

@@ -293,13 +293,22 @@ export async function mobileScanJourney(h,f) {
   await expect(request.getByRole('button',{name:'Upload file',exact:true})).toBeDisabled();
 
   await ready(h,context,page);await page.goto(h.origin+'/app?job='+f.job.id);
-  const link=page.getByRole('link',{name:staged.name,exact:true});
+  const detail=await h.json('/jobs/'+f.job.id,undefined,h.owner);
+  assert.deepEqual(detail.requests.map(r=>r.files.map(file=>[file.name,file.uploaded_by])),[[[staged.name,'portal contact '+f.client.contacts[0].id]],[]]);
+  // Custody and packets load separately and also link the original filed on the request.
+  const fileId=detail.requests[0].files[0].id;
+  const originalIn=title=>panel(page,title).getByRole('link',{name:staged.name,exact:true});
+  const link=originalIn('Client documents');
   await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute('href',`/api/blotter/files/${fileId}`);
+  for(const title of ['Document custody','Document packets']){
+   const copy=originalIn(title);
+   await expect(copy).toHaveCount(1);
+   await expect(copy).toHaveAttribute('href',`/api/blotter/documents/${encodeURIComponent(fileId)}/file`);
+  }
   const response=await page.request.get(new URL(await link.getAttribute('href'),h.origin).href);
   assert.equal(response.status(),200);assert.equal(response.headers()['content-type'],'application/pdf');
   const received=await response.body();assert.deepEqual(received,saved);
-  const detail=await h.json('/jobs/'+f.job.id,undefined,h.owner);
-  assert.deepEqual(detail.requests.map(r=>r.files.map(file=>[file.name,file.uploaded_by])),[[[staged.name,'portal contact '+f.client.contacts[0].id]],[]]);
 
   const pdf=await PDFDocument.load(received);
   assert.equal(pdf.getPageCount(),2);
