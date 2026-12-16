@@ -1,28 +1,9 @@
 {
-  "version": "0.1.6",
-  "previousVersion": "0.1.3",
-  "publicReleaseNotes": "Business can verify the active practice owner and revoke individual agent tokens. Blotter adds company setup, staff filters and workload balancing, portal uploads and reminders, signed scope changes, filing corrections, notice responses, bank reconciliation, installment plans and Karbon and TaxDome imports. A settings refresh now preserves edits to the document review threshold and request limit.",
-  "migrations": [
-    "0124_bank_reconciliation.sql",
-    "0124_efile_handwritten.sql",
-    "0124_filing_rejections.sql",
-    "0124_followup_portal_recipient.sql",
-    "0124_invoice_installment_plans.sql",
-    "0124_karbon_work_sources.sql",
-    "0124_notice_responses.sql",
-    "0124_portal_account_uploads.sql",
-    "0124_portal_presentation.sql",
-    "0124_portal_question_triage.sql",
-    "0124_portal_upload_note.sql",
-    "0124_prospect_consultations.sql",
-    "0124_resolution_collection_forms.sql",
-    "0124_transaction_questions.sql",
-    "0125_efile_clearance.sql",
-    "0126_agent_installer_grants.sql",
-    "0127_agent_access_revocations.sql",
-    "0128_owner_mail_authority.sql"
-  ],
+  "version": "0.1.7",
+  "previousVersion": "0.1.6",
+  "publicReleaseNotes": "Inbox puts work that needs a look first. Jobs lists active work ahead of signed-off jobs, with options to sort by due date or show completed jobs first. The workspace groups daily work and practice settings, with all available destinations visible on phones.",
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Back up first. Preserve settings, migration history, the vault key and latest erasure journal. Apply the listed migrations before switching Workers. Backups omit installer grants. Preserve later token denials when restoring an older backup. Keep Business agent access closed until those denials are restored or the tokens expire, including before using an older Worker.",
-  "date": "2026-12-13"
+  "agentUpdateInstructions": "Back up first. Preserve practice settings, migration history, the vault key and latest erasure journal. This update from 0.1.6 needs no migrations. Deploy the Worker and matching assets together. Check Inbox filters and open a job from Jobs. To revert, restore the 0.1.6 Worker and assets together and keep current data. Backups omit installer grants. Preserve later token denials when restoring an older backup. Keep Business agent access closed until those denials are restored or the tokens expire, including before using an older Worker.",
+  "date": "2026-12-16"
 }

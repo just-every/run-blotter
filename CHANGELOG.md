@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7 — 2026-12-16
+
+Inbox puts work that needs a look first. Jobs lists active work ahead of signed-off jobs, with options to sort by due date or show completed jobs first. The workspace groups daily work and practice settings, with all available destinations visible on phones.
+
+No database migration is needed from 0.1.6.
+
 ## 0.1.6 — 2026-12-13
 
 Business can verify the active practice owner and revoke individual agent tokens. Blotter adds company setup, staff filters and workload balancing, portal uploads and reminders, signed scope changes, filing corrections, notice responses, bank reconciliation, installment plans and Karbon and TaxDome imports. A settings refresh now preserves edits to the document review threshold and request limit.
