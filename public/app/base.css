@@ -119,6 +119,28 @@ pre {overflow:auto;max-height:360px;font:13px/1.6 var(--bl-font-mono);background
 .table th.amount,.table td.amount {width:1%;white-space:nowrap;text-align:right;}
 .table tbody tr:hover td {background:#fcfbff;}
 
+/* Client questions with nothing ready or snoozed: one quiet line instead of a card. */
+.questions-quiet {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;padding:14px 24px;box-shadow:none;}
+.questions-quiet h2 {margin:0;font-size:17px;}
+.questions-quiet p {margin:0;}
+
+/* Jobs: one toolbar, the list's filters on the left and the other views on the right. */
+.jobs-toolbar {display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 20px;margin:0 0 14px;}
+.jobs-toolbar-views {justify-content:flex-end;}
+.jobs-filters {display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 14px;min-width:0;}
+.jobs-filters .field,.jobs-filters label {margin:0;gap:4px;font-size:14px;}
+.jobs-filters :is(input,select) {font-size:15px;}
+.jobs-filters .field {width:220px;}
+.jobs-filters > label {width:172px;}
+.jobs-views {display:flex;gap:8px;margin-left:auto;}
+.jobs-views button {padding-inline:16px;}
+.jobs-panel .table td[data-label="Client"] {color:var(--bl-ink);font-weight:600;}
+.jobs-panel .table td[data-label="Status"] small {font-size:13px;line-height:1.35;}
+@media(min-width:761px) {
+  .jobs-panel .table :is(td[data-label="Due"],td[data-label="Preparer"],td[data-label="Reviewer"]) {white-space:nowrap;overflow-wrap:normal;}
+  .jobs-panel .table td[data-label="Status"] small {display:block;margin-top:5px;}
+}
+
 /* WORK-007 board: one column per stage. */
 .board {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:12px;}
 .board-column {display:flex;flex-direction:column;gap:8px;min-width:0;}
@@ -158,8 +180,15 @@ pre {overflow:auto;max-height:360px;font:13px/1.6 var(--bl-font-mono);background
   .table td {border:0;padding:4px 0;}
   .table td.amount {width:100%;text-align:left;}
   .table tbody tr:hover td {background:none;}
-  .table td[data-label]::before {content:attr(data-label) ': ';color:var(--bl-muted);font-size:13px;}
+  .table td[data-label]::before {content:attr(data-label) ': ';color:var(--bl-muted);font-size:13px;font-weight:400;}
   .jobs-panel {padding:12px;}
+  .jobs-toolbar {gap:10px;}
+  .jobs-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;}
+  .jobs-filters .field,.jobs-filters > button {grid-column:1 / -1;width:auto;}
+  .jobs-filters > label {width:auto;}
+  .jobs-views {width:100%;margin:0;}
+  .jobs-views button {flex:1;padding-inline:10px;}
+  .questions-quiet {padding:12px 16px;}
   .jobs-panel .table tr:last-child {margin-bottom:0;}
   .empty-sheet {min-height:240px;}
   .portal main {margin:20px auto;padding:0 16px;}

@@ -26,13 +26,16 @@ function Tape({ job, open, due = false }: { job: Row; open: (id: string) => void
   </button></h3>;
 }
 
-/** One requested document: an empty box while asked, "in" once the client sent it, a green check once accepted. */
-function Ask({ job, request: r, run }: { job: Row; request: Row; run: Run }) {
+/**
+ * One requested document: an empty box while asked, "in" once the client sent it, a green check once accepted.
+ * A small card gives the shared asked date once, in its footer; only a repeated ask carries its own line.
+ */
+function Ask({ job, request: r, run, dated = false }: { job: Row; request: Row; run: Run; dated?: boolean }) {
   const state = r.status === 'accepted' ? 'ok' : r.status === 'received' ? 'in' : 'asked';
   return <li className={`ask ask-${state}`}>
     <span className="box" aria-label={state === 'ok' ? 'accepted' : state === 'in' ? 'received' : 'requested'} />
     <span className="ask-text">{r.label}{state === 'ok' && <span className="ok" aria-hidden="true"> ✓</span>}
-      {state === 'asked' && <span className="sub">{r.note ? `asked again: ${r.note}` : `asked ${day(job.created_at)}`}</span>}
+      {state === 'asked' && (r.note || dated) && <span className="sub">{r.note ? `asked again: ${r.note}` : `asked ${day(job.created_at)}`}</span>}
       {state === 'in' && <span className="sub">in {when(r.received_at)}</span>}
       {state === 'in' && job.status === 'open' && <button className="quiet mini" onClick={() => run(() => api(`/requests/${r.id}/decide`, { decision: 'accept' }), 'Document accepted')}>Accept</button>}
     </span>
@@ -43,13 +46,13 @@ function Ask({ job, request: r, run }: { job: Row; request: Row; run: Run }) {
 function Trail({ job, prepared }: { job: Row; prepared: boolean }) {
   const sent: Row[] = job.reminders, last = sent.at(-1);
   return <div className="trail">
-    <p className="trail-title">Reminder trail</p>
+    {(sent.length > 0 || prepared) && <p className="trail-title">Reminder trail</p>}
     {(sent.length > 0 || prepared) && <ol className="steps">
       {sent.length > 4 && <li className="step more">+{sent.length - 4}</li>}
       {sent.slice(-4).map(r => <li key={r.at} className="step" title={`${when(r.at)} by ${r.by}: ${r.delivery}`}><i className="dot" />{day(r.at)}</li>)}
       {prepared && <li className="step off" title="Prepared by the agent; sent once you approve it under Preparations"><i className="dot" />prepared</li>}
     </ol>}
-    {last ? <p className="note">last sent {day(last.at)} · {clock(last.at)} by {first(last.by)}{last.prepared ? ', agent-prepared' : ''}</p>
+    {last ? <p className="note">asked {day(job.created_at)} · last sent {day(last.at)} · {clock(last.at)} by {first(last.by)}{last.prepared ? ', agent-prepared' : ''}</p>
       : <p className="note">asked {day(job.created_at)} · {prepared ? 'a reminder is prepared, not sent yet' : 'no reminder sent yet'}</p>}
   </div>;
 }
@@ -80,7 +83,7 @@ export function LiftedCard({ job, preparation, run, open }: { job: Row; preparat
     <Tape job={job} open={open} due />
     <ul className="asks">
       {allIn ? <li className="ask ask-ok"><span className="box" aria-label="accepted" /><span className="ask-text">all documents in<span className="ok" aria-hidden="true"> ✓</span></span></li>
-        : reqs.map(r => <Ask key={r.id} job={job} request={r} run={run} />)}
+        : reqs.map(r => <Ask key={r.id} job={job} request={r} run={run} dated />)}
       <li className="ask ask-x ringed">
         <span className="box" aria-hidden="true">×</span>
         <span className="ask-text">Returned by {first(back.by)}<span className="sub">{clock(back.at)} · {day(back.at)}</span></span>

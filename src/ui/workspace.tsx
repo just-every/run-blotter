@@ -15,9 +15,11 @@ import { Search } from './search';
 import { Account } from './account';
 import { name as workspaceName } from '../branding.json';
 
-const TABS = ['Inbox', 'Jobs', 'Capacity', 'Clients & templates', 'Time & billing', 'Preparations', 'Move in', 'Team & safety'] as const;
+// Everyday work first; the practice's setup and records after it, set apart as a quieter second group.
+const TABS = ['Inbox', 'Jobs', 'Preparations', 'Capacity', 'Clients & templates', 'Time & billing', 'Move in', 'Team & safety'] as const;
 export type Tab = typeof TABS[number];
-const visible = (role: string): Tab[] => role === 'owner' ? [...TABS] : role === 'reviewer' ? TABS.filter(t => t !== 'Move in') : ['Inbox', 'Jobs', 'Capacity', 'Preparations', 'Team & safety'];
+const PRACTICE = new Set<Tab>(['Clients & templates', 'Time & billing', 'Move in', 'Team & safety']);
+const visible = (role: string): Tab[] => role === 'owner' ? [...TABS] : role === 'reviewer' ? TABS.filter(t => t !== 'Move in') : ['Inbox', 'Jobs', 'Preparations', 'Capacity', 'Team & safety'];
 
 /** Each screen's tracked eyebrow, from what the workspace already holds. */
 function eyebrow(tab: Tab, state: Row) {
@@ -48,13 +50,22 @@ export function Workspace() {
     try { const result = await job(); await reload(); setNotice(typeof result === 'string' ? result : message); } catch (e) { if (!owed(e)) setError((e as Error).message); } finally { setBusy(false); }
   };
   const actor = state?.actor;
+  const tabs: Tab[] = actor && !gate ? (actor.readOnly || actor.accessScoped ? ['Inbox','Jobs',...(actor.financial&&!actor.readOnly?['Time & billing']:[]),'Team & safety'] as Tab[] : visible(actor.role)) : [];
+  const groups: [string, Tab[]][] = [['Daily work', tabs.filter(t => !PRACTICE.has(t))], ['Practice', tabs.filter(t => PRACTICE.has(t))]];
+  // On a phone the practice group scrolls sideways in one line: keep the open screen's tab in view.
+  useEffect(() => {
+    const selected = document.querySelector<HTMLElement>('.tab-group .selected'), row = selected?.parentElement;
+    if (selected && row && row.scrollWidth > row.clientWidth) row.scrollLeft += selected.getBoundingClientRect().left - row.getBoundingClientRect().left - 16;
+  }, [tab, state]);
   const go = (t: Tab) => { setTab(t); setNotice(''); setError(''); if (t === 'Jobs') setJobId(''); };
   const open = (id: string) => { setJobId(id); setTab('Jobs'); setNotice(''); setError(''); };
   return <div className="workspace" aria-busy={busy}>
     <header className="topbar">
       <a className={workspaceName.length > 14 ? 'brand brand-long' : 'brand'} href="/app"><img src="/brand/mark-32.svg" alt="" width="30" height="30" /><span data-rer-name>{workspaceName}</span></a>
       <nav aria-label="Workspace" className="tabs">
-        {(actor && !gate ? (actor.readOnly || actor.accessScoped ? ['Inbox','Jobs',...(actor.financial&&!actor.readOnly?['Time & billing']:[]),'Team & safety'] as Tab[] : visible(actor.role)) : []).map(t => <button key={t} className={t === tab ? 'selected' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => go(t)}>{t}</button>)}
+        {groups.map(([label, group]) => group.length > 0 && <div key={label} role="group" aria-label={label} className={label === 'Practice' ? 'tab-group tab-practice' : 'tab-group'}>
+          {group.map(t => <button key={t} className={t === tab ? 'selected' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => go(t)}>{t}</button>)}
+        </div>)}
       </nav>
       {state && !gate && <Search state={state} run={run} open={open} />}
       {actor && <Account actor={actor} />}

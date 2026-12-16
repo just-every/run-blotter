@@ -7,12 +7,17 @@
 /* The wordmark is the installation's name (src/branding.json); a long company name takes a smaller face on desktop
    so every tab stays in view, and wraps at whole words. */
 .brand-long span {max-width:7.5em;font-size:23px;line-height:1.05;}
-.tabs {display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;}
-.tabs::-webkit-scrollbar {display:none;}
+.tabs {display:flex;align-items:center;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;}
+.tabs::-webkit-scrollbar,.tab-group::-webkit-scrollbar {display:none;}
+/* Two groups: everyday work, then the practice's setup and records, quieter and set apart by a hairline. */
+.tab-group {display:flex;gap:2px;min-width:0;}
+.tab-practice {margin-left:9px;padding-left:9px;border-left:1px solid var(--bl-line);}
+.tab-practice button {color:var(--bl-muted);font-size:15px;}
+.tab-practice button.selected {color:var(--bl-ink);}
 .tabs button {flex:none;min-height:44px;padding:11px 10px 9px;border:0;border-bottom:3px solid transparent;border-radius:8px 8px 4px 4px;background:transparent;color:var(--bl-ink);font:500 16px/1 var(--bl-font-ui);white-space:nowrap;}
 .tabs button:hover {background:var(--bl-lilac-pale);}
 .tabs button.selected {background:var(--bl-lilac-tint);border-bottom-color:var(--bl-lilac-deep);font-weight:700;}
-.topsearch {position:relative;flex:0 1 250px;min-width:170px;margin-left:auto;}
+.topsearch {position:relative;flex:0 1 230px;min-width:170px;margin-left:auto;}
 .topsearch form {display:flex;align-items:center;border:1px solid var(--bl-line-strong);border-radius:12px;background:var(--bl-white);transition:border-color .15s,box-shadow .15s;}
 .topsearch form:hover {border-color:var(--bl-lilac-mid);}
 .topsearch form:focus-within {border-color:var(--bl-lilac-deep);box-shadow:0 0 0 3px rgba(115,67,207,.18);}
@@ -22,7 +27,6 @@
 .topsearch input:focus-visible {box-shadow:none;}
 .topsearch input::placeholder {color:var(--bl-muted);}
 .search-results {margin:0 0 20px;box-shadow:var(--bl-shadow-lift);}
-.screen-inbox .search-results {margin-inline:24px;}
 .search-results .split {align-items:end;}
 .search-results .field {margin:0;flex:1;max-width:260px;}
 .search-results .text-action {white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%;}
@@ -34,14 +38,13 @@
 .account-menu {position:absolute;right:0;top:calc(100% + 8px);z-index:20;min-width:250px;padding:14px 16px;background:var(--bl-white);border:1px solid var(--bl-line);border-radius:12px;box-shadow:var(--bl-shadow-lift);}
 .account-menu p {margin:0 0 10px;overflow-wrap:anywhere;}
 .screen {width:100%;max-width:1240px;margin:0 auto;padding:26px 32px 36px;}
-.screen-inbox {max-width:1600px;padding:24px 16px 32px;}
+.screen-inbox {max-width:1600px;padding:28px 32px 40px;}
 .content {border:0;padding:0;margin:0;min-width:0;}
 .content > * + * {margin-top:16px;}
 .screen > .error,.screen > .notice {margin:0 0 16px;}
-.screen-inbox > .error,.screen-inbox > .notice {margin-inline:24px;}
 .opening {color:var(--bl-muted);}
 .page-head {display:flex;align-items:center;justify-content:space-between;gap:14px 24px;flex-wrap:wrap;margin:0 0 22px;}
-.screen-inbox .page-head {padding:0 24px;margin-bottom:16px;}
+.screen-inbox .page-head {margin-bottom:24px;}
 .page-title {min-width:0;}
 .eyebrow {margin:0 0 6px;color:var(--bl-lilac-deep);font:700 15px/1.3 var(--bl-font-ui);letter-spacing:.17em;text-transform:uppercase;}
 .page-head h1 {margin:0;font-size:clamp(36px,4.2vw,58px);line-height:1.16;}
@@ -52,7 +55,7 @@
 .agent-line {display:flex;align-items:center;gap:12px;max-width:400px;}
 .agent-line img {width:44px;height:44px;flex:none;transform:rotate(-4deg);}
 .agent-line p {margin:0;font-size:14px;line-height:1.4;color:var(--bl-ink);}
-.chips {display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:0 24px;}
+.chips {display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 16px;}
 .chips button {min-height:36px;padding:7px 13px;border:1px solid var(--bl-line-strong);border-radius:10px;background:var(--bl-white);font:500 15px/1.1 var(--bl-font-ui);white-space:nowrap;}
 .chips button:hover {background:var(--bl-lilac-pale);border-color:var(--bl-lilac-mid);}
 .chips button[aria-pressed=true] {background:var(--bl-lilac);border-color:var(--bl-lilac);font-weight:700;}
@@ -65,6 +68,7 @@
   .topsearch {order:1;}
   .account {order:2;}
   .tabs {order:3;flex:1 0 100%;flex-wrap:wrap;overflow:visible;margin:0 -8px;}
+  .tab-group {flex-wrap:wrap;}
 }
 @media(max-width:760px) {
   .topbar {padding:10px 16px 0;gap:10px;}
@@ -73,13 +77,15 @@
   .account {order:1;margin-left:auto;}
   .avatar {width:38px;height:38px;}
   .topsearch {order:2;flex:1 0 100%;margin:0;min-width:0;}
-  .screen-inbox .search-results {margin-inline:0;}
-  .tabs {margin:0 -6px;}
+  .tabs {flex-direction:column;flex-wrap:nowrap;align-items:stretch;margin:0 -6px;}
   .tabs button {font-size:15px;padding:9px 9px 7px;min-height:40px;}
+  /* The practice group keeps one line under the daily tabs and scrolls sideways. */
+  .tab-practice {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0;padding:2px 0 0;border-left:0;border-top:1px solid var(--bl-line);}
+  .tab-practice button {font-size:14px;min-height:38px;padding:8px 9px 6px;}
   .screen {padding:20px 16px 28px;}
   .screen-inbox {padding:20px 16px 28px;}
-  .screen-inbox .page-head,.chips {padding:0;}
-  .screen-inbox > .error,.screen-inbox > .notice {margin-inline:0;}
+  .screen-inbox .page-head {margin-bottom:16px;}
+  .chips {margin-top:18px;}
   .eyebrow {font-size:13px;letter-spacing:.12em;}
   .page-head h1 {font-size:36px;}
   .screen-inbox .page-head h1 {font-size:44px;}

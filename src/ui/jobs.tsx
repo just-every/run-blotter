@@ -48,17 +48,21 @@ function JobList({ state, open, run, tick }: { state: Row; open: (id: string) =>
   const assignees = [...assigned].map(email => ({ email, name: who(people, email) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const none = !allJobs.length;
+  const list = view === 'list' && !none;
+  // One toolbar: the list's filters on the left, the other views on the right.
   return <><Blotter><section className="panel jobs-panel">
-    <div className="row">
-      {!none && <button className="quiet" aria-pressed={view === 'board'} onClick={() => setView(view === 'board' ? 'list' : 'board')}>{view === 'board' ? 'Show list' : 'Show board'}</button>}
-      <button className="quiet" aria-pressed={view === 'calendar'} onClick={() => setView(view === 'calendar' ? 'list' : 'calendar')}>{view === 'calendar' ? 'Show list' : 'Show calendar'}</button>
+    <div className={list ? 'jobs-toolbar' : 'jobs-toolbar jobs-toolbar-views'}>
+      {list && <div className="jobs-filters">
+        <AssigneeAndDueFilters people={assignees} filter={filter} set={setFilter} />
+        {query && <button className="quiet" onClick={() => setFilter(clearFilters)}>Clear filters</button>}
+      </div>}
+      <div className="jobs-views">
+        {!none && <button className="quiet" aria-pressed={view === 'board'} onClick={() => setView(view === 'board' ? 'list' : 'board')}>{view === 'board' ? 'Show list' : 'Show board'}</button>}
+        <button className="quiet" aria-pressed={view === 'calendar'} onClick={() => setView(view === 'calendar' ? 'list' : 'calendar')}>{view === 'calendar' ? 'Show list' : 'Show calendar'}</button>
+      </div>
     </div>
     {view === 'board' && !none ? <Board state={state} open={open} run={run} tick={tick} /> : view === 'calendar' ? <Calendar state={state} open={open} run={run} tick={tick} />
       : none ? <Empty>{state.actor.role === 'preparer' ? 'No jobs are assigned to you yet.' : 'No jobs yet. Add a client and a template under Clients & templates, then start a job.'}</Empty> : <>
-      <div className="row filters">
-        <AssigneeAndDueFilters people={assignees} filter={filter} set={setFilter} />
-        {query && <button className="quiet" onClick={() => setFilter(clearFilters)}>Clear filters</button>}
-      </div>
       {error ? <p className="error" role="alert">{error}</p>
         : !jobs ? <p role="status">Loading jobs…</p>
         : !jobs.length ? <Empty>No jobs match these filters.</Empty>
@@ -82,8 +86,9 @@ function QueueTable({ jobs, people, model, open }: { jobs: Row[]; people: Row[];
       <td data-label="Job">{j.title} · {j.period_label}</td>
       <td data-label="Preparer">{who(people, j.preparer_email)}</td>
       <td data-label="Reviewer">{who(people, j.reviewer_email)}</td>
-      <td data-label="Status"><Status value={j.status} /> <small className="muted">{j.work_type} · {statusLabel(model, j.stage, j.sub_status)}</small></td>
-      <td data-label="Outstanding">{j.open_steps} {j.open_steps === 1 ? 'step' : 'steps'} · {j.open_requests} {j.open_requests === 1 ? 'document' : 'documents'}{j.client_questions > 0 && <strong> · {j.client_questions} client {j.client_questions === 1 ? 'question' : 'questions'}</strong>}</td>
+      <td data-label="Status"><Status value={j.status} /> <small className="muted">{j.work_type && j.work_type !== j.title ? `${j.work_type} · ` : ''}{statusLabel(model, j.stage, j.sub_status)}</small></td>
+      <td data-label="Outstanding">{!j.open_steps && !j.open_requests && !(j.client_questions > 0) ? <span className="muted">None</span>
+        : <>{j.open_steps} {j.open_steps === 1 ? 'step' : 'steps'} · {j.open_requests} {j.open_requests === 1 ? 'document' : 'documents'}{j.client_questions > 0 && <strong> · {j.client_questions} client {j.client_questions === 1 ? 'question' : 'questions'}</strong>}</>}</td>
       <td><button className="quiet text-action" onClick={() => open(j.id)}>Open <span aria-hidden="true">→</span></button></td>
     </tr>)}</tbody>
   </table>;

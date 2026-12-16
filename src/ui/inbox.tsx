@@ -45,13 +45,13 @@ export function Inbox({ state, run, open, go, tick }: { state: Row; run: Run; op
       {kinds.map(k => <button key={k} title={k} aria-pressed={chip === k} onClick={() => setChip(chip === k ? '' : k)}>{shortWork(k)}</button>)}
     </div>
     <div className="wall">
-      <section className="band band-waiting" aria-labelledby="band-waiting">
-        <h2 id="band-waiting">Waiting on client · {waiting.length}</h2>
-        {waiting.length ? <div className="band-cards">{waiting.map(card)}</div> : <p className="band-empty">No client owes a document right now.</p>}
-      </section>
       <section className="band band-look" aria-labelledby="band-look">
         <h2 id="band-look">In · needs a look · {look.length}</h2>
         {look.length ? <div className="band-cards">{look.map(card)}</div> : <p className="band-empty">Nothing in to check.</p>}
+      </section>
+      <section className="band band-waiting" aria-labelledby="band-waiting">
+        <h2 id="band-waiting">Waiting on client · {waiting.length}</h2>
+        {waiting.length ? <div className="band-cards">{waiting.map(card)}</div> : <p className="band-empty">No client owes a document right now.</p>}
       </section>
       <section className="band band-done" aria-labelledby="band-done">
         <h2 id="band-done"><span>Done this week · {done.length} <span className="tick" aria-hidden="true">✓</span></span>
@@ -94,7 +94,9 @@ function QuestionQueue({ run, open, tick, timeZone, readOnly }: {
     return () => { retired = true; clearTimeout(timer); window.removeEventListener('focus', load); };
   }, [tick]);
   const card = (q: Row) => <QuestionCard key={q.id} question={q} run={run} open={open} timeZone={timeZone} readOnly={readOnly} />;
-  return <section className="panel" aria-labelledby="client-question-queue">
+  // With nothing ready or snoozed the queue is one quiet line, not a full card.
+  const quiet = !error && (!queue || (!queue.ready.length && !queue.snoozed.length));
+  return <section className={quiet ? 'panel questions questions-quiet' : 'panel questions'} aria-labelledby="client-question-queue">
     <h2 id="client-question-queue">My client questions{queue && ` · ${queue.ready.length} ready`}</h2>
     {error && <p role="alert">{error}</p>}
     {queue && <>

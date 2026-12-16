@@ -840,15 +840,15 @@
       "executable": false
     },
     "public/app/base.css": {
-      "sha256": "d642286bcebed2ceefc03037b6288200bea3ac1b7f12bb9f0350cb0c0db1c887",
+      "sha256": "3a4ecb0c947e47146337ace32e998a7ccd7370f531bb025a548b70130ddba884",
       "executable": false
     },
     "public/app/shell.css": {
-      "sha256": "ad806be9c18bd6dada2bf97b258c7ad4b80b938482cb13e2e1c88584542f0b13",
+      "sha256": "f92c11ead5337879596d1c5d8437a405e4af2560dadd492a276c22d3bd625dc8",
       "executable": false
     },
     "public/app/wall.css": {
-      "sha256": "3f1a9976f947b301f2771bd6425a3bab069c16a5068d72ad950f40cec9ef917f",
+      "sha256": "46722a3031aa68a33149137b45823c40ba5bb867253063e17aaace74b5778991",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -5840,11 +5840,11 @@
       "executable": false
     },
     "src/ui/inbox-card.tsx": {
-      "sha256": "a72c036d368dff048471fc8be7acdd671e843bd1f4bb05f000ca9897fda5a970",
+      "sha256": "0b57883e8ff994e0a6c89f7786935aecec2411bbeaa40bdc7b4e2c34ca491d70",
       "executable": false
     },
     "src/ui/inbox.tsx": {
-      "sha256": "533059ec58fcd4d2455990c05f2177609bad7c9c0d8c083afc10e7f43084b114",
+      "sha256": "26d4c6c3a13a5159ebd030156059c802c975b6fbcd022a843091fed3796d5e3c",
       "executable": false
     },
     "src/ui/invoice-collections.tsx": {
@@ -5868,7 +5868,7 @@
       "executable": false
     },
     "src/ui/jobs.tsx": {
-      "sha256": "1f01e68784b9545215b60954f1f9ec55aa7739247022bc10d30078c46e5a90c2",
+      "sha256": "aff897b039cf3df43fcc22cb9b087c27d0883dbebf9dc03060c6c9a15ea2156c",
       "executable": false
     },
     "src/ui/karbon-work-import.tsx": {
@@ -6056,7 +6056,7 @@
       "executable": false
     },
     "src/ui/workspace.tsx": {
-      "sha256": "b47a82546b9ef7649643ec0425723a3acc4b17cab8364df550344445e651bd67",
+      "sha256": "2f531bd526b7954efb6b774bee29c7e8bab9324e15976609c3e0550942ac51c3",
       "executable": false
     },
     "STRIPE.md": {
