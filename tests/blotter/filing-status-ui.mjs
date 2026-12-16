@@ -29,7 +29,7 @@ export async function filingStatusJourney(h, fixture) {
   await withFilingPanel(h, async page => {
     await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
     const row = page.locator('table tbody tr').filter({ has: page.getByText(fixture.client.name, { exact: true }) }).filter({ hasText: '2024' });
-    await row.getByRole('button', { name: 'Open', exact: true }).click();
+    await row.getByRole('button', { name: 'View', exact: true }).click();
   }, async ({ panel, page, context }) => {
     await panel.getByText('Record a no-status fallback', { exact: true }).click();
     await fillDeclaration(panel, fixture.body);

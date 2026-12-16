@@ -65,7 +65,7 @@ test('LEDGER-002: statement-line questions retain client receipts and reviewer d
       const page = await context.newPage();
       await page.goto(h.origin + '/app');
       await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Jobs', exact: true }).click();
-      await page.getByRole('row').filter({ hasText: client.name }).getByRole('button', { name: 'Open', exact: true }).click();
+      await page.getByRole('row').filter({ hasText: client.name }).getByRole('button', { name: 'View', exact: true }).click();
       return page.getByRole('region', { name: 'Transaction questions' });
     };
     const prepPanel = await jobPanel(prep);

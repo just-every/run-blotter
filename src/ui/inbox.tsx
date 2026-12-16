@@ -35,7 +35,7 @@ export function Inbox({ state, run, open, go, tick }: { state: Row; run: Run; op
   const prepared = (j: Row) => pending.some(p => JSON.parse(p.payload).jobId === j.id);
   const preparation = (j: Row) => proposals.find(p => p.status === 'pending' && JSON.parse(p.payload).jobId === j.id);
   const card = (j: Row) => j.returned ? <LiftedCard key={j.id} job={j} preparation={preparation(j)} run={run} open={open} />
-    : <RequestCard key={j.id} job={j} tone={j.band === 'look' ? 'marigold' : 'lilac'} prepared={prepared(j)} run={run} open={open} />;
+    : <RequestCard key={j.id} job={j} prepared={prepared(j)} run={run} open={open} />;
   const look = of('look').sort((a, b) => Number(!!b.returned) - Number(!!a.returned)), waiting = of('waiting'), done = of('done').sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
   return <>
     {head}
@@ -54,7 +54,7 @@ export function Inbox({ state, run, open, go, tick }: { state: Row; run: Run; op
         {waiting.length ? <div className="band-cards">{waiting.map(card)}</div> : <p className="band-empty">No client owes a document right now.</p>}
       </section>
       <section className="band band-done" aria-labelledby="band-done">
-        <h2 id="band-done"><span>Done this week · {done.length} <span className="tick" aria-hidden="true">✓</span></span>
+        <h2 id="band-done"><span>Done this week · {done.length}</span>
           <button className="fold" aria-expanded={!!doneOpen} aria-controls="done-stack" aria-label={doneOpen ? 'Collapse done this week' : 'Show done this week'} onClick={() => setDoneOpen(!doneOpen)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d={doneOpen ? 'M4 7l6 6 6-6' : 'M7 4l6 6-6 6'} /></svg></button></h2>
         <div id="done-stack" className={`done-stack${doneOpen ? '' : ' folded'}`}>
           {done.length ? done.map(j => <DoneCard key={j.id} job={j} open={open} />) : <p className="band-empty">Nothing finished in the last seven days.</p>}

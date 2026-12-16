@@ -95,10 +95,11 @@ test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date ord
   await from.fill('2026-10-24');
   await expect(column('Client')).toHaveText([clients[1]]);
 
-  const reviewer = await openJobs(browser, h, await h.login(riley));
+  const reviewSession = await h.login(riley);
+  const reviewer = await openJobs(browser, h, reviewSession);
   const reviewQueue = reviewer.getByRole('table', { name: 'Jobs queue' });
   await expect(reviewQueue.locator('td[data-label="Client"]')).toHaveText(clients);
-  await reviewQueue.getByRole('row').filter({ hasText: 'Alder Books' }).getByRole('button', { name: 'Open' }).click();
+  await reviewQueue.getByRole('row').filter({ hasText: 'Alder Books' }).getByRole('button', { name: 'View' }).click();
   await expect(reviewer.getByRole('heading', { name: 'Alder Books · Monthly close' })).toBeVisible();
 
   await navigate(preparer, 'Jobs');
@@ -112,6 +113,18 @@ test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date ord
   assert.equal(filtered.status(), 200);
   assert.deepEqual(await filtered.json(), []);
   assert.equal((await preparer.request.get(h.origin + '/api/blotter/jobs/' + late.id)).status(), 404);
+
+  // Completing the earlier job moves it behind active work without removing it.
+  const path = '/jobs/' + early.id;
+  const remaining = detail.steps.find(step => step.ordinal !== 1);
+  await h.json(path + '/steps', { ordinal: remaining.ordinal, done: true }, h.owner);
+  const submitted = await h.json(path + '/submit', {}, h.owner);
+  await h.json(path + '/review', { revision: submitted.job.revision, decision: 'signoff', note: 'Totals reconciled' }, reviewSession);
+  await navigate(owner, 'Inbox');
+  await navigate(owner, 'Jobs');
+  await expect(column('Client')).toHaveText([...clients].reverse());
+  await owner.getByLabel('Sort by', { exact: true }).selectOption('due');
+  await expect(column('Client')).toHaveText(clients);
 
   await h.json('/access/people', { email: riley, readOnly: false, clientIds: [early.client_id] }, h.owner);
   await navigate(reviewer, 'Jobs');

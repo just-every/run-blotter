@@ -1,5 +1,5 @@
 import { StaffSignatures } from './signatures';
-import { Blotter, Empty, Status, type Row, type Run, api, day, who } from './common';
+import { Blotter, Empty, Field, Status, type Row, type Run, api, day, who } from './common';
 import { JobDetail } from './job';
 import { ReassignBulk } from './bulk';
 import { MyTimesheet } from './timesheet';
@@ -13,13 +13,14 @@ import { AssigneeAndDueFilters } from './filters';
 import { Board, statusLabel } from './statuses';
 
 export function Jobs({ state, jobId, open, run, tick }: { state: Row; jobId: string; open: (id: string) => void; run: Run; tick: number }) {
+  const [order, setOrder] = useState('active');
   if (jobId) return <JobDetail key={jobId} jobId={jobId} actor={state.actor} people={state.people} back={() => open('')} open={open} run={run} tick={tick} />;
-  return <JobList state={state} open={open} run={run} tick={tick} />;
+  return <JobList order={order} setOrder={setOrder} state={state} open={open} run={run} tick={tick} />;
 }
 
 const clearFilters = { assignee: '', dueFrom: '', dueTo: '' };
 
-function JobList({ state, open, run, tick }: { state: Row; open: (id: string) => void; run: Run; tick: number }) {
+function JobList({ state, open, run, tick, order, setOrder }: { order: string; setOrder: (value: string) => void; state: Row; open: (id: string) => void; run: Run; tick: number }) {
   const [view, setView] = useState<'list' | 'board' | 'calendar'>('list');
   const [filter, setFilter] = useState<Row>(clearFilters);
   const [jobs, setJobs] = useState<Row[]>();
@@ -50,9 +51,14 @@ function JobList({ state, open, run, tick }: { state: Row; open: (id: string) =>
   const none = !allJobs.length;
   const list = view === 'list' && !none;
   // One toolbar: the list's filters on the left, the other views on the right.
-  return <><Blotter><section className="panel jobs-panel">
+  return <><section className="panel jobs-panel">
     <div className={list ? 'jobs-toolbar' : 'jobs-toolbar jobs-toolbar-views'}>
       {list && <div className="jobs-filters">
+        <Field label="Sort by" name="order"><select name="order" value={order} onChange={e => setOrder(e.target.value)}>
+          <option value="active">Active first</option>
+          <option value="due">Due date</option>
+          <option value="completed">Completed first</option>
+        </select></Field>
         <AssigneeAndDueFilters people={assignees} filter={filter} set={setFilter} />
         {query && <button className="quiet" onClick={() => setFilter(clearFilters)}>Clear filters</button>}
       </div>}
@@ -66,10 +72,10 @@ function JobList({ state, open, run, tick }: { state: Row; open: (id: string) =>
       {error ? <p className="error" role="alert">{error}</p>
         : !jobs ? <p role="status">Loading jobs…</p>
         : !jobs.length ? <Empty>No jobs match these filters.</Empty>
-        : <QueueTable jobs={jobs} people={people} model={state.statusModel} open={open} />}
+        : <QueueTable jobs={orderedJobs(jobs, order)} people={people} model={state.statusModel} open={open} />}
     </>}
     {!none && state.actor.role !== 'preparer' && !state.actor.accessScoped && !state.actor.readOnly && <details><summary>Reassign or reschedule in bulk</summary><ReassignBulk state={{ ...state, jobs: allJobs }} run={run} /></details>}
-  </section></Blotter>
+  </section>
     {!none && <MyWeek state={state} open={open} run={run} tick={tick} />}
     <Notices actor={state.actor} run={run} tick={tick} />
     {none
@@ -77,19 +83,27 @@ function JobList({ state, open, run, tick }: { state: Row; open: (id: string) =>
     : <><StaffSignatures run={run} tick={tick} /><MyAlerts tick={tick} open={open} />{!state.actor.accessScoped&&<><MyTimesheet actor={state.actor} people={state.people} run={run} tick={tick} /><SuggestedTime run={run} tick={tick} open={open} /></>}{state.actor.accessScoped && <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /><CalendarConsent run={run} tick={tick} /></section>}</>}</>;
 }
 
+// The queue arrives in due date and client order. Keep that order within each group.
+function orderedJobs(jobs: Row[], order: string) {
+  if (order === 'due') return jobs;
+  const completed = (j: Row) => Number(j.status === 'signed_off');
+  const direction = order === 'active' ? 1 : -1;
+  return [...jobs].sort((a, b) => direction * (completed(a) - completed(b)));
+}
+
 function QueueTable({ jobs, people, model, open }: { jobs: Row[]; people: Row[]; model: Row; open: (id: string) => void }) {
-  return <table className="table" aria-label="Jobs queue">
-    <thead><tr><th>Due</th><th>Client</th><th>Job</th><th>Preparer</th><th>Reviewer</th><th>Status</th><th>Outstanding</th><th><span className="sr-only">Open</span></th></tr></thead>
+  return <table className="table queue" aria-label="Jobs queue">
+    <thead><tr><th>Due</th><th>Client</th><th>Job</th><th>Preparer</th><th>Reviewer</th><th>Status</th><th>Outstanding</th><th><span className="sr-only">View</span></th></tr></thead>
     <tbody>{jobs.map(j => <tr key={j.id}>
       <td data-label="Due">{day(j.due_date)}</td>
-      <td data-label="Client">{j.client_name}</td>
-      <td data-label="Job">{j.title} · {j.period_label}</td>
+      <td data-label="Client" id={`client-${j.id}`}>{j.client_name}</td>
+      <td data-label="Job" id={`job-${j.id}`}>{j.title} · {j.period_label}</td>
       <td data-label="Preparer">{who(people, j.preparer_email)}</td>
       <td data-label="Reviewer">{who(people, j.reviewer_email)}</td>
       <td data-label="Status"><Status value={j.status} /> <small className="muted">{j.work_type && j.work_type !== j.title ? `${j.work_type} · ` : ''}{statusLabel(model, j.stage, j.sub_status)}</small></td>
       <td data-label="Outstanding">{!j.open_steps && !j.open_requests && !(j.client_questions > 0) ? <span className="muted">None</span>
         : <>{j.open_steps} {j.open_steps === 1 ? 'step' : 'steps'} · {j.open_requests} {j.open_requests === 1 ? 'document' : 'documents'}{j.client_questions > 0 && <strong> · {j.client_questions} client {j.client_questions === 1 ? 'question' : 'questions'}</strong>}</>}</td>
-      <td><button className="quiet text-action" onClick={() => open(j.id)}>Open <span aria-hidden="true">→</span></button></td>
+      <td><button className="quiet text-action" aria-describedby={`client-${j.id} job-${j.id}`} onClick={() => open(j.id)}>View <span aria-hidden="true">→</span></button></td>
     </tr>)}</tbody>
   </table>;
 }

@@ -22,21 +22,21 @@ const first = (name: string) => name.split(/[\s@]/)[0];
 /** The card's tape strip: client, work type and the preparer's initials; it opens the job. */
 function Tape({ job, open, due = false }: { job: Row; open: (id: string) => void; due?: boolean }) {
   return <h3 className="tape"><button onClick={() => open(job.id)} title={`Open ${job.client_name} · ${job.title} ${job.period_label}`}>
-    <b>{job.client_name}</b>{SEP}<span title={workOf(job)}>{shortWork(workOf(job))}</span>{SEP}<abbr title={job.preparer_name}>{initials(job.preparer_name)}</abbr>{due && <small>{SEP}due {day(job.due_date)}</small>}
+    <b>{job.client_name}</b> <span title={workOf(job)}>{shortWork(workOf(job))}</span>{SEP}<abbr title={job.preparer_name}>{initials(job.preparer_name)}</abbr>{due && <small>In progress · due {day(job.due_date).replaceAll(' ', '\u00a0')}</small>}
   </button></h3>;
 }
 
 /**
  * One requested document: an empty box while asked, "in" once the client sent it, a green check once accepted.
- * A small card gives the shared asked date once, in its footer; only a repeated ask carries its own line.
+ * A card gives the shared asked date once. Only a repeated ask carries its own line.
  */
-function Ask({ job, request: r, run, dated = false }: { job: Row; request: Row; run: Run; dated?: boolean }) {
+function Ask({ job, request: r, run }: { job: Row; request: Row; run: Run }) {
   const state = r.status === 'accepted' ? 'ok' : r.status === 'received' ? 'in' : 'asked';
   return <li className={`ask ask-${state}`}>
     <span className="box" aria-label={state === 'ok' ? 'accepted' : state === 'in' ? 'received' : 'requested'} />
-    <span className="ask-text">{r.label}{state === 'ok' && <span className="ok" aria-hidden="true"> ✓</span>}
-      {state === 'asked' && (r.note || dated) && <span className="sub">{r.note ? `asked again: ${r.note}` : `asked ${day(job.created_at)}`}</span>}
-      {state === 'in' && <span className="sub">in {when(r.received_at)}</span>}
+    <span className="ask-text">{r.label}
+      {state === 'asked' && r.note && <span className="sub">asked again: {r.note}</span>}
+      {state === 'in' && <span className="sub">in {when(r.received_at).replace(/ · .+$/, time => time.replaceAll(' ', '\u00a0'))}</span>}
       {state === 'in' && job.status === 'open' && <button className="quiet mini" onClick={() => run(() => api(`/requests/${r.id}/decide`, { decision: 'accept' }), 'Document accepted')}>Accept</button>}
     </span>
   </li>;
@@ -53,7 +53,7 @@ function Trail({ job, prepared }: { job: Row; prepared: boolean }) {
       {prepared && <li className="step off" title="Prepared by the agent; sent once you approve it under Preparations"><i className="dot" />prepared</li>}
     </ol>}
     {last ? <p className="note">asked {day(job.created_at)} · last sent {day(last.at)} · {clock(last.at)} by {first(last.by)}{last.prepared ? ', agent-prepared' : ''}</p>
-      : <p className="note">asked {day(job.created_at)} · {prepared ? 'a reminder is prepared, not sent yet' : 'no reminder sent yet'}</p>}
+      : <p className="note">asked {day(job.created_at)} · {prepared ? 'a reminder is prepared, not sent yet' : 'no reminders'}</p>}
   </div>;
 }
 
@@ -62,8 +62,8 @@ function InReview({ job }: { job: Row }) {
   return <p className="note in-review">submitted {day(job.submitted_at)} · waiting on {first(job.reviewer_name)}'s review</p>;
 }
 
-export function RequestCard({ job, tone, prepared, run, open }: { job: Row; tone: 'lilac' | 'marigold'; prepared: boolean; run: Run; open: (id: string) => void }) {
-  return <article className={`wall-card tone-${tone}`}>
+export function RequestCard({ job, prepared, run, open }: { job: Row; prepared: boolean; run: Run; open: (id: string) => void }) {
+  return <article className="wall-card">
     <Tape job={job} open={open} />
     <ul className="asks">{job.requests.map((r: Row) => <Ask key={r.id} job={job} request={r} run={run} />)}</ul>
     {job.status === 'review' ? <InReview job={job} /> : <Trail job={job} prepared={prepared} />}
@@ -79,11 +79,12 @@ const PREPARED: Record<string, string> = { reminder: 'Approve the reminder', rol
 export function LiftedCard({ job, preparation, run, open }: { job: Row; preparation?: Row; run: Run; open: (id: string) => void }) {
   const prep = preparation && JSON.parse(preparation.payload);
   const back = job.returned, reqs: Row[] = job.requests, allIn = reqs.every(r => r.status === 'accepted');
-  return <article className="wall-card tone-lilac lifted">
+  return <article className="wall-card lifted">
     <Tape job={job} open={open} due />
+    {reqs.some(r => r.status === 'requested' && !r.note) && <p className="note">Asked {day(job.created_at)}</p>}
     <ul className="asks">
-      {allIn ? <li className="ask ask-ok"><span className="box" aria-label="accepted" /><span className="ask-text">all documents in<span className="ok" aria-hidden="true"> ✓</span></span></li>
-        : reqs.map(r => <Ask key={r.id} job={job} request={r} run={run} dated />)}
+      {allIn ? <li className="ask ask-ok"><span className="box" aria-label="accepted" /><span className="ask-text">all documents in</span></li>
+        : reqs.map(r => <Ask key={r.id} job={job} request={r} run={run} />)}
       <li className="ask ask-x ringed">
         <span className="box" aria-hidden="true">×</span>
         <span className="ask-text">Returned by {first(back.by)}<span className="sub">{clock(back.at)} · {day(back.at)}</span></span>
@@ -107,16 +108,15 @@ export function LiftedCard({ job, preparation, run, open }: { job: Row; preparat
         <button className="secondary" onClick={() => run(() => api(`/jobs/${job.id}/submit`, { revision: job.revision }), 'Submitted for review')}>Submit for review</button>
       </>}
     </div>
-    <p className="pill"><b>Returned</b> · in progress · due {day(job.due_date)}</p>
   </article>;
 }
 
 export function DoneCard({ job, open }: { job: Row; open: (id: string) => void }) {
   const reqs: Row[] = job.requests;
   return <article className="done-card">
-    <h3 className="tape"><span className="ok" aria-hidden="true">✓</span><button onClick={() => open(job.id)}><b>{job.client_name}</b>{SEP}<span title={workOf(job)}>{shortWork(workOf(job))}</span></button></h3>
+    <h3 className="tape"><button onClick={() => open(job.id)}><b>{job.client_name}</b> <span title={workOf(job)}>{shortWork(workOf(job))}</span></button></h3>
     <div className="done-body">
-      <p className="ask ask-ok"><span className="box" aria-label="accepted" /><span className="ask-text">{reqs.length === 1 ? reqs[0].label : `All ${reqs.length} documents in`}<span className="ok" aria-hidden="true"> ✓</span></span></p>
+      <p className="ask ask-ok"><span className="box" aria-label="accepted" /><span className="ask-text">{reqs.length === 1 ? reqs[0].label : `All ${reqs.length} documents in`}</span></p>
       <p className="completed">{job.status === 'signed_off' ? 'Signed off' : 'All in'}<span>{day(job.done_at)}</span></p>
     </div>
   </article>;

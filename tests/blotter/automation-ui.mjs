@@ -36,7 +36,7 @@ export async function automationAppJourney(h,s,interrupt) {
   await h.json(`/requests/${req.id}/files`,{name:'W2.txt',mime:'text/plain',contentBase64:Buffer.from('W2 for Alex Rivera').toString('base64')},s.prep);
   await h.json(`/requests/${req.id}/decide`,{decision:'accept'},s.prep);
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Jobs',exact:true}).click();
-  await page.getByRole('button',{name:/^Open/}).first().click();
+  await page.getByRole('table',{name:'Jobs queue'}).getByRole('button',{name:'View',exact:true}).first().click();
   await page.getByRole('checkbox',{name:/Prepare return/}).check();
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Preparations',exact:true}).click();
   await panel.getByRole('button',{name:'Evaluate active rules now',exact:true}).click();

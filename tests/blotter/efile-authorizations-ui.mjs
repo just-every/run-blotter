@@ -15,7 +15,7 @@ export async function efileJourney(h, s) {
     await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Jobs',exact:true}).click();
     const work=(await h.json(`/jobs/${s.job.id}`,undefined,h.owner)).job;
     const row=page.locator('table tbody tr').filter({has:page.getByRole('cell',{name:work.title+' · '+work.period_label,exact:true})});
-    await row.getByRole('button',{name:'Open',exact:true}).click();
+    await row.getByRole('button',{name:'View',exact:true}).click();
     const panel=page.getByRole('region',{name:'Form 8879 authorization',exact:true});
     await panel.getByText('Review unsigned 8879 intake',{exact:true}).click();
     const uploaded=page.waitForResponse(r=>r.url().endsWith('/files')&&r.request().method()==='POST');
