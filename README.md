@@ -55,7 +55,7 @@ In a Linux container where setup stops after claiming the owner, see
 [launching with a child reaper](RUN-LOCALLY.md#launch-in-a-container-without-a-child-reaper).
 
 If `rer dev` says the server limit is reached, stop a server you no longer need
-with the command it prints, or start with `RER_SERVER_LIMIT=8 rer dev`.
+with the command it prints, or start with `RER_SERVER_LIMIT=20 rer dev`.
 Stop Blotter with `rer dev --stop`.
 
 ### Try the other roles locally
