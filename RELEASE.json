@@ -1,21 +1,21 @@
 {
-  "version": "0.1.8",
-  "previousVersion": "0.1.7",
+  "version": "0.1.9",
+  "previousVersion": "0.1.8",
   "date": "2026-12-27",
-  "publicReleaseNotes": "A reassigned document checklist appears in the new preparer’s week, with distinct collection and review actions. Accepted requests clear from the plan. Office-window and monthly Inbox calculations use the firm’s local clock.",
+  "publicReleaseNotes": "My week counts each open task once, shows every day it is planned and names its period and task number. Opening a task goes straight to its row in the job’s Checklist, where the current blockers are listed even when the plan shows no document wait. All jobs returns to the same entry in the same week. An earlier week still lists only document requests whose latest status was recorded by the end of that Sunday, so it does not rebuild that Sunday’s checklist. Read the current blockers in Checklist. After a full page reload, choose the week again and press Show week.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Retain a recoverable v0.1.7 snapshot, local settings and installation changes. Keep rer 0.2.245 and the existing migration ledger. Check both preparers’ weeks after reassigning a job with one missing request and one file already received. Accept both and confirm the actions clear. Staff notification hours supply the weekday window. Confirm holiday exceptions with the office. To go back, serve v0.1.7 again on the same data and settings. Jobs, document requests and assignments stay. The former preparer's week can show collection work that has moved to someone else again, so read the assignee on the job until you return.",
+  "agentUpdateInstructions": "Retain a recoverable v0.1.8 snapshot, local settings and installation changes. Keep rer 0.2.245 and the existing migration ledger. In My week, open a planned task that waits for something outside that week, read its blockers in Checklist, then choose All jobs and check that the same week and entry return. To go back, serve v0.1.8 again on the same data and settings. Jobs, tasks, planned days and document requests stay. The single task count, the link to the exact checklist row and the return to the same week go away until you update again. Reload open tabs after either switch.",
   "proseChanges": [
     {
       "document": "README.md",
       "change": "changed",
       "date": "2026-12-27",
-      "summary": "The first-use guide explains document checklist handover and distinguishes missing files from review.",
-      "was": "The first-use guide described uploading and accepting documents for the job.",
-      "now": "The guide also points staff to checklist handover and says My week separates missing documents from documents ready to review."
+      "summary": "The daily steps point to the weekly checklist guide before submitting a job for review.",
+      "was": "The Checklist step told staff to tick every step and submit for review.",
+      "now": "The step links to the guide on saved days and current blockers, then asks staff to finish the remaining applicable steps and submit for review."
     }
   ]
 }

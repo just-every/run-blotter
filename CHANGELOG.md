@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.9 — 2026-12-27
+
+My week counts each open task once, shows every day it is planned and names its period and task number. Opening a task goes straight to its row in the job’s Checklist, where the current blockers are listed even when the plan shows no document wait. All jobs returns to the same entry in the same week.
+
+An earlier week still lists only document requests whose latest status was recorded by the end of that Sunday, so it does not rebuild that Sunday’s checklist. Read the current blockers in Checklist. After a full page reload, choose the week again and press Show week.
+
+Keep rer 0.2.245 and existing installation settings. No new migrations.
+
+To go back, serve v0.1.8 again on the same data and settings. Jobs, tasks, planned days and document requests stay. The single task count, the link to the exact checklist row and the return to the same week go away until you update again. Reload open tabs after either switch.
+
 ## 0.1.8 — 2026-12-27
 
 A reassigned document checklist appears in the new preparer’s week, with distinct collection and review actions. Accepted requests clear from the plan. Office-window and monthly Inbox calculations use the firm’s local clock.
