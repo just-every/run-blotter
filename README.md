@@ -102,7 +102,9 @@ ships as `/docs` and its guide pages in that same static build.
    preceding contact grants and create no share links.
    For leave cover, [hand over the document checklist](docs/jobs.md#hand-over-a-document-checklist).
    **Jobs → My week** separates missing files from files ready to review.
-4. **Checklist:** tick every step and **Submit for review**. As the assigned
+4. **Checklist:** [Check saved days and current blockers](docs/jobs.md#read-a-weekly-checklist)
+   in **Jobs → My week**. Finish the remaining applicable steps and
+   **Submit for review**. As the assigned
    reviewer (or the principal, for someone else's work), choose **Sign off**
    with a note. Signing off closes the upload link.
 5. **Roll forward:** on the signed-off job, record the next period's due date

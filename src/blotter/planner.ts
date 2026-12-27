@@ -256,7 +256,8 @@ export async function personalPlan(db: D1Database, actor: Actor, query: Data) {
     const task = myTasks.get(`${i.job_id}:${i.ordinal}`);
     if (i.ordinal ? !task : !myJobs.has(i.job_id)) return [];
     const job = known.get(i.job_id)!;
-    return [{ ...i, job, task: task?.label ?? null, due_date: task ? task.due_date : job.due_date, waitingForDocuments: task?.waitingForDocuments }];
+    return [{ ...i, job, task: task?.label ?? null, start_date: task?.start_date,
+      due_date: task ? task.due_date : job.due_date, waitingForDocuments: task?.waitingForDocuments }];
   });
   const days = [0, 1, 2, 3, 4, 5, 6].map(n => shift(start, n)).map(d => ({ date: d, items: items.filter(i => i.day === d) }));
 

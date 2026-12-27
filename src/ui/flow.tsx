@@ -21,11 +21,13 @@ export function Answers({ jobId, answers, open, run }: { jobId: string; answers:
 
 /** A task's state, what it waits for and any recorded exception; a lead may record one with a reason. */
 export function TaskFlow({ jobId, step, lead, open, run }: { jobId: string; step: Row; lead: boolean; open: boolean; run: Run }) {
-  if (step.done_at || (!step.gated && !step.exception_at)) return null;
+  if (step.done_at || !LABEL[step.state]) return null;
   return <>
-    <small className="muted"> · {step.state === 'blocked' ? <strong>{LABEL[step.state]}</strong> : LABEL[step.state]}{step.prerequisite && ` · after ${step.prerequisite.title} ${step.prerequisite.period_label} (${step.prerequisite.status})`}</small>
-    {step.blockers.length > 0 && <small className="hint"> — {step.blockers.join('; ')}.</small>}
-    {step.exception_at && <small className="hint"> — Exception by {step.exception_by}, {when(step.exception_at)}: {step.exception_reason} (waived: {step.exception_waived.join('; ')}).</small>}
+    <small className="task-state">
+      <strong>{LABEL[step.state]}</strong>{step.prerequisite && ` · after ${step.prerequisite.title} ${step.prerequisite.period_label} (${step.prerequisite.status})`}
+      {step.blockers.map((reason: string, n: number) => <span className="task-blocker" key={n}>{reason}</span>)}
+    </small>
+    {step.exception_at && <small className="hint">Exception by {step.exception_by}, {when(step.exception_at)}: {step.exception_reason} (waived: {step.exception_waived.join('; ')}).</small>}
     {lead && open && step.waivable.length > 0 && <details><summary>Record an exception</summary>
       <Form label="Record exception" submit={async data => run(() => api(`/jobs/${jobId}/steps/${step.ordinal}/exception`, { reason: data.reason }), 'Exception recorded; nothing it waited for is marked done')}>
         <Field label="Why this task may go ahead" name="reason"><textarea name="reason" rows={2} required /></Field>

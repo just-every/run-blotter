@@ -92,6 +92,11 @@ pre {overflow:auto;max-height:360px;font:13px/1.6 var(--bl-font-mono);background
 .list li::marker {color:var(--bl-lilac-mid);}
 .checklist {list-style:none;padding:0;}
 .checklist li {margin:14px 0;}
+.job-working .checklist li {overflow-wrap:anywhere;scroll-margin-block:16px;}
+.job-working .checklist li:focus,.plan-view .text-action:focus,.plan-view h2:focus {outline:2px solid var(--bl-lilac-deep);outline-offset:4px;border-radius:6px;}
+.job-working .checklist .check > span {min-width:0;}
+.job-working .checklist .check > span > small {display:block;margin-top:3px;}
+.job-working .task-blocker {display:block;border-left:2px solid var(--bl-lilac-mid);padding-left:8px;margin-top:4px;}
 .review {border-top:1px solid #ebe7f3;margin-top:20px;padding-top:8px;}
 .back {justify-self:start;}
 .job-working {display:grid;gap:16px;}
@@ -152,6 +157,26 @@ pre {overflow:auto;max-height:360px;font:13px/1.6 var(--bl-font-mono);background
 .badge.priority-high,.badge.priority-low,.badge.overdue,.badge.blocked {display:inline-block;margin:2px 4px 2px 0;padding:2px 10px;font-size:13px;border:1px solid #cfcadb;border-radius:999px;white-space:nowrap;}
 .badge.overdue,.badge.blocked {border-color:#efb3c0;color:#b4233f;}
 .plan-days > li,.calendar-day {padding:6px 0;border-top:1px solid #ebe7f3;}
+.plan-view .split {align-items:center;flex-wrap:wrap;margin-bottom:18px;}
+.plan-view .split form {display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;max-width:100%;}
+.plan-view .split .field {margin:0;min-width:0;}
+.plan-view .split .row {row-gap:10px;min-width:0;}
+.plan-view p {overflow-wrap:anywhere;}
+.plan-view .plan-guide {margin-bottom:6px;}
+.plan-task {display:flex;align-items:center;justify-content:space-between;gap:6px 16px;}
+.plan-task > div {min-width:0;}
+.plan-task .text-action {padding-inline:0;margin-bottom:4px;}
+.plan-task small {display:block;}
+.plan-task > button,.plan-task > select {flex:none;}
+.plan-task > select {width:12rem;}
+.plan-task small strong {color:var(--bl-ink);}
+.plan-job-status {margin:4px 0 8px;}
+@media(max-width:760px) {
+  .plan-view .text-action {min-height:44px;}
+  .plan-task {flex-direction:column;align-items:flex-start;}
+  .plan-task > select {width:100%;}
+  .plan-view .split .row {width:100%;}
+}
 .calendar-day h3 {margin:8px 0 4px;}
 
 /* The client's upload page: the same top bar, one column of cards. */

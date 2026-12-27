@@ -91,7 +91,9 @@ function BankReconciliation({ detail, people, run }: { detail: Row; people: Row[
   </section>;
 }
 
-export function JobDetail({ jobId, actor, people, back, open, run, tick }: { jobId: string; actor: Row; people: Row[]; back: () => void; open: (id: string) => void; run: Run; tick: number }) {
+export function JobDetail({ jobId, taskOrdinal, actor, people, back, open, run, tick }: {
+  jobId: string; taskOrdinal?: number; actor: Row; people: Row[]; back: () => void; open: (id: string) => void; run: Run; tick: number;
+}) {
   const [detail, setDetail] = useState<Row>(), [link, setLink] = useState<Row>();
   useEffect(() => {
     let current = true;
@@ -99,7 +101,15 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
       .catch(error => { if (current) run(async () => { throw error; }); });
     return () => { current = false; };
   }, [jobId, tick]);
-  useEffect(()=>{if(detail && window.location.hash)document.getElementById(window.location.hash.slice(1))?.scrollIntoView();},[jobId,detail?.job.id]);
+  useEffect(() => {
+    if (detail?.job.id !== jobId) return;
+    if (taskOrdinal) {
+      // Focus the row, never its checkbox (which can reopen a completed task).
+      const row = document.getElementById(`job-task-${taskOrdinal}`) ?? document.getElementById('job-checklist');
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: row.offsetHeight > window.innerHeight ? 'start' : 'center' });
+    } else if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, [jobId, detail?.job.id, taskOrdinal]);
   if (detail?.job.id !== jobId) return <p>Opening job…</p>;
   const { job, client } = detail, isOpen = job.status === 'open';
   const lead = actor.role !== 'preparer';
@@ -134,9 +144,10 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
     <DocumentPackets detail={detail} run={run} tick={tick} />
     <div className="grid">
       <section className="panel">
-        <h2 id="job-checklist">Checklist</h2>
+        <h2 id="job-checklist" tabIndex={-1}>Checklist · {job.period_label}</h2>
         <Answers jobId={job.id} answers={detail.answers} open={isOpen && job.access === 'full'} run={run} />
-        <ul className="checklist">{detail.steps.map((s: Row) => <li key={s.ordinal}>
+        <ul className="checklist">{detail.steps.map((s: Row) => <li key={s.ordinal} id={`job-task-${s.ordinal}`} tabIndex={-1}>
+          {s.ordinal === taskOrdinal && <small className="muted">{job.period_label} · {client.name} · {job.title}</small>}
           <label className="check"><input type="checkbox" checked={!!s.done_at} disabled={!isOpen || (!s.done_at && (!!s.requires_attachment || s.state !== 'ready'))} onChange={e => {
             const done = e.target.checked;
             setDetail({ ...detail, steps: detail.steps.map((step: Row) => step.ordinal === s.ordinal ? { ...step, done_at: done ? new Date().toISOString() : null, done_by: done ? actor.email : null } : step) });
@@ -145,7 +156,11 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
               catch (error) { setDetail(detail); throw error; }
             }, done ? 'Step done' : 'Step reopened');
           }} />
-            <span>{s.label}{s.done_at && <small className="muted"> — {who(people, s.done_by)}, {when(s.done_at)}</small>}<TaskInfo jobId={job.id} step={s} /><TaskFlow jobId={job.id} step={s} lead={lead} open={isOpen} run={run} /></span></label>
+            <span><strong>Task {s.ordinal} · {s.label}</strong>
+              {s.done_at && <small className="muted">Completed by {who(people, s.done_by)}, <time dateTime={s.done_at}>{when(s.done_at)}</time></small>}
+              <TaskInfo jobId={job.id} step={s} />
+              <TaskFlow jobId={job.id} step={s} lead={lead} open={isOpen} run={run} />
+            </span></label>
           {isOpen && s.state === 'ready' && !!s.requires_attachment && <label className="upload">Complete with the required attachment<input type="file" onChange={e => { const file = e.target.files?.[0]; if (file) run(async () => api(`/jobs/${job.id}/steps`, { ordinal: s.ordinal, done: true, ...await attachmentBody(file) }), 'Step done'); }} /></label>}
         </li>)}</ul>
         {isOpen && <button onClick={() => run(() => api(`/jobs/${job.id}/submit`, { revision: job.revision }), 'Submitted for review')}>Submit for review</button>}

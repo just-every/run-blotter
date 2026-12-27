@@ -53,10 +53,10 @@ export const taskBody = (tasks: Row[]) => tasks.map(({ afterTemplate, afterGate,
 /** One task on the job checklist: owner, dates, estimate, instructions, SOP link and attachment. */
 export function TaskInfo({ jobId, step }: { jobId: string; step: Row }) {
   const bits = [step.owner && `${step.done_at ? 'Owner was' : 'Owner'} ${step.owner}${step.assignee_role && !step.done_at ? ` (${ROLE[step.assignee_role]})` : ''}`,
-    step.start_date && `starts ${day(step.start_date)}`, step.due_date && `due ${day(step.due_date)}`, step.estimate_minutes && `estimate ${step.estimate_minutes} min`,
+    step.start_date && `start ${day(step.start_date)}`, step.due_date && `due ${day(step.due_date)}`, step.estimate_minutes && `estimate ${step.estimate_minutes} min`,
     step.client_facing ? 'client-facing' : '', step.requires_attachment ? 'needs an attachment' : ''].filter(Boolean);
   return <>
-    {bits.length > 0 && <small className="muted"> · {bits.join(' · ')}</small>}
+    {bits.length > 0 && <small className="muted">{bits.join(' · ')}</small>}
     {step.instructions && <small className="hint">{step.instructions}</small>}
     {step.sop_url && <small><a href={step.sop_url} target="_blank" rel="noreferrer noopener">Open SOP</a></small>}
     {step.attachment_name && <small><a href={`/api/blotter/jobs/${jobId}/steps/${step.ordinal}/attachment`}>{step.attachment_name}</a></small>}

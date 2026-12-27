@@ -1,6 +1,6 @@
 # Jobs and templates
 
-Start a client's job from a template, then carry the same workflow into the next period.
+Start a client's job from a template, check the week's tasks and their blockers, then carry the workflow into the next period.
 
 ## Add a client
 
@@ -63,7 +63,18 @@ The job records its client, template, people, period, due date and fixed fee. Th
 
 Each task shows its current owner and dates. Open tasks follow the job: when you move its due date or give it a new preparer (under **Reassign or reschedule in bulk**), their dates and owners change with it. A completed task keeps who completed it, when, and the owner and dates it had at that moment.
 
-**Jobs → My week** is your weekly plan: choose any date to see that Monday-to-Sunday week. It lists your open tasks due that week or earlier (including overdue ones and tasks with no due date) with their SOP links, and your open jobs as preparer, reviewer or manager due by the end of the week. Collect the [client documents and review the finished job](/docs/documents-and-review); record your time in the job's **Time** section.
+### Read a weekly checklist
+
+In **Jobs → My week**, choose any date and press **Show week** for that Monday through Sunday. The principal can select **Whose week** to view.
+
+1. **Identify the task.** Match the client, job, period and task number. Two periods can have the same task title. **Planned days** shows each saved placement, even for a later deadline. The task list includes open tasks due by Sunday, overdue tasks and undated tasks, with their estimates and SOP links when supplied. The total counts a task once across both lists, however many days it appears on.
+2. **Check the week’s requests.** Only open requests whose current status was recorded by the end of Sunday in the firm’s time zone appear in this plan. Several tasks can wait for the same request. If its status changes at midnight on Monday, that request and its waiting mark can disappear from the earlier week. Showing the earlier week again does not reconstruct Sunday’s checklist.
+3. **Check what blocks the task now.** Open its title from either list. Blotter takes you to that task in the job’s **Checklist**. Read the current reasons there, even if the plan showed no document wait. A task can still depend on another task, an answer, a different job or acceptance of a later arrival. A checked task keeps its recorded completion history.
+4. **Return to the saved day.** **All jobs** refreshes the plan and returns to the same entry if it’s still there. After reloading the page or leaving Jobs, select the week again and press **Show week**.
+
+**Jobs due** lists open jobs due by Sunday where you are the preparer, reviewer, manager or partner. A job’s **Blocked** flag groups current reasons from different tasks. If one task is ready, another can still be blocked without the job carrying that flag. Check the individual task in **Checklist**. **Overdue** compares the job’s recorded due date with today in UTC.
+
+Collect the [client documents and review the finished job](/docs/documents-and-review) and record your time in the job’s **Time** section.
 
 ### Hand over a document checklist
 
@@ -71,7 +82,7 @@ Each task shows its current owner and dates. Open tasks follow the job: when you
 2. Under **Reassign or reschedule in bulk**, select the periods to cover, choose the new preparer, preview and commit. Open Preparer tasks and the job's document requests follow the new preparer. Named tasks stay with the named person.
 3. In **Jobs → My week**, choose the week and press **Show week** to refresh. The principal can compare both plans with **Whose week**. Each open request appears once for the preparer, even when several tasks need the same file or the job is due later. **Check for** means the file is missing. **Review** means it has arrived. Open the row and inspect **Client documents**. Accepting a file removes that request from the plan. The job itself can still be open.
 
-The plan shows requests whose current status was recorded by the end of Sunday in the firm's time zone. The **Overdue** flag still compares the job's recorded due date with today's date in UTC.
+If an open request is missing from an earlier week, compare its latest status time with the end of that Sunday in the firm’s time zone.
 
 For missing files, the firm's staff notification hours give a weekday window for manual checks. The start is included and the end excluded. An overnight window belongs to the weekday it starts on. Equal times mean all day on weekdays. Check holidays and other office closures separately. The guide schedules nothing and leaves deadlines unchanged.
 

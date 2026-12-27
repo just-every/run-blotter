@@ -5,7 +5,7 @@ import { ReassignBulk } from './bulk';
 import { MyTimesheet } from './timesheet';
 import { CalendarConsent, SuggestedTime, MailSuggestionSettings } from './suggestions';
 import { MyAlerts } from './discussions';
-import { MyWeek } from './plan';
+import { MyWeek, type PlanVisit } from './plan';
 import { Calendar } from './calendar';
 import { Notices } from './notices';
 import { useEffect, useState } from 'react';
@@ -14,13 +14,18 @@ import { Board, statusLabel } from './statuses';
 
 export function Jobs({ state, jobId, open, run, tick }: { state: Row; jobId: string; open: (id: string) => void; run: Run; tick: number }) {
   const [order, setOrder] = useState('active');
-  if (jobId) return <JobDetail key={jobId} jobId={jobId} actor={state.actor} people={state.people} back={() => open('')} open={open} run={run} tick={tick} />;
-  return <JobList order={order} setOrder={setOrder} state={state} open={open} run={run} tick={tick} />;
+  const [visit, setVisit] = useState<PlanVisit>();
+  const view = (id: string, fromPlan?: PlanVisit) => { setVisit(fromPlan); open(id); };
+  if (jobId) return <JobDetail key={jobId} jobId={jobId} taskOrdinal={visit?.jobId === jobId ? visit.ordinal : undefined}
+    actor={state.actor} people={state.people} back={() => open('')} open={view} run={run} tick={tick} />;
+  return <JobList order={order} setOrder={setOrder} state={state} open={view} visit={visit} run={run} tick={tick} />;
 }
 
 const clearFilters = { assignee: '', dueFrom: '', dueTo: '' };
 
-function JobList({ state, open, run, tick, order, setOrder }: { order: string; setOrder: (value: string) => void; state: Row; open: (id: string) => void; run: Run; tick: number }) {
+function JobList({ state, open, visit, run, tick, order, setOrder }: {
+  order: string; setOrder: (value: string) => void; state: Row; open: (id: string, visit?: PlanVisit) => void; visit?: PlanVisit; run: Run; tick: number;
+}) {
   const [view, setView] = useState<'list' | 'board' | 'calendar'>('list');
   const [filter, setFilter] = useState<Row>(clearFilters);
   const [jobs, setJobs] = useState<Row[]>();
@@ -76,7 +81,7 @@ function JobList({ state, open, run, tick, order, setOrder }: { order: string; s
     </>}
     {!none && state.actor.role !== 'preparer' && !state.actor.accessScoped && !state.actor.readOnly && <details><summary>Reassign or reschedule in bulk</summary><ReassignBulk state={{ ...state, jobs: allJobs }} run={run} /></details>}
   </section>
-    {!none && <MyWeek state={state} open={open} run={run} tick={tick} />}
+    {!none && <MyWeek state={state} open={open} visit={visit} run={run} tick={tick} />}
     <Notices actor={state.actor} run={run} tick={tick} />
     {none
     ? <section className="panel"><h2>Suggested time</h2><MailSuggestionSettings run={run} tick={tick} /></section>
