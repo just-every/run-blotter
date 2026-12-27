@@ -17,25 +17,33 @@ function periodMonths(months: number[]) {
 
 function MonthlyCalendar({ rule, locale }: { rule: Row; locale: string }) {
   const { lead_months: lead, due_days: days } = rule;
+  const startDay = new Date(rule.first_period).getUTCDate();
+  const starts: string[] = rule.schedule.map((p: Row) => p.periodStart).sort();
   const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
   const date = (value: string) => <time dateTime={value} style={{ whiteSpace: 'nowrap' }}>{format.format(new Date(value))}</time>;
   return <>
-    <div>{periodMonths(rule.months)}</div>
+    <div>{periodMonths(rule.months)} <small>Each starts on day&nbsp;{startDay}{startDay > 28 && ' or the last day if the month is shorter'}.</small></div>
     <div className="row">
       <small>First period starts {date(rule.first_period)}</small>
-      {rule.end_period && <small>Start dates through {date(rule.end_period)}</small>}
+      <small>{rule.end_period ? <>Start dates through {date(rule.end_period)} (inclusive)</> : 'No end date set'}</small>
     </div>
     <small className="muted">
       {lead ? `Creation is planned ${lead} month${lead === 1 ? '' : 's'} before each period starts.` : 'Creation is planned for the first day of each period.'}
       {!rule.obligation_id && (days ? ` Work is due ${days} day${days === 1 ? '' : 's'} after it ends.` : ' Work is due on the last day of the period.')}
     </small>
-    {rule.schedule.length ? <ul className="list">{rule.schedule.map((p: Row) => <li key={p.periodStart}>
-      <strong>{p.label}</strong> <small className="muted">· {p.state === 'due' ? 'awaiting creation' : STATE[p.state]}{p.note && ` · ${p.note}`}</small>
-      <div className="row">
-        <small>Planned creation {date(p.createOn)}</small>
-        <small>Rule due date {date(p.dueDate)}</small>
-      </div>
-    </li>)}</ul> : <p className="muted">No periods in this schedule window.</p>}
+    {starts.length ? <>
+      <div><strong>{starts.length} {starts.length === 1 ? 'start' : 'starts'} shown</strong> · {date(starts[0])}{starts.length > 1 && <> to {date(starts[starts.length - 1])}</>}</div>
+      <ul className="list">{rule.schedule.map((p: Row) => <li key={p.periodStart}>
+        <div className="row">
+          <div><strong>{p.label}</strong> <small className="muted">· {p.state === 'due' ? 'awaiting creation' : STATE[p.state]}{p.note && ` · ${p.note}`}</small></div>
+          <small>Period starts {date(p.periodStart)}</small>
+          <small>Planned creation {date(p.createOn)}</small>
+          <small>Rule due date {date(p.dueDate)}</small>
+        </div>
+      </li>)}</ul>
+    </> : <p><strong>No periods shown.</strong> {rule.end_period
+      ? <>If the next selected start falls after {date(rule.end_period)}, even an active rule has no more starts.</>
+      : 'The next selected start may be outside this list.'} A blank list can’t tell you what happened earlier.</p>}
   </>;
 }
 
@@ -48,6 +56,10 @@ export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; ti
   return <section className="panel wide">
     <h2>Recurring work</h2>
     <p className="muted">The schedule runs hourly in UTC and creates each period’s job once with fresh document requests. The dates below show the rule’s plan. A job’s current due date can differ.</p>
+    {data?.rules.some((r: Row) => r.recurrence === 'monthly') && <p className="muted">
+      Monthly rules show up to 12 periods. Count back one month from today (UTC). Before that date, only periods awaiting creation can appear.
+      A missing row can’t tell you whether there was a job or a skip. Names and dates can’t confirm a rename or replacement.
+    </p>}
     {!data ? <p>Opening rules…</p> : !data.rules.length ? <Empty>No rules yet.</Empty> : data.rules.map((r: Row) => <article key={r.id} id={'rule-' + r.id} className="record">
       <div className="split">
         <strong>{r.client} · {r.template}</strong>

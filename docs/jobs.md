@@ -32,14 +32,27 @@ Under **Clients & templates → Recurring work → Approve a rule**, a principal
 
 ### Read a saved monthly rule
 
-In **Clients & templates → Recurring work**, check **First period starts** and the months on the saved rule. Older periods can drop out of view. A month outside the selection has no period under this rule. A **skipped** row shows a planned period and the reason for skipping it.
+In **Clients & templates → Recurring work**, read each rule under its client and template. Names, dates and list order cannot tell you whether a template changed names or replaced another.
+
+1. Check the months and **First period starts**. A month outside the selection has no period under this rule. Each selected month uses the first start’s day, or the last day if the month is shorter. Even in a selected month, the start may still be ahead.
+2. Check **Start dates through**. A selected start on that date counts. No period starts after it, even if the rule is active. For example, a cutoff of June 10 rules out a June 15 start.
+3. Check the number and range of **starts shown**. The list looks ahead 12 months plus the creation lead time from today (UTC) or the first start, whichever is later. It shows up to 12 periods, earliest first. The last row by itself cannot tell you when the rule ends.
 
 For example, a studio plans exhibition boards for January and March only, starting January 1, 2028. It allows two months’ lead and sets the deadline five days after each period ends.
 
 - The **January board** is scheduled for creation on November 1, 2027, and is due February 5, 2028.
 - The **March board** is scheduled for creation on January 1, 2028, and is due April 5, 2028.
 
-The February deadline belongs to January’s board. **Awaiting creation** means the planned creation date has arrived and the rule has yet to record a job for that period.
+The February deadline belongs to January’s board. Read **Period starts**, **Planned creation** and **Rule due date** together. **Awaiting creation** means the planned creation date has arrived and the rule has yet to record a job for that period. The period itself may still be in the future.
+
+### When a period disappears
+
+On each refresh, count back one calendar month from today's UTC date, using the last day of the shorter month if needed. Created, claimed and skipped periods with an earlier start drop out of view. Older periods awaiting creation can still appear. A **skipped** row shows the reason. A missing row cannot tell you whether a period was skipped or a job exists.
+
+Suppose a rule selects March and December, starting December 1, 2027. On January 1, 2028, a December 1 skip can still show its reason. On January 2, that row drops out.
+
+- With no end date set, the next selected start is March 1, 2028.
+- With starts allowed through February 29, 2028, there are no more eligible starts. The list is empty, and it can no longer tell you what happened in December.
 
 ### Dependencies, branches and exceptions
 

@@ -208,7 +208,7 @@
       "executable": false
     },
     "docs/jobs.md": {
-      "sha256": "9e38265249ed30deb03d2b4440468000eb69fc86c0d71ee190348861473418d4",
+      "sha256": "41d33f6ecb6f0646b8beb6ba4805ea9bc285a52961f1cc35ec9017ba0aa15e42",
       "executable": false
     },
     "docs/move-in.md": {
@@ -5948,7 +5948,7 @@
       "executable": false
     },
     "src/ui/recurrence.tsx": {
-      "sha256": "8a54107f4f665c2744f9c12a30653e5d3156704ae62e9fdd451f809e658fa123",
+      "sha256": "4204ca051a8c75ddd4af70059c4f4897009ba3908fdbb5ee83714d31d89db7b4",
       "executable": false
     },
     "src/ui/report-financials.tsx": {
