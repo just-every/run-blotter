@@ -5,6 +5,40 @@ import { api, Empty, Field, Form, when, type Row, type Run, day } from './common
 
 const STATE: Record<string, string> = { generated: 'created', claimed: 'existing job claimed', skipped: 'skipped', due: 'created at the next run', scheduled: 'scheduled' };
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function periodMonths(months: number[]) {
+  if (months.length === MONTHS.length) return 'Periods start every month.';
+  const listSelected = months.length <= MONTHS.length / 2;
+  const names = MONTHS.filter((_, i) => months.includes(i + 1) === listSelected);
+  const list = new Intl.ListFormat('en').format(names);
+  return listSelected ? `Periods start in ${list} only.` : `Periods start every month except ${list}.`;
+}
+
+function MonthlyCalendar({ rule, locale }: { rule: Row; locale: string }) {
+  const { lead_months: lead, due_days: days } = rule;
+  const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+  const date = (value: string) => <time dateTime={value} style={{ whiteSpace: 'nowrap' }}>{format.format(new Date(value))}</time>;
+  return <>
+    <div>{periodMonths(rule.months)}</div>
+    <div className="row">
+      <small>First period starts {date(rule.first_period)}</small>
+      {rule.end_period && <small>Start dates through {date(rule.end_period)}</small>}
+    </div>
+    <small className="muted">
+      {lead ? `Creation is planned ${lead} month${lead === 1 ? '' : 's'} before each period starts.` : 'Creation is planned for the first day of each period.'}
+      {!rule.obligation_id && (days ? ` Work is due ${days} day${days === 1 ? '' : 's'} after it ends.` : ' Work is due on the last day of the period.')}
+    </small>
+    {rule.schedule.length ? <ul className="list">{rule.schedule.map((p: Row) => <li key={p.periodStart}>
+      <strong>{p.label}</strong> <small className="muted">· {p.state === 'due' ? 'awaiting creation' : STATE[p.state]}{p.note && ` · ${p.note}`}</small>
+      <div className="row">
+        <small>Planned creation {date(p.createOn)}</small>
+        <small>Rule due date {date(p.dueDate)}</small>
+      </div>
+    </li>)}</ul> : <p className="muted">No periods in this schedule window.</p>}
+  </>;
+}
+
 export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; tick: number }) {
   const [data, setData] = useState<Row>(), [review, setReview] = useState<Row>();
   const [draft, setDraft] = useState<{ input: Row; schedule: Row[] }>();
@@ -13,10 +47,18 @@ export function RecurrencePanel({ state, run, tick }: { state: Row; run: Run; ti
   const people: Row[] = state.people;
   return <section className="panel wide">
     <h2>Recurring work</h2>
-    <p className="muted">Each approved rule creates its periods' jobs ahead of time (an hourly run, in UTC dates), once each, with fresh document requests. Due dates are the period's last day plus the rule's days; change one job's due date under Reassign or reschedule.</p>
+    <p className="muted">The schedule runs hourly in UTC and creates each period’s job once with fresh document requests. The dates below show the rule’s plan. A job’s current due date can differ.</p>
     {!data ? <p>Opening rules…</p> : !data.rules.length ? <Empty>No rules yet.</Empty> : data.rules.map((r: Row) => <article key={r.id} id={'rule-' + r.id} className="record">
-      <div className="split"><strong>{r.client} · {r.template}</strong><small className="muted">{r.status} · {r.lead_months} months ahead · due {r.due_days} days after period end{r.budget_minutes && ` · budget ${r.budget_minutes} min`}{r.end_period && ` · last period ${r.end_period}`}</small></div>
-      <ul className="list">{r.schedule.map((p: Row) => <li key={p.periodStart}>{p.label} <small className="muted">· {STATE[p.state]}{p.state === 'scheduled' && ` on ${day(p.createOn)}`} · due {day(p.dueDate)}{p.note && ` · ${p.note}`}</small></li>)}</ul>
+      <div className="split">
+        <strong>{r.client} · {r.template}</strong>
+        <small className="muted">{r.status}
+          {r.recurrence !== 'monthly' && ` · ${r.lead_months} months ahead · due ${r.due_days} days after period end`}
+          {r.budget_minutes && ` · budget ${r.budget_minutes} min`}
+          {r.recurrence !== 'monthly' && r.end_period && ` · last period ${r.end_period}`}
+        </small>
+      </div>
+      {r.recurrence === 'monthly' ? <MonthlyCalendar rule={r} locale={state.firm.locale} /> :
+        <ul className="list">{r.schedule.map((p: Row) => <li key={p.periodStart}>{p.label} <small className="muted">· {STATE[p.state]}{p.state === 'scheduled' && ` on ${day(p.createOn)}`} · due {day(p.dueDate)}{p.note && ` · ${p.note}`}</small></li>)}</ul>}
       <div className="actions">
         {r.restore_review && r.status === 'paused' ? <button className="quiet" onClick={() => run(async () => setReview(await api(`/rules/${r.id}/activation`)))}>Review schedule before activation</button> : <button className="quiet" onClick={() => run(() => api(`/rules/${r.id}/status`, { status: r.status === 'active' ? 'paused' : 'active' }), r.status === 'active' ? 'Rule paused' : 'Rule resumed; missed periods are created at the next run')}>{r.status === 'active' ? 'Pause' : 'Resume'}</button>}
         {review && review.ruleId === r.id && <section className="notice"><h3>Schedule activation review</h3><p>{review.held.length} periods already held; {review.pending.length} pending through the current horizon. The scheduler creates at most {review.nextRunLimit} per run. Fresh work retains normal review gates and does not send client messages or payments.</p><ul className="list">{review.pending.map((p: Row) => <li key={p.periodStart}>{day(p.periodStart)} · {p.action} · due {day(p.dueDate)}</li>)}</ul><button onClick={() => run(async () => { await api(`/rules/${r.id}/status`, { status:'active', previewToken:review.token }); setReview(undefined); },'Reviewed rule resumed')}>Approve this schedule and resume</button></section>}

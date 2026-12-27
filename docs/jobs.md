@@ -30,6 +30,17 @@ When tasks are listed, they replace the checklist steps text.
 
 Under **Clients & templates → Recurring work → Approve a rule**, a principal or reviewer chooses a client and template, the first period (a fiscal year starts in its first month), and optionally a last period or specific months. Set how many months ahead to create each job, the due date in calendar days after the period ends, its source and the people who prepare and review the work. Select **Preview rule** to check the creation and due dates, then **Approve rule**. Blotter creates each period's job once on its hourly schedule with fresh document requests. **Run now** runs it at once. You can pause and resume a rule, skip a period with a reason, or claim an existing job for a period. Changing one job's due date is done on the job and survives future scheduler runs.
 
+### Read a saved monthly rule
+
+In **Clients & templates → Recurring work**, check **First period starts** and the months on the saved rule. Older periods can drop out of view. A month outside the selection has no period under this rule. A **skipped** row shows a planned period and the reason for skipping it.
+
+For example, a studio plans exhibition boards for January and March only, starting January 1, 2028. It allows two months’ lead and sets the deadline five days after each period ends.
+
+- The **January board** is scheduled for creation on November 1, 2027, and is due February 5, 2028.
+- The **March board** is scheduled for creation on January 1, 2028, and is due April 5, 2028.
+
+The February deadline belongs to January’s board. **Awaiting creation** means the planned creation date has arrived and the rule has yet to record a job for that period.
+
 ### Dependencies, branches and exceptions
 
 A task can also wait before it can be ticked off:
