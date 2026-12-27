@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8 — 2026-12-27
+
+A reassigned document checklist appears in the new preparer’s week, with distinct collection and review actions. Accepted requests clear from the plan. Office-window and monthly Inbox calculations use the firm’s local clock.
+
+Keep rer 0.2.245 and existing installation settings. No new migrations.
+
+To go back, serve v0.1.7 again on the same data and settings. Jobs, document requests and assignments stay. The former preparer's week can show collection work that has moved to someone else again, so read the assignee on the job until you return.
+
 ## 0.1.7 — 2026-12-16
 
 Inbox puts work that needs a look first. Jobs lists active work ahead of signed-off jobs, with options to sort by due date or show completed jobs first. The workspace groups daily work and practice settings, with all available destinations visible on phones.

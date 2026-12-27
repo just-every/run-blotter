@@ -1,9 +1,21 @@
 {
-  "version": "0.1.7",
-  "previousVersion": "0.1.6",
-  "publicReleaseNotes": "Inbox puts work that needs a look first. Jobs lists active work ahead of signed-off jobs, with options to sort by due date or show completed jobs first. The workspace groups daily work and practice settings, with all available destinations visible on phones.",
+  "version": "0.1.8",
+  "previousVersion": "0.1.7",
+  "date": "2026-12-27",
+  "publicReleaseNotes": "A reassigned document checklist appears in the new preparer’s week, with distinct collection and review actions. Accepted requests clear from the plan. Office-window and monthly Inbox calculations use the firm’s local clock.",
+  "contractChanges": {},
+  "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Back up first. Preserve practice settings, migration history, the vault key and latest erasure journal. This update from 0.1.6 needs no migrations. Deploy the Worker and matching assets together. Check Inbox filters and open a job from Jobs. To revert, restore the 0.1.6 Worker and assets together and keep current data. Backups omit installer grants. Preserve later token denials when restoring an older backup. Keep Business agent access closed until those denials are restored or the tokens expire, including before using an older Worker.",
-  "date": "2026-12-16"
+  "agentUpdateInstructions": "Retain a recoverable v0.1.7 snapshot, local settings and installation changes. Keep rer 0.2.245 and the existing migration ledger. Check both preparers’ weeks after reassigning a job with one missing request and one file already received. Accept both and confirm the actions clear. Staff notification hours supply the weekday window. Confirm holiday exceptions with the office. To go back, serve v0.1.7 again on the same data and settings. Jobs, document requests and assignments stay. The former preparer's week can show collection work that has moved to someone else again, so read the assignee on the job until you return.",
+  "proseChanges": [
+    {
+      "document": "README.md",
+      "change": "changed",
+      "date": "2026-12-27",
+      "summary": "The first-use guide explains document checklist handover and distinguishes missing files from review.",
+      "was": "The first-use guide described uploading and accepting documents for the job.",
+      "now": "The guide also points staff to checklist handover and says My week separates missing documents from documents ready to review."
+    }
+  ]
 }
