@@ -102,7 +102,9 @@ function QueueTable({ jobs, people, model, open }: { jobs: Row[]; people: Row[];
       <td data-label="Reviewer">{who(people, j.reviewer_email)}</td>
       <td data-label="Status"><Status value={j.status} /> <small className="muted">{j.work_type && j.work_type !== j.title ? `${j.work_type} · ` : ''}{statusLabel(model, j.stage, j.sub_status)}</small></td>
       <td data-label="Outstanding">{!j.open_steps && !j.open_requests && !(j.client_questions > 0) ? <span className="muted">None</span>
-        : <>{j.open_steps} {j.open_steps === 1 ? 'step' : 'steps'} · {j.open_requests} {j.open_requests === 1 ? 'document' : 'documents'}{j.client_questions > 0 && <strong> · {j.client_questions} client {j.client_questions === 1 ? 'question' : 'questions'}</strong>}</>}</td>
+        : <>{j.open_steps} {j.open_steps === 1 ? 'step' : 'steps'} · {j.open_requests} {j.open_requests === 1 ? 'document' : 'documents'}
+          {j.received_requests > 0 && <small> ({j.open_requests - j.received_requests} missing · {j.received_requests} to review)</small>}
+          {j.client_questions > 0 && <strong> · {j.client_questions} client {j.client_questions === 1 ? 'question' : 'questions'}</strong>}</>}</td>
       <td><button className="quiet text-action" aria-describedby={`client-${j.id} job-${j.id}`} onClick={() => open(j.id)}>View <span aria-hidden="true">→</span></button></td>
     </tr>)}</tbody>
   </table>;

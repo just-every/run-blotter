@@ -2,6 +2,8 @@
 // client document requests, the reminders sent for it, whether a reviewer
 // returned it, and the one band it belongs in. Read only.
 import { readableJobParams, readableJobSql, rows, type Actor, type Data } from './model';
+import { firmSettings, localClock } from './firm';
+import { firmDayEnd } from './firm-day';
 
 const WEEK = 7 * 86_400_000;
 
@@ -25,7 +27,12 @@ function bandOf(j: Data, requests: Data[], returned: boolean, weekAgo: string): 
 
 export async function inbox(db: D1Database, actor: Actor) {
   const at = new Date(), weekAgo = new Date(at.getTime() - WEEK).toISOString();
-  const monthStart = `${at.toISOString().slice(0, 7)}-01`;
+  const firm = await firmSettings(db);
+  const firstDay = localClock(firm, at).localDate.slice(0, 7) + '-01';
+  // The label is a calendar day. The count starts at its first instant in
+  // the firm's zone, whose offset may have changed since the month began.
+  const previousDay = new Date(Date.parse(firstDay) - 1).toISOString().slice(0, 10);
+  const monthStart = new Date(Date.parse(firmDayEnd(previousDay, firm.timeZone)) + 1).toISOString();
   const jobs = await rows(db, `SELECT b_jobs.id,b_jobs.title,b_jobs.period_label,b_jobs.due_date,b_jobs.status,b_jobs.revision,b_jobs.preparer_email,
       b_jobs.reviewer_email,b_jobs.created_at,b_jobs.submitted_at,b_jobs.signed_off_at,c.name client_name,w.name work_type
     FROM b_jobs JOIN b_clients c ON c.id=b_jobs.client_id LEFT JOIN b_work_types w ON w.id=b_jobs.work_type_id
@@ -46,7 +53,7 @@ export async function inbox(db: D1Database, actor: Actor) {
   const name = (email: string) => people.find(p => p.email === email)?.name || email;
   const last = <T extends Data>(list: T[], jobId: string) => list.filter(r => r.job_id === jobId).at(-1);
   return {
-    now: at.toISOString(), monthStart, asked: Number(asked[0]?.n ?? 0),
+    now: at.toISOString(), monthStart: firstDay, asked: Number(asked[0]?.n ?? 0),
     jobs: jobs.flatMap(j => {
       const move = last(history.filter(h => h.from_stage), j.id), back = last(returns, j.id), asks = requests.filter(r => r.job_id === j.id);
       // Returned for rework: the job's latest move (its creation row is not a move) is from review back to work and it is open again.

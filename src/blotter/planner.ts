@@ -10,9 +10,11 @@ import { capacity } from './capacity';
 import { clientScopeParams, clientScopeSql } from './access-sql';
 import { hasFilters, listJobs, parseFilters, PRIORITIES, type Filters } from './filters';
 import { DEFAULT_FIRM, firmSettings, localClock } from './firm';
+import { firmDayEnd } from './firm-day';
 import { pendingStep } from './flow';
 import { previewReassign } from './bulk';
 import { atomic, audit, date, email, guard, human, id, insist, integer, need, now, readableJob, rows, stmt, text, type Actor, type Data } from './model';
+import { requestWindow } from './request-window';
 import { localDate } from './retention-clock';
 import { PARTNER_SIGN_OFF, STAGE_LABELS, STAGES } from './statuses';
 import { columns, jobTasks, ownerSql, resolveTask } from './tasks';
@@ -211,25 +213,56 @@ function planOwner(actor: Actor, value: unknown) {
  * A person's week (Monday to Sunday): the jobs and tasks they placed on each
  * day, their open tasks due in or before the week or with no due date, and
  * their open jobs (preparer, reviewer, manager or partner) due in or before it.
+ * A preparer's requests can already need attention before the job is due.
  */
 export async function personalPlan(db: D1Database, actor: Actor, query: Data) {
   const start = date(query.week, 'Week starting');
   insist(new Date(start + 'T00:00:00Z').getUTCDay() === 1, 'A plan week starts on a Monday');
-  const end = shift(start, 6), who = planOwner(actor, query.email), today = now().slice(0, 10);
+  const end = shift(start, 6), who = planOwner(actor, query.email);
+  const firm = await firmSettings(db), clock = localClock(firm, new Date());
   // Everything the person can read (the principal reads all), and of it the jobs they hold a role on.
   const readable = await listJobs(db, who === actor.email ? actor : { ...actor, role: 'owner' }, parseFilters({}));
   const known = new Map(readable.map(j => [j.id, j]));
   const mine = readable.filter(j => [j.preparer_email, j.reviewer_email, j.manager_email || j.reviewer_email, j.partner_email].includes(who));
   const open = mine.filter(j => j.status !== 'signed_off'), jobs = open.filter(j => j.due_date <= end);
+  // FOLLOWUP-001. Each ordinary request belongs to the current preparer.
+  // Count it once across tasks and planned days, even if the job is due later.
+  const ids = open.map(j => j.id);
+  const requests = ids.length ? await rows(db, `SELECT r.id,r.job_id,r.ordinal,r.label,r.status,r.updated_at,j.title job,j.period_label period,j.due_date
+    FROM b_requests r JOIN b_jobs j ON j.id=r.job_id
+    WHERE r.job_id IN (SELECT value FROM json_each(?)) AND j.status='open' AND j.preparer_email=?
+      AND r.organizer_active=1 AND r.status IN ('requested','received') AND r.updated_at<=?
+      AND NOT EXISTS (SELECT 1 FROM b_organizer_requests o WHERE o.request_id=r.id)
+    ORDER BY j.due_date,j.period_start,j.id,r.ordinal`, JSON.stringify(ids), who, firmDayEnd(end, firm.timeZone)) : [];
+  const officeHours = requests.some(r => r.status === 'requested') ? requestWindow(clock, firm.notificationStart, firm.notificationEnd) : null;
+  const unaccepted = new Set(requests.map(r => `${r.job_id}:${r.ordinal}`));
   // Tasks and saved items stay only while their job is readable, so a removed client grant takes them off the week.
   const steps = (await rows(db, `SELECT j.*,c.name client_name,s.${columns.split(',').join(',s.')} FROM b_job_steps s JOIN b_jobs j ON j.id=s.job_id JOIN b_clients c ON c.id=j.client_id
     WHERE ${pendingStep('s')} AND j.status<>'signed_off' AND ${ownerSql}=?`, who)).filter(r => known.has(r.job_id));
-  const tasks = steps.map((r): Data => ({ ...resolveTask(r, r), job_id: r.job_id, job: r.title, period: r.period_label, client: r.client_name }))
-    .filter(t => !t.due_date || t.due_date <= end).sort((a, b) => String(a.due_date ?? '9').localeCompare(String(b.due_date ?? '9')) || a.ordinal - b.ordinal);
-  const items = (await rows(db, `SELECT p.id,p.day,p.job_id,p.ordinal,(SELECT label FROM b_job_steps WHERE job_id=p.job_id AND ordinal=p.ordinal) task FROM b_plan_items p
-    WHERE p.owner_email=? AND p.day BETWEEN ? AND ? ORDER BY p.day,p.created_at`, who, start, end)).filter(i => known.has(i.job_id));
-  const days = [0, 1, 2, 3, 4, 5, 6].map(n => shift(start, n)).map(d => ({ date: d, items: items.filter(i => i.day === d).map(i => ({ ...i, job: known.get(i.job_id) ?? null })) }));
-  return { email: who, weekStart: start, weekEnd: end, today, days, tasks, jobs: jobs.map(j => ({ ...j, planned: items.filter(i => i.job_id === j.id && !i.ordinal).map(i => i.day) })) };
+  const pending = steps.map((r): Data => ({
+    ...resolveTask(r, r), job_id: r.job_id, job: r.title, period: r.period_label, client: r.client_name,
+    waitingForDocuments: !r.exception_at && JSON.parse(r.after_requests ?? '[]').some((n: number) => unaccepted.has(`${r.job_id}:${n}`)),
+  }));
+  const tasks = pending.filter(t => !t.due_date || t.due_date <= end)
+    .sort((a, b) => String(a.due_date ?? '9').localeCompare(String(b.due_date ?? '9')) || a.ordinal - b.ordinal);
+
+  // Check saved days against all current assignments. People can deliberately
+  // place tasks and jobs due after this week on an earlier day.
+  const myJobs = new Set(ids);
+  const myTasks = new Map(pending.map(t => [`${t.job_id}:${t.ordinal}`, t]));
+  const saved = await rows(db, `SELECT id,day,job_id,ordinal FROM b_plan_items
+    WHERE owner_email=? AND day BETWEEN ? AND ? ORDER BY day,created_at`, who, start, end);
+  const items = saved.flatMap<Data>(i => {
+    const task = myTasks.get(`${i.job_id}:${i.ordinal}`);
+    if (i.ordinal ? !task : !myJobs.has(i.job_id)) return [];
+    const job = known.get(i.job_id)!;
+    return [{ ...i, job, task: task?.label ?? null, due_date: task ? task.due_date : job.due_date, waitingForDocuments: task?.waitingForDocuments }];
+  });
+  const days = [0, 1, 2, 3, 4, 5, 6].map(n => shift(start, n)).map(d => ({ date: d, items: items.filter(i => i.day === d) }));
+
+  return { email: who, weekStart: start, weekEnd: end, today: clock.localDate, days, tasks, officeHours,
+    requests: requests.map(r => ({ ...r, client: known.get(r.job_id)!.client_name, nextAction: r.status === 'received' ? 'review' : 'collect' })),
+    jobs: jobs.map(j => ({ ...j, planned: items.filter(i => i.job_id === j.id && !i.ordinal).map(i => i.day) })) };
 }
 
 /** Place one of the person's open jobs (or one of their open tasks) on a day. */

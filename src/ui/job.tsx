@@ -163,6 +163,7 @@ export function JobDetail({ jobId, actor, people, back, open, run, tick }: { job
         <p className="muted">Contact: {client.contact_name || '—'} {client.contact_email ? `<${client.contact_email}>` : '(no email yet)'}</p>
         {detail.requests.map((r: Row) => <article key={r.id} className="record">
           <div className="split"><strong>{r.label}</strong><Status value={r.organizer_active ? r.status : 'not_required'} /></div>
+          {r.status === 'accepted' && <small className="muted">Accepted by {who(people, r.updated_by)} · {when(r.updated_at)}</small>}
           {r.note && <small className="muted">{r.note}</small>}
           {r.files.map((f: Row) => <div key={f.id} className="file">
             {f.erased_at ? <span>{f.name} — erased {when(f.erased_at)}</span> : <a href={`/api/blotter/files/${f.id}`}>{f.name}</a>}

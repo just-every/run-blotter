@@ -208,7 +208,7 @@
       "executable": false
     },
     "docs/jobs.md": {
-      "sha256": "e232a78aadeeb4d59ad66f1bd75f68804962424cb79ac77eac55f1705a581c49",
+      "sha256": "47e128d21a7df486258c9707a9724156f3e05d55f672a121841f4ecb2f4ecf6c",
       "executable": false
     },
     "docs/move-in.md": {
@@ -1088,7 +1088,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "7b2eae6991d2b674d2416c5e694a99aa13f96633bc94a066ed6849f025acb67b",
+      "sha256": "e0f413d273f12e9912d87531e493972855db3b3d3b2fe4949b604f36ddbbd7e0",
       "executable": false
     },
     "RELEASE.json": {
@@ -2384,7 +2384,7 @@
       "executable": false
     },
     "src/blotter/filters.ts": {
-      "sha256": "7184ad80493c467d123732362dcb55e79461ee6b067dcd0ce9bb1203a6c8a3d1",
+      "sha256": "43f101fea4be490d03df80ee67c9f6b5bf620457730da8b3175e2c35aa7f9213",
       "executable": false
     },
     "src/blotter/firm-day.ts": {
@@ -2484,7 +2484,7 @@
       "executable": false
     },
     "src/blotter/inbox.ts": {
-      "sha256": "f6c58985b9f56bf30d5792975a48cc7a43612f05536bbd64148190b8ab3b5b25",
+      "sha256": "a957e4bcf78d422335b229f74b0b255b0687abfb2f0f11b5c0486f36a1fa162e",
       "executable": false
     },
     "src/blotter/intake-page.ts": {
@@ -2696,7 +2696,7 @@
       "executable": false
     },
     "src/blotter/planner.ts": {
-      "sha256": "252d6f6b1dcc89658dd0c9989566eef8fccba3b0ddc370fa3fc2ad5bab88a458",
+      "sha256": "1ae275c3531a598d7b89b51acc8860334350841707889111cb54dc3cfe774b73",
       "executable": false
     },
     "src/blotter/portal-account-routes.ts": {
@@ -2789,6 +2789,10 @@
     },
     "src/blotter/reports.ts": {
       "sha256": "1bdd961f7d70801d34819b20d2b4fc9c7cdf1668474961cc2482991703356405",
+      "executable": false
+    },
+    "src/blotter/request-window.ts": {
+      "sha256": "9fa016c375629865e75e8c302919216cf5ada3609a8f893ee6dfb7c78a516f42",
       "executable": false
     },
     "src/blotter/rescue-context.ts": {
@@ -5840,7 +5844,7 @@
       "executable": false
     },
     "src/ui/inbox-card.tsx": {
-      "sha256": "e1ad57118bdfba1d1e4915efb0004535ac531d1cb4e444c44ae679f4e5f7370c",
+      "sha256": "70f56b929755f8a73d4df22a641482f3e9cc9a97f150bcd404d00854dcf30d04",
       "executable": false
     },
     "src/ui/inbox.tsx": {
@@ -5864,11 +5868,11 @@
       "executable": false
     },
     "src/ui/job.tsx": {
-      "sha256": "45fe95d87be4335dab206f15c50dc1eaf0b086e8778226ff178d491d3333ff2c",
+      "sha256": "9efa208049813ef2e910eb9b0f09a48b82447a380e6efd0ba41a2b963dce464a",
       "executable": false
     },
     "src/ui/jobs.tsx": {
-      "sha256": "01e774731d41b5c149eac3d038fc0999a69c1e6b1dd1e64f4e6652152102ce93",
+      "sha256": "521bc96c7b87e930fed6342fb89850ce43314e3ac590f58c4ed030849f81b3c8",
       "executable": false
     },
     "src/ui/karbon-work-import.tsx": {
@@ -5920,7 +5924,7 @@
       "executable": false
     },
     "src/ui/plan.tsx": {
-      "sha256": "a0b74def39e7ce2bfb6b3f00a95b67bfee61aa0f3ac39026d324b6800886715a",
+      "sha256": "539b3a9cb9badc029272d49570cbadd795f79e0a5b19b1f579aaf3d0fe24ffc2",
       "executable": false
     },
     "src/ui/portal-scan.tsx": {
@@ -6560,7 +6564,7 @@
       "executable": false
     },
     "tests/blotter/work-queue.test.mjs": {
-      "sha256": "0f64f45002cf32b77986cfdaf70e10dfcb7ba85064b088880816c350c970fc04",
+      "sha256": "e2573f22ea93a532765ed0f7bcad1661dda053ba85b7878a257914b0625a82e2",
       "executable": false
     },
     "tests/email-link.mjs": {

@@ -65,6 +65,18 @@ Each task shows its current owner and dates. Open tasks follow the job: when you
 
 **Jobs → My week** is your weekly plan: choose any date to see that Monday-to-Sunday week. It lists your open tasks due that week or earlier (including overdue ones and tasks with no due date) with their SOP links, and your open jobs as preparer, reviewer or manager due by the end of the week. Collect the [client documents and review the finished job](/docs/documents-and-review); record your time in the job's **Time** section.
 
+### Hand over a document checklist
+
+1. In **Jobs**, check the period on each job. Under **Outstanding**, documents awaiting review still count until accepted. Open the job to inspect the file or see who accepted it and when.
+2. Under **Reassign or reschedule in bulk**, select the periods to cover, choose the new preparer, preview and commit. Open Preparer tasks and the job's document requests follow the new preparer. Named tasks stay with the named person.
+3. In **Jobs → My week**, choose the week and press **Show week** to refresh. The principal can compare both plans with **Whose week**. Each open request appears once for the preparer, even when several tasks need the same file or the job is due later. **Check for** means the file is missing. **Review** means it has arrived. Open the row and inspect **Client documents**. Accepting a file removes that request from the plan. The job itself can still be open.
+
+The plan shows requests whose current status was recorded by the end of Sunday in the firm's time zone. The **Overdue** flag still compares the job's recorded due date with today's date in UTC.
+
+For missing files, the firm's staff notification hours give a weekday window for manual checks. The start is included and the end excluded. An overnight window belongs to the weekday it starts on. Equal times mean all day on weekdays. Check holidays and other office closures separately. The guide schedules nothing and leaves deadlines unchanged.
+
+Planned days are personal. Completed or reassigned tasks disappear from those days. The new preparer can plan the open work on their own days. To hand it back, repeat the reassignment. Earlier placements reappear for work that is still open and belongs to that person again.
+
 ## Roll forward
 
 As the principal or a reviewer, open **Roll forward to the next period** on the job. Record the next due date and its source, then press **Create next period's job**.

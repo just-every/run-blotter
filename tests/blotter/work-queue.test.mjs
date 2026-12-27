@@ -53,8 +53,34 @@ test('WORK-005 / Jobs lists staff ownership and outstanding work in due-date ord
   const detail = await h.json('/jobs/' + early.id, undefined, h.owner);
   await h.json('/jobs/' + early.id + '/steps', { ordinal: 1, done: true }, h.owner);
   const request = '/requests/' + detail.requests[0].id;
+  // FOLLOWUP-001. The preparer's next week follows the request through receipt and cover.
+  const monday = new Date(detail.requests[0].updated_at);
+  monday.setUTCDate(monday.getUTCDate() + 7 - (monday.getUTCDay() + 6) % 7);
+  const week = monday.toISOString().slice(0, 10);
+  const pending = async email => {
+    const plan = await h.json(`/plan?week=${week}&email=${encodeURIComponent(email)}`, undefined, h.owner);
+    return {
+      days: plan.days.filter(d => d.items.some(i => i.job_id === early.id)).map(d => d.date),
+      actions: plan.requests.filter(r => r.job_id === early.id).map(r => [r.id, r.nextAction]),
+    };
+  };
+  const handOver = async preparerEmail => {
+    const move = { jobIds: [early.id], preparerEmail };
+    const { fingerprint } = await h.json('/bulk/reassign/preview', move, h.owner);
+    await h.json('/bulk/reassign', { ...move, fingerprint }, h.owner);
+  };
+  await h.json('/plan', { jobId: early.id, day: week, email: pat }, h.owner);
+  assert.deepEqual(await pending(pat), { days: [week], actions: [[detail.requests[0].id, 'collect']] });
   await h.json(request + '/files', { name: 'statement.txt', mime: 'text/plain', contentBase64: Buffer.from('Statement').toString('base64') }, h.owner);
+  await handOver(lee);
+  assert.deepEqual(await pending(pat), { days: [], actions: [] });
+  assert.deepEqual(await pending(lee), { days: [], actions: [[detail.requests[0].id, 'review']] });
+  const received = (await h.json('/queue', undefined, h.owner)).find(j => j.id === early.id);
+  assert.deepEqual([received.open_requests, received.received_requests], [1, 1]);
   await h.json(request + '/decide', { decision: 'accept' }, h.owner);
+  assert.deepEqual(await pending(lee), { days: [], actions: [] });
+  await handOver(pat);
+  assert.deepEqual(await pending(pat), { days: [week], actions: [] });
 
   await navigate(owner, 'Jobs');
   const table = owner.getByRole('table', { name: 'Jobs queue' });

@@ -40,6 +40,7 @@ async function blockedState(db: D1Database, j: Data) {
 /** Outstanding work on a visible b_jobs row, shared by the workspace and the Jobs queue. */
 export const outstandingCountsSql = () => `
   (SELECT COUNT(*) FROM b_requests r WHERE r.job_id=b_jobs.id AND r.organizer_active=1 AND r.status<>'accepted') open_requests,
+  (SELECT COUNT(*) FROM b_requests r WHERE r.job_id=b_jobs.id AND r.organizer_active=1 AND r.status='received') received_requests,
   (SELECT COUNT(*) FROM b_job_steps s WHERE s.job_id=b_jobs.id AND ${pendingStep('s')}) open_steps,
   (SELECT COUNT(*) FROM b_portal_items p WHERE p.job_id=b_jobs.id AND p.kind='question' AND p.status='open') client_questions`;
 

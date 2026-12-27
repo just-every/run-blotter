@@ -100,6 +100,8 @@ ships as `/docs` and its guide pages in that same static build.
    exact original to resume. Client details also expose searchable document
    folders by client/period. New packets start internal; corrections retain
    preceding contact grants and create no share links.
+   For leave cover, [hand over the document checklist](docs/jobs.md#hand-over-a-document-checklist).
+   **Jobs → My week** separates missing files from files ready to review.
 4. **Checklist:** tick every step and **Submit for review**. As the assigned
    reviewer (or the principal, for someone else's work), choose **Sign off**
    with a note. Signing off closes the upload link.
